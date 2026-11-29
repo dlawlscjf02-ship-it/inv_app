@@ -79,6 +79,8 @@ def add_commands(sub):
     p.add_argument("question")
     p = command("report", "export the records with source and scope")
     p.add_argument("out", help="output .html or .csv")
+    p = command("offer", "export the current customer technical RFQ response as standalone HTML")
+    p.add_argument("out", help="output .html")
 
 
 def _id(study, prefix):
@@ -92,13 +94,42 @@ def _show(obj):
     print(json.dumps(obj, ensure_ascii=False, allow_nan=False, indent=2))
 
 
-def _physical_payload(result):
-    """Provenance stamps are compared separately. Keep all actual model, setting, scoped verdict and trace values."""
-    if isinstance(result, list):
-        return [_physical_payload(x) for x in result]
-    if isinstance(result, dict):
-        return {k: _physical_payload(v) for k, v in result.items() if k not in {"implementation", "code"}}
-    return result
+def _replay_differences(kind, before, after):
+    """Separate named evidence identities from observations. Keep every other changed field, including error codes."""
+    from ..decision import sha256_of
+
+    stamps = {"requirement": ("record.implementation",), "offer": ("implementation",), "experiment": ("implementation",),
+              "protection": ("code", "comparison.code"), "correlation": ()}[kind]
+    def calculated_id(record):
+        digest = sha256_of({"input_sha256": record["input_sha256"], "implementation": record["implementation"]})
+        return f"DR-{record['requirement']['req_id']}-{digest[:12]}"
+
+    def linked_ids(result):
+        record = result.get("record")
+        if not record:
+            return set()
+        expected = calculated_id(record)
+        return {f"{field}.record_id" for field in ("record", "row", "explanation")
+                if (result.get(field) or {}).get("record_id") == expected}
+
+    identity_fields = linked_ids(before) & linked_ids(after) if kind == "requirement" else set()
+    if kind == "offer":
+        for i, (old_line, new_line) in enumerate(zip(before["lines"], after["lines"])):
+            records = [(line.get("evidence") or {}).get("drive_record") for line in (old_line, new_line)]
+            if all(records):
+                prefix = f"lines[{i}].evidence.drive_record"
+                stamps += (prefix + ".implementation",)
+                if all(record["record_id"] == calculated_id(record) for record in records):
+                    identity_fields.add(prefix + ".record_id")
+                    judgments = [(line["evidence"].get("drive_judgment") or {}).get("record_id")
+                                 for line in (old_line, new_line)]
+                    if all(ref == record["record_id"] for ref, record in zip(judgments, records)):
+                        identity_fields.add(f"lines[{i}].evidence.drive_judgment.record_id")
+    metadata, observations = [], []
+    for path in changed_paths(before, after):
+        is_stamp = any(path == stamp or path.startswith(stamp + ".") for stamp in stamps)
+        (metadata if is_stamp or path in identity_fields else observations).append(path)
+    return observations, metadata
 
 
 def handle(args):
@@ -128,6 +159,8 @@ def _handle(args):
         )
         return 0
     study = Study.load(path)
+    if op in ("report", "offer") and Path(args.out).resolve() == path.resolve():
+        raise InputValidationError("연구 원본과 다른 보고서 파일을 선택하세요.", field="out")
     if getattr(args, "project", None):
         study.project = load_project(args.project)
     if op == "run":
@@ -176,7 +209,7 @@ def _handle(args):
         run_id = _id(study, args.run_id)
         old = next(r for r in study.runs if r["id"] == run_id)
         new = study.replay(run_id)
-        differences = changed_paths(_physical_payload(old["result"]), _physical_payload(new["result"]))
+        differences, identity = _replay_differences(old["kind"], old["result"], new["result"])
         _show(
             {
                 "run": run_id,
@@ -184,6 +217,7 @@ def _handle(args):
                 "identical_record": old["id"] == new["id"],
                 "equal_observations": not differences,
                 "differences": differences,
+                "identity_changes": identity,
                 "environment_changes": changed_paths(old["environment"], new["environment"]),
             }
         )
@@ -209,6 +243,15 @@ def _handle(args):
         if run and study.impact(run):
             raise InputValidationError("요구 또는 자료가 변경되었습니다. 먼저 재실행하세요.")
         _show(answer_requirement(run["result"] if run else None, args.question))
+    elif op == "offer":
+        from .offer_review import standalone_customer_html
+        run = study.latest("offer")
+        if run is None or study.impact(run):
+            raise InputValidationError("현재 조건의 RFQ를 먼저 평가하세요.")
+        if Path(args.out).suffix.lower() != ".html":
+            raise InputValidationError("고객 회신을 .html 파일로 저장하세요.")
+        write_file(args.out, standalone_customer_html(study, run))
+        print(args.out)
     elif op == "report":
         ext = Path(args.out).suffix.lower()
         if ext not in (".csv", ".html"):

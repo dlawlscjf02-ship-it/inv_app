@@ -45,7 +45,6 @@ from ...studies.review import (
     view,
 )
 from ...studies.workbook import (
-    DEPENDENCIES,
     QUESTIONS,
     SUFFIX,
     Study,
@@ -54,6 +53,7 @@ from ...studies.workbook import (
     execute,
     experiment_from_requirement,
     fingerprint,
+    sections_for,
 )
 from ..widgets import PlotPanel, combo, confirm, primary_button
 from . import study_conditions as editors
@@ -63,6 +63,7 @@ ENGLISH = {
     "experiment": "Design comparison",
     "protection": "Fault response",
     "correlation": "Measurement correlation",
+    "offer": "Component RFQ response",
 }
 PROJECT_ORIGIN = {
     "synthetic": "합성 예제",
@@ -124,7 +125,7 @@ class StudyPage(QWidget):
         super().__init__()
         self.win = win
         self.study = Study(win.state.project)
-        self.kind = "requirement"
+        self.kind = "offer"
         self.file_path = None
         self._shown = None
         self._restoring = False
@@ -133,6 +134,7 @@ class StudyPage(QWidget):
         self._unsaved_notes = {}
         if win.state.project.origin == "synthetic":
             self.study.set_task(self.kind, example_input(self.kind), basis="합성 예제 조건")
+            self.study.set_task("requirement", example_input("requirement"), basis="합성 예제 조건")
         self._saved_study = self._document_signature()
         main = QVBoxLayout(self)
         header = QHBoxLayout()
@@ -140,13 +142,13 @@ class StudyPage(QWidget):
         header.addWidget(self.context, 1)
         _button(header, tr("연구 열기", "Open study"), self.open_study)
         _button(header, tr("연구 저장", "Save study"), self.save_study)
-        _button(header, tr("보고서 내보내기", "Export review"), self.export_report)
+        _button(header, tr("내부 검토 자료 저장", "Export internal review"), self.export_report)
         main.addLayout(header)
         split = QSplitter()
         main.addWidget(split, 1)
         left = QWidget()
         form = QVBoxLayout(left)
-        self.kind_box = combo([(tr(v, ENGLISH[k]), k) for k, v in LABELS.items()])
+        self.kind_box = combo([(tr(v, ENGLISH[k]), k) for k, v in LABELS.items()], self.kind)
         form.addWidget(self.kind_box)
         self.question = QPlainTextEdit()
         self.question.setFixedHeight(58)
@@ -197,6 +199,8 @@ class StudyPage(QWidget):
         self.next_action = _plain()
         rv.addWidget(self.next_action)
         self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(False)
+        self.tabs.tabBar().setExpanding(False)
         rv.addWidget(self.tabs, 1)
         facts = QWidget()
         fl = QVBoxLayout(facts)
@@ -383,6 +387,7 @@ class StudyPage(QWidget):
                 "experiment": lambda: editors.clone_candidate(self),
                 "protection": self._from_fault_page,
                 "correlation": self._import_observations,
+                "offer": self._edit_offer,
             }[self.kind]
         )
 
@@ -394,10 +399,42 @@ class StudyPage(QWidget):
                 self._confirm_transfer(experiment_from_requirement)
             elif self.kind == "protection":
                 editors.choose_fault(self)
+            elif self.kind == "offer":
+                self.export_customer()
             else:
                 self._confirm_transfer(apply_correlated_source)
 
         self._perform(action)
+
+    def _edit_offer(self):
+        from .offer_editor import edit_offer
+        task = self.study.tasks.get("offer", {})
+        body = edit_offer(self, task.get("input", {}))
+        if body is not None:
+            self.set_input("offer", body, task.get("question"), basis=task.get("basis"))
+
+    def export_customer(self, path=None):
+        from ...studies.offer_review import standalone_customer_html
+        run = self.study.latest("offer")
+        if run is None or self.study.impact(run):
+            self.show_error(tr("현재 조건의 RFQ를 먼저 평가하세요.", "Evaluate the current RFQ first."))
+            return False
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, tr("고객용 RFQ 기술 회신 저장", "Save customer RFQ response"),
+                                                 "rfq-response.html", "HTML (*.html)")
+        if path:
+            if not self._export_path(path, {".html"}):
+                return False
+            return self._perform(lambda: write_file(path, standalone_customer_html(self.study, run)))
+        return False
+
+    def _export_path(self, path, suffixes):
+        dest = Path(path).resolve()
+        if (self.file_path and dest == Path(self.file_path).resolve()) or dest.suffix.lower() not in suffixes:
+            self.show_error(tr("연구 원본과 다른 보고서 파일을 선택하세요.", "Choose a separate report file.")
+                            + " (" + ", ".join(sorted(suffixes)) + ")")
+            return False
+        return True
 
     def _confirm_transfer(self, fn):
         if "experiment" in self.study.tasks and not confirm(
@@ -414,6 +451,10 @@ class StudyPage(QWidget):
         self.input_changed()
 
     def _from_fault_page(self):
+        missing = self.win.page_unavailable("fault_sim")
+        if missing:
+            self.show_error(missing)
+            return
         pg = self.win.pages["fault_sim"]
         self.set_input("protection", {"scenario": pg.scenario(), "candidates": pg.candidates()})
 
@@ -434,8 +475,9 @@ class StudyPage(QWidget):
             "experiment": "design",
             "protection": "fault_sim",
             "correlation": "project",
+            "offer": "project",
         }[self.kind]
-        if self.kind == "protection" and self.kind in self.study.tasks:
+        if self.kind == "protection" and self.kind in self.study.tasks and not self.win.page_unavailable(key):
             sc = self.study.tasks[self.kind]["input"].get("scenario")
             if sc:
                 self.win.pages[key].set_scenario(sc, ask=True)
@@ -503,7 +545,7 @@ class StudyPage(QWidget):
         self._restoring = False
         body = task.get("input", {})
         p = self.study.project
-        needed = set(DEPENDENCIES[self.kind])
+        needed = set(sections_for(self.kind, body))
         if self.kind == "protection":
             needed.discard("driveline")
         missing = sorted(n for n in needed if not p.has(n))
@@ -544,12 +586,17 @@ class StudyPage(QWidget):
                 "Import observation CSV",
                 "Use fitted source",
             ),
+            "offer": ("고객 RFQ·공급 경계 편집", "고객용 기술 회신 저장", "Edit RFQ and supply boundary", "Export customer response"),
         }
         a, b, c, d = actions[self.kind]
         self.quick.setText(tr(a, c))
         self.secondary.setText(tr(b, d))
+        self.to_tool.setText(tr("프로젝트 자료 열기", "Open project data") if self.kind in ("offer", "correlation")
+                             else tr("전문 분석 화면 열기", "Open specialist analysis"))
         run = self.study.latest(self.kind)
         self._shown = run
+        self.secondary.setEnabled(self.kind != "offer" or (run is not None and not self._changes[run["id"]]))
+        self.tabs.setTabVisible(1, self.kind != "offer")
         self.edit_points.setVisible(self.kind == "experiment")
         self.compare_req.setVisible(self.kind == "requirement" and run is not None)
         self.query.setVisible(self.kind == "requirement")
@@ -603,6 +650,8 @@ class StudyPage(QWidget):
                     + display(result["metrics"]["i_phase_peak_A"])
                     + " A"
                 )
+            elif self.kind == "offer":
+                obs = v.get("observation") or result["rfq_id"]
             else:
                 hold = result["holdout"]
                 obs = (
@@ -718,7 +767,7 @@ class StudyPage(QWidget):
             parts.append("<p>" + ("<br>".join(delta) or tr("같음", "same")) + "</p>")
         proj = self.study.projects[r["project_ref"]]
         parts.append("<b>" + tr("입력 자료와 출처", "Inputs and provenance") + "</b>")
-        for n in DEPENDENCIES[r["kind"]]:
+        for n in r["binding"]["sections"]:
             s = proj["sections"].get(n) or {}
             parts.append("<p>" + e(n) + " · " + e(s.get("provenance")) + "</p>")
         for c in self.study.choices:
@@ -877,7 +926,7 @@ class StudyPage(QWidget):
         self.file_path = str(path)
         self._unsaved_notes.clear()
         self.win.state.set_project(new.project)
-        self.select_kind(new.runs[-1]["kind"] if new.runs else next(iter(new.tasks), "requirement"))
+        self.select_kind(new.runs[-1]["kind"] if new.runs else next(iter(new.tasks), "offer"))
         self._saved_study = self._document_signature()
         self.refresh()
         return True
@@ -891,6 +940,8 @@ class StudyPage(QWidget):
                 "HTML (*.html);;CSV (*.csv)",
             )
         if path:
+            if not self._export_path(path, {".csv", ".html"}):
+                return False
             render = csv_report if Path(path).suffix.lower() == ".csv" else html_report
             return self._perform(lambda: write_file(path, render(self.study)))
 

@@ -402,7 +402,7 @@ def restore_page(win, key: str, st: dict) -> list[str]:
 
 
 def pages_with_inputs(win) -> list[str]:
-    return [k for k in win.pages if input_roots(win, k)]
+    return [k for k in win.pages if not win.page_unavailable(k) and input_roots(win, k)]
 
 
 def build(win, *, comparison=False) -> dict:
@@ -496,6 +496,8 @@ def _apply_workspace(win, ws, project) -> list[str]:
     win._ws_retained = {}
     fresh = (getattr(win, "_ws_baseline", None) or {}).get("pages", {})
     for key, defaults in fresh.items():
+        if win.page_unavailable(key, project):
+            continue
         saved = ws["pages"].get(key, {})
         # Legacy files predate some fields and page-local data. Clear the previous document's values before
         # reloading the new project's product inputs. The saved fields override these defaults below.
@@ -504,9 +506,9 @@ def _apply_workspace(win, ws, project) -> list[str]:
         if any(missing.values()):
             restore_page(win, key, missing)
     st.set_project(project, reload_inputs=True)
-    if ws.get("drive_label"):
+    if project.has("drive") and ws.get("drive_label"):
         st.drive_label = ws["drive_label"]
-    if ws.get("drive_source"):
+    if project.has("drive") and ws.get("drive_source"):
         st.drive_source = ws["drive_source"]
     for key, page in win.pages.items():
         if key not in ws["pages"] and hasattr(page, "reset_for_workspace"):
@@ -517,6 +519,9 @@ def _apply_workspace(win, ws, project) -> list[str]:
         if key not in win.pages:
             problems.append(tr(f"페이지 '{key}'가 이 앱에 없음 — 무시함", f"page '{key}' does not exist in this app - ignored"))
             continue
+        if win.page_unavailable(key):
+            problems.append(f"{labels.get(key, key)} · {win.page_unavailable(key)}")
+            continue
         problems += [f"{labels.get(key, key)} · {p}" for p in restore_page(win, key, pst)]
     if ws.get("page") in win.pages:
         win.show_page(ws["page"])
@@ -524,7 +529,7 @@ def _apply_workspace(win, ws, project) -> list[str]:
         problems.insert(0, tr(f"다른 버전({ws['software']})에서 저장한 작업 공간 — 위 항목 외에는 그대로 복원됨",
                               f"saved by another version ({ws['software']}) - restored except the items listed"))
     for page, saved in ws["pages"].items():
-        restored = page_state(win, page) if page in win.pages else {}
+        restored = page_state(win, page) if page in win.pages and not win.page_unavailable(page) else {}
         for group, values in saved.items():
             for key, original in values.items():
                 value = restored.get(group, {}).get(key, _NO)

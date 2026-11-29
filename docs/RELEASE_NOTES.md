@@ -1,4 +1,8 @@
-# Traction Workbench v0.5.0 — Release / Handback Notes
+# Traction Workbench 인계 기록
+
+0.6.0은 공급 포트별 RFQ 검토, 연구 파일, 설계 후보 비교와 측정 보정을 제공한다. 기존 보호 판정, 작업 취소·이전 자료 복원, 설치본의 근거 식별과 한글 렌더링을 보강했다. [0.6.0 사용 안내](ENGINEERING_STUDIES.md) · [실행·수치·성능 기록](rebuild-evidence/README.md)
+
+## v0.5.0
 
 기준선: `reference/traction_workbench_spec_v1` (Blueprint, Implementation Handoff, Reference Cases, golden JSON; manifest SHA-256 일치 확인).
 이 문서는 Handoff H12가 요구한 실행 방법, model contract, 제약 목록, 알려진 한계, 검증 실행 결과, 실패/미구현 항목, data provenance, 재현 조건을 담습니다.

@@ -1,0 +1,22 @@
+{
+  "boundary": "drive_unit",
+  "customer": "합성 RFQ 고객",
+  "rfq_id": "DEMO-RFQ-01",
+  "revision": "A",
+  "design": {
+    "name": "합성 기준안",
+    "changes": {}
+  },
+  "lines": [
+    {
+      "id": "OP-1",
+      "scope": "static",
+      "evidence_ref": "DEMO-RFQ-01 / A",
+      "text": "인버터 600 V 단자에서 모터축 9,000 rpm, 100 N·m.",
+      "dc_terminal_V": 600.0,
+      "shaft_speed_rpm": 9000.0,
+      "shaft_torque_Nm": 100.0,
+      "output_port": "motor_shaft"
+    }
+  ]
+}

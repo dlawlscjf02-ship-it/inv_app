@@ -10,9 +10,13 @@ def data_roots():
     frozen = getattr(sys, "_MEIPASS", None)
     if frozen:
         yield Path(frozen)
-    yield Path(__file__).resolve().parents[2]
-    # RECORD uses paths relative to site-packages. Resolving the recorded data file also
-    # handles --user and --target installs where the wheel's data root is not sys.prefix.
+    module_parent = Path(__file__).resolve().parents[1]
+    if module_parent.name == "src":
+        yield module_parent.parent
+    # pip --target moves both the module and share/ into its destination. RECORD
+    # may still point outside the relocated directory at a removed staging prefix.
+    yield module_parent / "share" / "traction-workbench"
+    # Normal and --user installations record data paths relative to site-packages.
     try:
         installed = metadata.distribution("traction-workbench")
     except metadata.PackageNotFoundError:

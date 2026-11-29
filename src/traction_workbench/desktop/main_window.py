@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDia
                                QStackedWidget, QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget)
 
 from .. import __version__
+from ..errors import InputValidationError
 from ..i18n import language, tr
 from ..io import load_json_file
 from ..project import ANALYSES, TASK_ANALYSIS, request_usage, short, stale_sections
@@ -77,8 +78,8 @@ NAV_GROUPS = (
     (lambda: tr("검증", "Verification"), ("verification",)),
 )
 PAGE_INFO = {
-    "study": lambda: tr("같은 조건의 요구·후보·보호 반응을 평가하고 선택과 근거를 저장합니다",
-                        "Evaluate requirements, compare designs and preserve the evidence behind your choice"),
+    "study": lambda: tr("제품 공급 범위에서 요구를 검토하고 설계·시험과 고객 회신을 연결합니다",
+                        "Evaluate requirements at the supplied ports, compare designs and prepare the RFQ response"),
     "project": lambda: tr("한 제품의 제품 데이터(섹션·출처·개정), 일관성 검사, 데이터시트 값 입력·파일 가져오기, MathWorks 이식 "
                           "패키지", "one product's data (sections, provenance, revisions), consistency, datasheet value "
                                    "entry and file import, MathWorks package"),
@@ -186,6 +187,22 @@ PAGE_INPUT_SECTIONS = {
     "pwm_driveline": {"controller", "module", "driveline"},
     "efficiency": {"module", "controller", "driveline", "alternatives"},
 }
+
+
+def missing_page_sections(key, project):
+    """Specialist drive-system editors need their own hardware. Product study inputs have per-run contracts."""
+    if project.purpose != "supplier_offer" or key in ("study", "project", "model", "verification"):
+        return []
+    required = set(PAGE_INPUT_SECTIONS.get(key, ()))
+    if key != "protection":
+        required.add("drive")
+    if key == "fault_sim":
+        required.update(("dc_link", "controller", "driveline", "fault_sim"))
+    if key == "pwm_driveline":
+        required.add("alternatives")
+    return sorted(name for name in required if not project.has(name))
+
+
 LIMIT_PAIRS = (("discharge_power_max_W", "discharge_power_max"), ("charge_power_max_W", "charge_power_max"),
                ("discharge_current_max_A", "discharge_current_max"), ("charge_current_max_A", "charge_current_max"))
 
@@ -239,6 +256,8 @@ class MainWindow(QMainWindow):
         self.nav.setFixedWidth(190)
         self.stack = QStackedWidget()
         self.pages = {}
+        self._pending_pages = {}
+        self._page_errors = {}
         self.banners = {}
         self.run_actions: dict[str, QToolButton] = {}
         self.usages: dict = {}                      # page -> task -> what the last result ran on
@@ -255,7 +274,18 @@ class MainWindow(QMainWindow):
         self.runner.shown_hook = self._on_shown
         self.runner.accept_hook = self._matches_request
         for key, label, cls in PAGES:
-            page = cls(self)
+            problem = self.page_unavailable(key)
+            if not problem:
+                try:
+                    page = cls(self)
+                except InputValidationError as exc:
+                    if self.state.project.purpose != "supplier_offer":
+                        raise
+                    problem = self._section_error(exc)
+                    self._page_errors[key] = problem
+            if problem:
+                self._pending_pages[key] = cls
+                page = QWidget()
             self.pages[key] = page
             holder = QWidget()
             hv = QVBoxLayout(holder)
@@ -294,6 +324,10 @@ class MainWindow(QMainWindow):
         self._update_badges()
         self.show_page("study")
         for key in self.pages:
+            if self.page_unavailable(key):
+                self.pages[key].hide()
+                self.pages[key].setEnabled(False)
+                self._refresh_banner(key)
             self._refresh_run_action(key)
         self._restore_session()
         self._init_workspace()
@@ -361,6 +395,8 @@ class MainWindow(QMainWindow):
 
     def run_targets(self, key: str) -> list:
         """The page's run buttons on the tab it shows (the first is what Ctrl+Enter and the page bar run)."""
+        if self.page_unavailable(key):
+            return []
         page = self.pages[key]
         return [b for b in page.findChildren(QPushButton) if b.objectName() == "Primary" and b.isVisibleTo(page)]
 
@@ -438,7 +474,8 @@ class MainWindow(QMainWindow):
         self._progress_msg = (key, f"{label} …")
         self._elapsed_timer.start()
         analysis = TASK_ANALYSIS.get(key, key)
-        self._projects_started[key] = (self.state.project, self.state.body(), self.state.example_inputs(analysis))
+        self._projects_started[key] = (self.state.project, self.state.body(require_drive=False),
+                                       self.state.example_inputs(analysis))
         if key in self._input_roots:
             self._inputs_started[key] = self._snapshot(key)
         page = TASK_PAGE.get(key)
@@ -554,7 +591,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(14, 8, 14, 8)
         title = QLabel("Traction Workbench")
         title.setObjectName("AppTitle")
-        sub = QLabel(tr("인버터–모터 요구 판정 · 근거 · 병목", "inverter–motor feasibility · evidence · bottlenecks"))
+        sub = QLabel(tr("전동화 부품 설계·검증", "Electrified powertrain design and verification"))
         sub.setObjectName("AppSubtitle")
         lay.addWidget(title)
         lay.addSpacing(10)
@@ -578,9 +615,10 @@ class MainWindow(QMainWindow):
         s = self.state
         info = s.info()
         prov = info.get("provenance", {})
-        self.badge_model.setText(f"{info.get('drive_id')} · {info.get('fidelity')}")
+        self.badge_model.setText(f"{info.get('drive_id')} · {info.get('fidelity')}" if info else
+                                 tr("구동 모터 모델 미제공", "Drive motor model not supplied"))
         self.badge_model.setToolTip(prov.get("validation_status", ""))
-        self.badge_data.setText(f"{tr('데이터', 'data')}: {prov.get('origin')}")
+        self.badge_data.setText(f"{tr('데이터', 'data')}: {prov.get('origin', s.project.origin)}")
         p = s.project
         self.badge_project.setText(f"{tr('프로젝트', 'project')}: {p.label}")
         self.badge_project.setToolTip(f"{p.title}\nproject digest {short(p.digest())}")
@@ -767,6 +805,12 @@ class MainWindow(QMainWindow):
         changed = self._changed.get(page) or {}
         if ban is None:
             return
+        problem = self.page_unavailable(page)
+        if problem:
+            ban.setText(escape(problem))
+            ban.setProperty("state", "inputs")
+            ban.show()
+            return
         defaults = {}
         for task, page_key in TASK_PAGE.items():
             if page_key == page:
@@ -825,6 +869,19 @@ class MainWindow(QMainWindow):
         ban.setText("<br>".join(lines))
         ban.show()
 
+    @staticmethod
+    def _section_error(exc):
+        return tr("이 전문 도구에 필요한 자료", "Data required by this tool") + " · " + str(exc)
+
+    def page_unavailable(self, key, project=None):
+        p = project if project is not None else self.state.project
+        missing = missing_page_sections(key, p)
+        if missing:
+            names = ", ".join(missing)
+            return tr(f"이 전문 도구에는 다음 프로젝트 자료가 필요합니다. {names}",
+                      f"This specialist tool requires these project sections: {names}")
+        return self._page_errors.get(key, "") if p is self.state.project else ""
+
     def _project_changed(self):
         previous, current = self._display_project, self.state.project
         self._display_project = current
@@ -834,12 +891,36 @@ class MainWindow(QMainWindow):
             analysis = TASK_ANALYSIS.get(key, key)
             if self.state.reload_all_inputs or analysis not in ANALYSES or stale_sections(project.usage(analysis), current):
                 self.runner.cancel(key)
+        old_errors = self._page_errors
+        self._page_errors = {}
         for key, page in self.pages.items():
-            fn = getattr(page, "apply_project", None)
-            if key in PAGE_INPUT_SECTIONS and not self.state.reload_all_inputs and not (changed & PAGE_INPUT_SECTIONS[key]):
-                continue
-            if fn is not None:
-                fn(current)
+            old_available = not (missing_page_sections(key, previous) or key in old_errors)
+            if not self.page_unavailable(key):
+                try:
+                    if key in self._pending_pages:
+                        page = self._pending_pages[key](self)
+                        old = self.pages[key]
+                        self.stack.widget(self._page_index[key]).layout().replaceWidget(old, page)
+                        old.deleteLater()
+                        self.pages[key] = page
+                        del self._pending_pages[key]
+                        tidy_inputs(page)
+                        for tw in page.findChildren(QTabWidget):
+                            tw.currentChanged.connect(lambda _i, k=key: self._refresh_run_action(k))
+                    elif (key not in PAGE_INPUT_SECTIONS or self.state.reload_all_inputs
+                          or changed & PAGE_INPUT_SECTIONS[key]):
+                        fn = getattr(page, "apply_project", None)
+                        if fn is not None:
+                            fn(current)
+                except InputValidationError as exc:
+                    if current.purpose != "supplier_offer":
+                        raise
+                    self._page_errors[key] = self._section_error(exc)
+            available = not self.page_unavailable(key)
+            if old_available != available:
+                page.setVisible(available)
+                page.setEnabled(available)
+                self._refresh_run_action(key)
         for key in self.pages:
             self._refresh_banner(key)
         self._update_badges()
@@ -858,8 +939,9 @@ class MainWindow(QMainWindow):
         self.redraw_all()
 
     def redraw_all(self):
-        for page in self.pages.values():
-            page.redraw()
+        for key, page in self.pages.items():
+            if not self.page_unavailable(key):
+                page.redraw()
 
     def _set_language(self, code: str):
         self.settings.setValue("language", code)
@@ -884,6 +966,13 @@ class MainWindow(QMainWindow):
         if isinstance(case, dict) and case.get("schema") == "twb-engineering-study/1":
             if self.pages["study"].open_study(path):
                 self.show_page("study")
+            return
+        if isinstance(case, dict) and case.get("schema") == "twb-project/1":
+            self.open_project(path)
+            self.show_page("project")
+            return
+        if self.page_unavailable("decision"):
+            self.show_page("decision")
             return
         page: DecisionPage = self.pages["decision"]
         self.show_page("decision")

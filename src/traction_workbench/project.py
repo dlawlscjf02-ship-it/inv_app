@@ -304,6 +304,7 @@ class Project:
     note: str = ""
     change_log: tuple = ()
     modified: bool = False          # a working copy whose sections differ from the stated revision
+    purpose: str | None = None       # historical projects describe a drive system; supplier RFQs may omit the motor
 
     # -- construction -----------------------------------------------------------------------------------------
     @classmethod
@@ -322,10 +323,14 @@ class Project:
         raw = d.get("sections")
         if not isinstance(raw, dict):
             raise InputValidationError("project sections must be an object", field="sections")
+        purpose = meta.get("purpose")
+        if purpose is not None and purpose != "supplier_offer":
+            raise InputValidationError("unknown project purpose; use 'supplier_offer' for a supplier RFQ", field="project.purpose")
         unknown = sorted(set(raw) - set(SECTIONS))
         if unknown:
             raise InputValidationError(f"unknown section(s) {unknown}; known: {list(SECTIONS)}", field="sections")
-        missing = [n for n, s in SECTIONS.items() if s.required and n not in raw]
+        required = ("dc_source",) if purpose == "supplier_offer" else (n for n, s in SECTIONS.items() if s.required)
+        missing = [n for n in required if n not in raw]
         if missing:
             raise InputValidationError(f"required section(s) missing: {missing}", field="sections")
         secs = {}
@@ -340,7 +345,7 @@ class Project:
                 raise InputValidationError("section provenance must be an object", field=f"sections.{name}.provenance")
             secs[name] = Section(name, _normalize_section(name, s["data"]), copy.deepcopy(provenance))
         p = cls(pid, rev, str(meta.get("title") or ""), origin, secs, str(meta.get("note") or ""),
-                tuple(meta.get("change_log") or ()), bool(meta.get("modified", False)))
+                tuple(meta.get("change_log") or ()), bool(meta.get("modified", False)), purpose)
         if validate:
             p.validate()
         return p
@@ -366,7 +371,8 @@ class Project:
             secs[name] = {"provenance": copy.deepcopy(s.provenance), "data": data}
         return {"schema": SCHEMA,
                 "project": {"id": self.id, "revision": self.revision, "title": self.title, "origin": self.origin,
-                            "note": self.note, "change_log": list(self.change_log), "modified": self.modified},
+                            "note": self.note, "change_log": list(self.change_log), "modified": self.modified,
+                            **({"purpose": self.purpose} if self.purpose else {})},
                 "sections": secs}
 
     # -- identity ---------------------------------------------------------------------------------------------
@@ -380,7 +386,7 @@ class Project:
         return copy.deepcopy(self.sections[name].data)
 
     def digest(self) -> str:
-        return digest({"id": self.id, "revision": self.revision,
+        return digest({"id": self.id, "revision": self.revision, **({"purpose": self.purpose} if self.purpose else {}),
                        "sections": {n: s.digest for n, s in self.sections.items()}})
 
     @property
@@ -686,9 +692,9 @@ def _r_gate(p):
 
 
 def _r_current_range(p):
-    if not p.has("module"):
+    if not (p.has("module") and p.has("drive")):
         return [Finding("PRJ-04", "module data vs inverter current limit", NOT_CHECKED, ("drive", "module"),
-                        "no module section")]
+                        "the module and drive sections are both needed for this comparison")]
     drv = drive_from_dict(p.data("drive"))
     m = p.data("module")
     imax = drv.inverter.current_limit_A_peak / int(m.get("parallel", 1)) * (1 + float(m.get("sharing_error_pct") or 0) / 100)
@@ -736,6 +742,9 @@ def _r_test_voltage(p):
 
 
 def _r_loop_design(p):
+    if not p.has("drive"):
+        return [Finding("PRJ-07", "current-loop design inductance vs machine", NOT_CHECKED, ("controller", "drive"),
+                        "no drive model to compare with the controller")]
     if not p.has("controller") or not p.data("controller").get("current_loop"):
         return [Finding("PRJ-07", "current-loop design inductance vs machine", NOT_CHECKED, ("controller", "drive"),
                         "no current loop declared")]

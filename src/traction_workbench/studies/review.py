@@ -8,10 +8,9 @@ from html import escape
 
 from ..errors import InputValidationError
 from ..i18n import constraint_label
-from .workbook import DEPENDENCIES
 
 LABELS = {"requirement": "요구 적합성", "experiment": "설계 대안 비교",
-          "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험"}
+          "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험", "offer": "공급 범위·고객 RFQ"}
 STATUS = {"PASS": "충족", "FAIL": "위반", "UNKNOWN": "미확정", "NOT_APPLICABLE": "적용 제외",
           "INPUT_REQUIRED": "입력 보완", "NOT_RUN": "미실행", "COMPARED": "비교 완료"}
 ACTIONS = {"adopt": "채택", "reject": "기각", "defer": "판단 보류", "withdraw": "이전 선택 철회"}
@@ -19,7 +18,8 @@ EVIDENCE_TERMS = {
     **STATUS, "COMPATIBLE_WITH_SAMPLES": "관측과 양립", "REFUTED": "독립 관측으로 반증", "UNTESTED": "미시험",
     "DISCRIMINATING": "두 후보의 예상 범위가 분리됨", "OVERLAP": "예상 범위가 겹침",
     "RESOURCE_LIMIT": "시험 자원 제약", "NEEDS_INPUT": "시험 조건 보완 필요",
-    "NOT_ASSESSED": "미평가", "OPEN_ITEMS": "확인할 요구가 남아 있음", "CERTIFIED": "수치 검산 완료",
+    "NOT_ASSESSED": "미평가", "NOT_EVALUATED": "미평가", "NOT_REQUIRED": "요구 범위 밖",
+    "OPEN_ITEMS": "확인할 요구가 남아 있음", "CERTIFIED": "수치 검산 완료",
     "improved": "개선", "worse": "악화", "equal": "같음", "overlap": "우열 미확정",
     "synthetic": "합성 자료", "measured": "실측 자료", "external_model": "외부 모델",
 }
@@ -35,6 +35,7 @@ METRICS = {"i_phase_peak_A": "상전류 피크 (A)", "v_dc_max_V": "DC 링크 �
 LAYERS = {"mathematical": "수치 해", "model": "모델 판정", "requirement": "전체 요구",
           "qualification": "실기 검증 수준", "robustness": "불확실성에 대한 여유"}
 DETAIL_FIELDS = {
+    "offer": (("공급 경계", ("boundary",)), ("계산에 사용한 자료", ("source",)), ("실물 검증 수준", ("qualification",))),
     "requirement": (("적용 범위", ("scope",)), ("모델·데이터 출처", ("source",)),
                     ("계산 가정", ("record", "assumptions")), ("미평가 항목", ("record", "not_evaluated")),
                     ("미결 요구", ("row", "open_items")), ("제외된 정격", ("excluded_ratings",)),
@@ -65,8 +66,11 @@ def display(value):
 
 def evidence_text(row):
     """User-facing rendering; CSV and the evidence locator retain the exact raw value."""
+    if "display" in row:
+        return row["display"]
     value, path = row["value"], row["path"]
-    if isinstance(value, str) and path and (path[-1] in ("status", "verdict", "overall", "origin")
+    if isinstance(value, str) and path and (path[-1] in ("status", "verdict", "overall", "origin", "electrical",
+                                                        "any_control_dc", "policy", "duration")
                                              or "effects" in path):
         return EVIDENCE_TERMS.get(value, value)
     return display(value)
@@ -80,6 +84,9 @@ def at_path(obj, path):
 
 def choices_for(run):
     kind, result = run["kind"], run["result"]
+    if kind == "offer":
+        from .offer_review import offer_choices
+        return offer_choices(run)
     if kind == "experiment":
         return [c["id"] for c in result["candidates"]]
     if kind == "protection":
@@ -96,6 +103,9 @@ def view(run) -> dict:
 
 
 def _view(run) -> dict:
+    if run["kind"] == "offer":
+        from .offer_review import build
+        return build(run)
     r = run["result"]
     rows = []
 
@@ -270,7 +280,7 @@ def html_report(study):
         meta = project["project"]
         changes = study.impact(run)
         rows = [[x["label"], evidence_text(x)] for x in v["rows"]]
-        sources = {n: project["sections"].get(n) for n in DEPENDENCIES[kind]}
+        sources = {n: project["sections"].get(n) for n in run["binding"]["sections"]}
         fields = []
         for name, path in DETAIL_FIELDS[kind]:
             try:
@@ -281,11 +291,12 @@ def html_report(study):
                 fields.append([name, value])
         actions = [[ACTIONS[c["action"]], c["target"], c["reason"], c["time"]]
                    for c in study.choices if c["run_id"] == run["id"]]
-        summary = v["summary"].removeprefix(v["status"] + " · ")
+        outcome = f"{STATUS.get(v['status'], v['status'])} ({v['status']})"
+        summary = v["summary"].removeprefix(v["status"] + " · ").removesuffix(" · " + outcome)
         origin = run["result"].get("origin", meta["origin"])
         sections.append(f"""<article><p class="kicker">{_e(LABELS[kind])} · {_e(meta['id'])} ·
 {_e(meta['revision'])} · {_e(EVIDENCE_TERMS.get(origin, origin))}</p><h2>{_e(run['task']['question'])}</h2>
-<p><strong>{_e(STATUS.get(v['status'],v['status']))} ({_e(v['status'])})</strong> · {_e(summary)}</p>
+<p><strong>{_e(outcome)}</strong> · {_e(summary)}</p>
 <p>{_e('재계산 필요 · ' + ', '.join(changes) if changes else '현재 입력과 일치')}</p>
 {_table(['근거', '값'], rows)}<p>{_e(v['next'])}</p>
 <h3>설계 선택</h3>{_table(['선택', '대상', '이유', '기록 시각'], actions) if actions else '<p>미기록</p>'}

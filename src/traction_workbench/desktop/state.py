@@ -38,44 +38,45 @@ class AppState(QObject):
     drive_changed = Signal()
     project_changed = Signal()
 
-    def __init__(self):
+    def __init__(self, project: Project | None = None):
         super().__init__()
-        self.project: Project = builtin_project()
+        self.project: Project = project if project is not None else builtin_project()
         self.reload_all_inputs = False
         self.fallbacks: dict = {}               # example -> why the built-in example stood in (section missing)
         self._adopt(self.project)
-        self.drive_source = "project"
+        self.drive_source = "project" if self.drive is not None else ""
 
     def _adopt(self, p: Project) -> None:
-        spec = p.data("drive")
-        self.drive: DriveModel = drive_from_dict(copy.deepcopy(spec))   # validates (units, definitions) first
+        spec = p.data("drive") if p.has("drive") else None
+        self.drive: DriveModel | None = drive_from_dict(copy.deepcopy(spec)) if spec is not None else None
         self.drive_spec = spec
-        self.drive_label = spec.get("builtin") or self.drive.drive_id
+        self.drive_label = (spec.get("builtin") or self.drive.drive_id) if self.drive is not None else ""
         self.limits_dict = p.limits_dict()
         self.limits: DcSourceLimits = p.dc_limits()
 
     # -- project --------------------------------------------------------------
     def set_project(self, p: Project, *, reload_inputs=False) -> None:
         """Switch the product data of every page (pages reload their product inputs; older results go stale)."""
-        self.reload_all_inputs = reload_inputs or self.project.id != p.id or self.project.origin != p.origin
+        self.reload_all_inputs = (reload_inputs or self.project.id != p.id or self.project.origin != p.origin
+                                  or self.project.purpose != p.purpose or self.project.has("drive") != p.has("drive"))
         self._adopt(p)
         self.project = p
         if self.reload_all_inputs:
             self.fallbacks = {}
-        self.drive_source = "project"
+        self.drive_source = "project" if self.drive is not None else ""
         self.project_changed.emit()
         self.drive_changed.emit()
         self.reload_all_inputs = False
 
     def example(self, name: str) -> dict:
-        """Page example ``name`` with the ACTIVE project's product data.  A project without the section it needs
-        gets the built-in example, and the fallback is recorded (results then report the component as not from the
-        project)."""
+        """Bind the example to the active project. Historical drive demos record fallback; supplier data is explicit."""
         try:
             ex = api.example(name, self.project)
             self.fallbacks.pop(name, None)
             return ex
         except InputValidationError as exc:
+            if self.project.purpose == "supplier_offer":
+                raise
             self.fallbacks[name] = str(exc)
             return api.example(name)
 
@@ -102,17 +103,23 @@ class AppState(QObject):
 
     # -- helpers ----------------------------------------------------------------
     def info(self) -> dict:
-        return S.drive_info(self.drive)
+        return S.drive_info(self.drive) if self.drive is not None else {}
 
     def speed_max(self) -> float:
+        if self.drive is None:
+            raise InputValidationError("a drive model is required to obtain its speed range", field="sections.drive")
         lo, hi = self.drive.domain.speed_rpm
         return max(abs(lo), abs(hi))
 
     def is_flux_map(self) -> bool:
-        return type(self.drive.motor.flux).__name__ == "FluxMapModel"
+        return self.drive is not None and type(self.drive.motor.flux).__name__ == "FluxMapModel"
 
-    def body(self, **extra) -> dict:
-        """Request body for ``traction_workbench.api`` functions (same validation path as case files)."""
-        b = {"drive": self.drive_spec, "limits": self.limits_dict}
+    def body(self, *, require_drive=True, **extra) -> dict:
+        """Build requests with the current product data. A run's provenance snapshot can omit the drive."""
+        b = {"limits": self.limits_dict}
+        if self.drive_spec is not None:
+            b["drive"] = self.drive_spec
+        elif require_drive:
+            raise InputValidationError("this calculation needs the project's drive model", field="sections.drive")
         b.update(extra)
         return b

@@ -737,7 +737,7 @@ class MagnetTempInput(QWidget):
 
     def sync(self, drive) -> None:
         from ..viz.sweeps import plane_temperatures
-        planes = plane_temperatures(drive)
+        planes = plane_temperatures(drive) if drive is not None else []
         if planes == self._synced:
             return
         prev, self._synced, self.planes = self._synced, planes, planes

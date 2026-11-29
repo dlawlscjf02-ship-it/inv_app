@@ -9,6 +9,8 @@ from pathlib import Path
 
 import matplotlib as mpl
 
+HANGUL_FONT = Path(__file__).resolve().parents[1] / "desktop" / "resources" / "NanumGothic-Regular.ttf"
+
 # equal-aspect id-iq views use adjustable="datalim"; matplotlib logs a notice every time it widens a fixed limit
 logging.getLogger("matplotlib.axes._base").setLevel(logging.ERROR)
 # a Korean fallback font without a bold face makes the font manager log a notice for every bold label
@@ -80,8 +82,7 @@ def _korean_fonts():
 
     # Use a TrueType Hangul face in the PDF as well as on screen. Some distro
     # OpenType/CFF collections render onscreen but lose glyphs in PDF readers.
-    font = Path(__file__).resolve().parents[1] / "desktop" / "resources" / "NanumGothic-Regular.ttf"
-    font_manager.fontManager.addfont(font)
+    font_manager.fontManager.addfont(HANGUL_FONT)
     available = {f.name for f in font_manager.fontManager.ttflist}
     return [f for f in KOREAN_FONTS if f in available]
 

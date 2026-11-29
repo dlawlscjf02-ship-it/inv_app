@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 
 from .errors import InputValidationError
-from .files import load_json_file, parse_json, write_file
+from .files import load_json_file, parse_json as parse_json, write_file as write_file
 from .models import (
     ConstantFluxModel,
     CurrentBox,
@@ -171,7 +170,22 @@ def drive_from_dict(d: dict, conv: Conversions | None = None) -> DriveModel:
         winding=None if not m.get("winding") else WindingDefinition(
             **{k: m["winding"][k] for k in ("Q", "p", "y", "parallel_paths", "turns_per_coil") if k in m["winding"]},
             basis=str(m["winding"].get("basis", ""))))
-    iv = _req(d, "inverter", "drive")
+    inverter = inverter_from_dict(_req(d, "inverter", "drive"), conv)
+    dm = _req(d, "domain", "drive")
+    domain = OperatingDomain(
+        id_A=tuple(current_peak(_req(dm, "id", "drive.domain"), "drive.domain.id", conv, True)),
+        iq_A=tuple(current_peak(_req(dm, "iq", "drive.domain"), "drive.domain.iq", conv, True)),
+        speed_rpm=tuple(speed_rpm(_req(dm, "speed", "drive.domain"), "drive.domain.speed", conv, p, True)),
+        kind=dm.get("kind", "allowed_operating_limit"), interpretation=dm.get("interpretation", ""))
+    return DriveModel(str(_req(d, "drive_id", "drive")), str(_req(d, "revision", "drive")), motor, inverter, domain,
+                      prov, tuple(d.get("notes", ())))
+
+
+def inverter_from_dict(iv: dict, conv: Conversions | None = None) -> InverterModel:
+    """Read a standalone three-phase inverter or the same component embedded in a drive."""
+    if not isinstance(iv, dict):
+        raise InputValidationError("expected an inverter object", field="drive.inverter")
+    conv = conv or Conversions()
     topo = str(iv.get("topology", "single_vsi")).strip().lower()
     if topo not in SINGLE_VSI_NAMES:
         # topology identity (OEW/HEV addendum P0): a dual-bridge / open-end-winding / multi-machine declaration is
@@ -197,21 +211,13 @@ def drive_from_dict(d: dict, conv: Conversions | None = None) -> DriveModel:
             symmetric_motoring_regen=ls.get("symmetric_motoring_regen"), kind=ls.get("kind", "quadratic_current_surrogate"),
             valid_Vdc_V=tuple(ls["valid_Vdc_V"]) if ls.get("valid_Vdc_V") else None, description=ls.get("description", ""))
     fsw = iv.get("switching_frequency")
-    inverter = InverterModel(
+    return InverterModel(
         inverter_id=str(iv.get("inverter_id", "INVERTER")), current_limit_A_peak=imax,
         voltage=VoltageModel(reserve_fraction=_req(iv, "voltage_reserve_fraction", "drive.inverter"),
                              voltage_error=iv.get("voltage_error", "ideal"),
                              resistive_drop_ohm=float(iv.get("resistive_drop_ohm", 0.0)),
                              mapping_note=iv.get("voltage_mapping_note", "")),
         loss=loss, switching_frequency_context_Hz=None if fsw is None else quantity(fsw, "frequency", "inverter.fsw", conv))
-    dm = _req(d, "domain", "drive")
-    domain = OperatingDomain(
-        id_A=tuple(current_peak(_req(dm, "id", "drive.domain"), "drive.domain.id", conv, True)),
-        iq_A=tuple(current_peak(_req(dm, "iq", "drive.domain"), "drive.domain.iq", conv, True)),
-        speed_rpm=tuple(speed_rpm(_req(dm, "speed", "drive.domain"), "drive.domain.speed", conv, p, True)),
-        kind=dm.get("kind", "allowed_operating_limit"), interpretation=dm.get("interpretation", ""))
-    return DriveModel(str(_req(d, "drive_id", "drive")), str(_req(d, "revision", "drive")), motor, inverter, domain,
-                      prov, tuple(d.get("notes", ())))
 
 
 def inverter_to_dict(inv: InverterModel) -> dict:

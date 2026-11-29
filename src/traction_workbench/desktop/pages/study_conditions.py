@@ -198,6 +198,9 @@ def input_summary(kind, body):
         return tr(
             "입력이 비어 있습니다. 예제를 열거나 조건을 입력하세요.", "Open an example or enter the study conditions."
         )
+    if kind == "offer":
+        from .offer_editor import offer_summary
+        return offer_summary(body)
     if kind == "requirement":
         r = body.get("requirement") or {}
         cond, target = r.get("conditions", {}), r.get("target", {})

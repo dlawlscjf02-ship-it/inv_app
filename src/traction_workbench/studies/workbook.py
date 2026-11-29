@@ -30,13 +30,22 @@ DEPENDENCIES = {
     "experiment": ("drive", "dc_source"),
     "protection": ("drive", "dc_source", "dc_link", "controller", "driveline", "fault_sim"),
     "correlation": (),  # the observation file declares its source, boundaries and independent runs
+    "offer": ("drive", "dc_source", "driveline", "module", "controller"),
 }
 QUESTIONS = {
     "requirement": "이 운전점에서 고객의 축 토크 요구를 충족하는가?",
     "experiment": "고정한 운전 조건에서 어떤 설계가 제약을 만족하고 무엇을 희생하는가?",
     "protection": "고장 검출 이후 실제 전압·전류·토크가 안전 요구를 충족하는가?",
     "correlation": "다른 시험에서도 단자 전압 강하를 설명할 수 있는가?",
+    "offer": "고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?",
 }
+
+
+def sections_for(kind, body):
+    if kind == "offer":
+        from .supplier_offer import offer_sections
+        return offer_sections(body)
+    return DEPENDENCIES[kind]
 
 
 def checked_json(value) -> str:
@@ -60,6 +69,9 @@ def runtime() -> dict:
 
 
 def example_input(kind: str) -> dict:
+    if kind == "offer":
+        from .supplier_offer import example_offer
+        return example_offer()
     if kind == "requirement":
         from .requirement_study import example_requirement
         return example_requirement()
@@ -108,6 +120,14 @@ def _protection(project, body):
 
 
 def compute(kind: str, body: dict, project: Project) -> dict:
+    if kind == "offer":
+        from .supplier_offer import run_offer
+        from .business_case import revenue_case
+        engineering = {k: v for k, v in body.items() if k != "commercial"}
+        result = run_offer(engineering, project)
+        if "commercial" in body:
+            result["commercial"] = revenue_case(body["commercial"])
+        return result
     if kind == "requirement":
         from .requirement_study import run_requirement
         return run_requirement(body, project)
@@ -124,12 +144,13 @@ def compute(kind: str, body: dict, project: Project) -> dict:
 
 def _binding(kind: str, task: dict, project_doc: dict, environment: dict) -> dict:
     sections = project_doc["sections"]
+    consumed = sections_for(kind, task["input"])
     b = {"kind": kind, "request": fingerprint(task),
-         "sections": {n: fingerprint(sections.get(n)) for n in DEPENDENCIES[kind]},
+         "sections": {n: fingerprint(sections.get(n)) for n in consumed},
          "environment": {k: environment[k] for k in ("source_sha256", "software", "python", "numpy", "scipy")}}
     if not b["environment"]["source_sha256"]:
         b["environment"]["source_revision"] = environment["source_revision"]
-    if DEPENDENCIES[kind]:
+    if consumed:
         b["project"] = {k: project_doc["project"][k] for k in ("id", "origin")}
     return b
 
@@ -239,7 +260,7 @@ class Study:
             changes.extend(changed_paths(run["task"], task, "request"))
         previous = self.projects.get(run["project_ref"])
         if previous:
-            for name in DEPENDENCIES[kind]:
+            for name in binding["sections"]:
                 path = "sections." + name
                 if path in changes:
                     changes.remove(path)
@@ -266,8 +287,9 @@ class Study:
         paths = changed_paths(earlier["task"], later["task"], "request")
         old = self.projects[earlier["project_ref"]]
         new = self.projects[later["project_ref"]]
-        for section in DEPENDENCIES[later["kind"]]:
-            if earlier["binding"]["sections"][section] != later["binding"]["sections"][section]:
+        prior_sections, current_sections = earlier["binding"]["sections"], later["binding"]["sections"]
+        for section in sorted(prior_sections.keys() | current_sections.keys()):
+            if prior_sections.get(section) != current_sections.get(section):
                 paths.extend(changed_paths(old["sections"].get(section), new["sections"].get(section), "sections."+section))
         paths.extend(changed_paths(earlier["binding"]["environment"], later["binding"]["environment"], "environment"))
         return paths

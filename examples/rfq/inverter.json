@@ -1,0 +1,42 @@
+{
+  "boundary": "inverter",
+  "customer": "합성 RFQ 고객",
+  "rfq_id": "DEMO-RFQ-01",
+  "revision": "A",
+  "design": {
+    "name": "합성 기준안",
+    "changes": {}
+  },
+  "inverter": {
+    "frequency_range_Hz": [
+      20.0,
+      1200.0
+    ],
+    "basis": "합성 기본파 모델의 비교 주파수 영역",
+    "electrical": {
+      "inverter_id": "SYNTH_2L_VSI_REF_V1",
+      "topology": "single_vsi",
+      "current_limit": {
+        "value": 600.0,
+        "unit": "A",
+        "basis": "fundamental_peak"
+      },
+      "voltage_reserve_fraction": 0.05,
+      "voltage_error": "ideal"
+    }
+  },
+  "lines": [
+    {
+      "id": "OP-1",
+      "scope": "static",
+      "evidence_ref": "DEMO-RFQ-01 / A",
+      "text": "600 V DC 단자에서 300 Hz, 선간 기본파 240 V RMS, 상전류 200 A 피크, 역률 0.90.",
+      "dc_terminal_V": 600.0,
+      "phase_current_peak_A": 200.0,
+      "line_line_voltage_rms_V": 240.0,
+      "signed_power_factor": 0.9,
+      "electrical_frequency_Hz": 300.0,
+      "junction_temp_C": 100.0
+    }
+  ]
+}

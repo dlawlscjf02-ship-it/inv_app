@@ -64,7 +64,7 @@ class ModelPage(QWidget):
                              "모든 변환은 기록에 남습니다.",
                              "Ambiguous units/definitions are rejected as INVALID_INPUT before any calculation; every conversion is recorded.")))
         v.addWidget(g)
-        g = QGroupBox(tr("DC 소스 한계 (인버터 DC 단자 평균값)", "DC source limits (average, inverter DC terminal)"))
+        self.limit_group = g = QGroupBox()
         f = QFormLayout(g)
         lim = self.win.state.limits_dict
         self.lim_fields = {}
@@ -81,8 +81,8 @@ class ModelPage(QWidget):
                                "Not declared is not unlimited: a limit that can bind but is not declared makes the DC claim "
                                "UNKNOWN. Choose 'declared unlimited' only with a basis."))
             val = number((cur if (cur is not None and math.isfinite(cur)) else 0.0) * scale, 0, 1e7, unit, 3)
-            kind.currentIndexChanged.connect(lambda _i, k=kind, w=val: w.setEnabled(k.currentData() == "value"))
-            val.setEnabled(mode == "value")
+            kind.currentIndexChanged.connect(lambda _i, k=kind, w=val: w.setVisible(k.currentData() == "value"))
+            val.setVisible(mode == "value")
             row = QHBoxLayout()
             row.addWidget(kind)
             row.addWidget(val, 1)
@@ -128,6 +128,24 @@ class ModelPage(QWidget):
     def refresh(self):
         s = self.win.state
         info = s.info()
+        self.limit_group.setTitle(tr("프로젝트 DC 포트 평균 한계", "Average limits at the project DC port")
+                                  if s.project.purpose == "supplier_offer" else
+                                  tr("DC 소스 한계 (인버터 DC 단자 평균값)", "DC source limits (average, inverter DC terminal)"))
+        if s.reload_all_inputs or getattr(self, "_shown_limits", None) != s.limits_dict:
+            for key, (kind, val, scale) in self.lim_fields.items():
+                bound = s.limits_dict.get(key)
+                mode = "missing" if bound is None else "unlimited" if math.isinf(bound) else "value"
+                kind.setCurrentIndex(kind.findData(mode))
+                if mode == "value":
+                    val.setValue(bound * scale)
+            self._shown_limits = dict(s.limits_dict)
+        if s.drive is None:
+            self.title.setText(tr("이 프로젝트에는 구동 모터 모델이 없습니다.", "This project has no drive motor model."))
+            self.tree.clear()
+            _fill(self.tree, tr("DC 소스 한계", "DC source limits"), s.limits.describe())
+            self.tree.expandToDepth(0)
+            self.audit.set_rows([])
+            return
         prov = info.get("provenance", {})
         self.title.setText(f"<b>{info.get('drive_id')}</b> rev {info.get('revision')} · fidelity {info.get('fidelity')} · "
                            f"{prov.get('origin')} · {tr('출처', 'source')}: {s.drive_source}<br>"

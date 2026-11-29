@@ -1,0 +1,97 @@
+{
+  "boundary": "integrated",
+  "customer": "합성 RFQ 고객",
+  "rfq_id": "DEMO-6IN1-CHARGE",
+  "revision": "A",
+  "design": {
+    "name": "합성 6-in-1 정차 충전 기준안",
+    "changes": {}
+  },
+  "components": [
+    "traction_inverter",
+    "motor",
+    "reducer",
+    "hv_lv_dcdc",
+    "obc",
+    "pdu"
+  ],
+  "obc": {
+    "ac_inputs": [
+      {
+        "phases": 1,
+        "voltage_range_V": [
+          200,
+          250
+        ],
+        "max_line_current_rms_A": 32
+      },
+      {
+        "phases": 3,
+        "voltage_range_V": [
+          360,
+          440
+        ],
+        "max_line_current_rms_A": 16
+      }
+    ],
+    "frequency_range_Hz": [
+      47,
+      63
+    ],
+    "hv_output_range_V": [
+      300,
+      500
+    ],
+    "max_dc_output_W": 6600,
+    "max_dc_output_A": 20,
+    "efficiency": 0.935,
+    "basis": "합성 OBC 입력·출력 정격과 AC 유효전력→HV 출력 정효율 가정, DEMO-OBC/A"
+  },
+  "pdu": {
+    "topology": "battery_branch",
+    "charge_allowed": true,
+    "voltage_range_V": [
+      300,
+      500
+    ],
+    "max_current_A": 30,
+    "path_resistance_ohm": 0.1,
+    "basis": "합성 충전 도통 방향, 배터리 가지의 왕복 총 도통저항과 단자 정격, DEMO-PDU/A"
+  },
+  "lv_converter": {
+    "input_range_V": [
+      300,
+      500
+    ],
+    "output_range_V": [
+      12,
+      16
+    ],
+    "max_output_W": 2000,
+    "max_output_A": 150,
+    "efficiency": 0.875,
+    "basis": "합성 HV→LV 정효율·정격, DEMO-DCDC/A"
+  },
+  "lines": [
+    {
+      "id": "CHG-3P",
+      "scope": "static",
+      "mode": "parked_charge",
+      "evidence_ref": "DEMO-6IN1-CHARGE/A §1",
+      "text": "정차 충전. 평형 3상 AC 선간 400 V RMS, 50 Hz, 역률 0.95, 계통 선전류 한도 16 A RMS. 배터리 단자 400 V에 충전 전류 10 A, LV 14 V에서 부하 1,400 W 동시 공급.",
+      "charge": {
+        "grid_phases": 3,
+        "grid_voltage_basis": "line_line",
+        "grid_voltage_rms_V": 400,
+        "grid_frequency_Hz": 50,
+        "grid_power_factor": 0.95,
+        "grid_max_line_current_rms_A": 16,
+        "battery_terminal_V": 400,
+        "battery_charge_A": 10
+      },
+      "lv_output_V": 14,
+      "lv_output_W": 1400,
+      "next_test": "같은 AC·HV·LV 운전점에서 전력계와 배터리 가지 전압 강하로 정효율과 도통저항을 확인하세요."
+    }
+  ]
+}

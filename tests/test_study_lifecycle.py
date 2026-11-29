@@ -56,8 +56,12 @@ def test_open_study_from_menu_preserves_unsaved_question_on_cancel(win, tmp_path
     from traction_workbench.desktop.pages import study as study_page
 
     page = win.pages["study"]
+    page.select_kind("requirement")
     saved = tmp_path / "previous.twb-study.json"
     assert page.save_study(saved)
+    contents = saved.read_bytes()
+    assert not page.export_report(saved)
+    assert saved.read_bytes() == contents
     page.question.setPlainText("다음 개정에서 방전 한계를 변경하면 어떻게 되는가?")
     monkeypatch.setattr(study_page, "confirm", lambda *args: False)
     win.open_case(str(saved))

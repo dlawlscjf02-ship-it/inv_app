@@ -1,10 +1,42 @@
 """Render the report as a reader sees it. A searchable Unicode map can accompany blank glyphs."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
+from pathlib import Path
+from xml.sax.saxutils import escape
 
 import pytest
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="uses Linux fontconfig to isolate platform fonts")
+def test_qt_renders_korean_on_a_team_machine_with_only_latin_fonts(tmp_path):
+    mpl = pytest.importorskip("matplotlib")
+    pytest.importorskip("PySide6")
+    fonts = tmp_path / "fonts"
+    fonts.mkdir()
+    shutil.copyfile(Path(mpl.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf", fonts / "Latin.ttf")
+    config = tmp_path / "fonts.conf"
+    config.write_text(f"<fontconfig><dir>{escape(str(fonts))}</dir>"
+                      f"<cachedir>{escape(str(tmp_path / 'cache'))}</cachedir></fontconfig>", encoding="utf-8")
+    probe = """from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QFontDatabase, QTextLayout
+from traction_workbench.desktop import theme
+app = QApplication([])
+assert not QFontDatabase.families(QFontDatabase.WritingSystem.Korean)
+theme.apply(app)
+layout = QTextLayout('설계', app.font())
+layout.beginLayout()
+layout.createLine()
+layout.endLayout()
+glyphs = [index for run in layout.glyphRuns() for index in run.glyphIndexes()]
+assert len(glyphs) == 2 and all(index > 0 for index in glyphs), glyphs
+"""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", FONTCONFIG_FILE=str(config), XDG_CACHE_HOME=str(tmp_path),
+               MPLCONFIGDIR=str(tmp_path / "matplotlib"))
+    subprocess.run([sys.executable, "-c", probe], env=env, check=True, capture_output=True, text=True)
 
 
 def test_hangul_is_printed_inside_the_actual_pdf_page(tmp_path):

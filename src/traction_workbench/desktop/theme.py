@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 
 from ..plots import style as mpl_style
@@ -56,6 +56,8 @@ def app_font() -> QFont:
 
 def apply(app: QApplication, name: str = "light") -> None:
     _STATE["theme"] = name if name in COLORS else "light"
+    if not QFontDatabase.families(QFontDatabase.WritingSystem.Korean):
+        QFontDatabase.addApplicationFont(str(mpl_style.HANGUL_FONT))
     mpl_style.apply(_STATE["theme"])
     c = colors()
     app.setStyle("Fusion")

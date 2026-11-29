@@ -1,0 +1,39 @@
+{
+  "schema": "twb-rfq-revenue/1",
+  "origin": "synthetic",
+  "currency": "KRW",
+  "amount_scale": 1000000,
+  "baseline": {
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "revenue": "100",
+    "source": "합성 전동화 사업 결산표 A, 부가세 제외 순매출"
+  },
+  "target": {
+    "start": "2026-01-01",
+    "end": "2026-12-31"
+  },
+  "confirmed": [
+    {
+      "id": "EX-PO-01",
+      "amount": "160",
+      "source": "합성 확정 건의 2026년 인도 일정 A"
+    }
+  ],
+  "open": [
+    {
+      "id": "EX-RFQ-A",
+      "open_units": 200,
+      "calloff_units": 120,
+      "unit_price": "1000000",
+      "source": "합성 RFQ A 미수주 잔량·해당 연도 인도 상한·제시 단가"
+    },
+    {
+      "id": "EX-RFQ-B",
+      "open_units": 100,
+      "calloff_units": 80,
+      "unit_price": "500000",
+      "source": "합성 RFQ B 미수주 잔량·해당 연도 인도 상한·제시 단가"
+    }
+  ]
+}

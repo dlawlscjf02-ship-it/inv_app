@@ -1,0 +1,30 @@
+{
+  "schema": "twb-project/1",
+  "project": {
+    "id": "DEMO-CHARGE-SUPPLIER",
+    "revision": "A",
+    "title": "합성 충전 공급사 · 배터리 DC 포트",
+    "origin": "synthetic",
+    "purpose": "supplier_offer",
+    "note": "합성 정차 충전 검토용. 배터리 단자의 충전 정격만 제공하며 실측 승인 자료는 없다."
+  },
+  "sections": {
+    "dc_source": {
+      "provenance": {
+        "origin": "synthetic",
+        "qualified": false,
+        "source": "DEMO-DC/A · 합성 배터리 단자 충전 정격",
+        "revision": "A"
+      },
+      "data": {
+        "Vdc_nominal_V": 400.0,
+        "limits": {
+          "charge_power_max_W": 8000.0,
+          "charge_current_max_A": 20.0,
+          "discharge_power_max_W": null,
+          "discharge_current_max_A": null
+        }
+      }
+    }
+  }
+}

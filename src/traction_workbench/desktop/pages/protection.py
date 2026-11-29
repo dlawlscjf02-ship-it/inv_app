@@ -66,6 +66,7 @@ class ProtectionPage(QWidget):
         lay.setContentsMargins(8, 8, 8, 8)
         lay.addWidget(self.tabs)
         self._apply_preset()
+        self._check_asc_input()
 
     # ------------------------------------------------------------------ protection tab
     def _prot_tab(self):
@@ -214,8 +215,15 @@ class ProtectionPage(QWidget):
 
     def apply_project(self, _project=None):
         """The OV example's DC-link capacitance is the project's capacitor bank."""
+        self._check_asc_input()
         if self.preset.currentData() == "ov":
             self.p1.setValue(float(self.win.state.example("PROTECTION")["plant"]["C_uF"]))
+
+    def _check_asc_input(self):
+        available = self.win.state.drive is not None
+        self.tabs.setTabEnabled(1, available)
+        self.tabs.setTabToolTip(1, "" if available else tr("구동 모터 자료(drive)가 필요합니다.",
+                                                           "The drive model (drive) is required."))
 
     def body(self) -> dict:
         kind = self.preset.currentData()
@@ -379,7 +387,7 @@ class ProtectionPage(QWidget):
                 r.pop("limit_A")
             reqs.append(r)
         s = self.win.state
-        return {"drive": s.drive_spec, "limits": s.limits_dict, "speed_rpm": self.a_n.value(), "Vdc_V": self.a_vdc.value(),
+        return {**s.body(), "speed_rpm": self.a_n.value(), "Vdc_V": self.a_vdc.value(),
                 "torque_Nm": self.a_T.value(), "t_delay_ms": self.a_td.value(), "horizon_ms": self.a_h.value(),
                 "J_kgm2": self.a_J.value() or None, "requirements": reqs,
                 "demag_id_min_A": self.demag.value() if self.demag_on.isChecked() else None,

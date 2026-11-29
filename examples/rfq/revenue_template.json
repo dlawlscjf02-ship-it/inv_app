@@ -1,0 +1,18 @@
+{
+  "schema": "twb-rfq-revenue/1",
+  "origin": "company",
+  "currency": null,
+  "amount_scale": null,
+  "baseline": {
+    "start": null,
+    "end": null,
+    "revenue": null,
+    "source": null
+  },
+  "target": {
+    "start": null,
+    "end": null
+  },
+  "confirmed": null,
+  "open": null
+}

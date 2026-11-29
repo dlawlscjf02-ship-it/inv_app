@@ -1,0 +1,48 @@
+{
+  "boundary": "integrated",
+  "customer": "합성 RFQ 고객",
+  "rfq_id": "DEMO-RFQ-01",
+  "revision": "A",
+  "design": {
+    "name": "합성 기준안",
+    "changes": {}
+  },
+  "components": [
+    "traction_inverter",
+    "motor",
+    "reducer",
+    "hv_lv_dcdc"
+  ],
+  "lv_converter": {
+    "input_range_V": [
+      450.0,
+      720.0
+    ],
+    "output_range_V": [
+      12.0,
+      16.0
+    ],
+    "max_output_W": 2500.0,
+    "max_output_A": 180.0,
+    "efficiency": 0.92,
+    "basis": "합성 HV→LV 정상상태 정효율 모델"
+  },
+  "lines": [
+    {
+      "id": "OP-1",
+      "scope": "static",
+      "evidence_ref": "DEMO-RFQ-01 / A",
+      "text": "공유 600 V 단자에서 감속기 출력축 900 N·m 및 1,000 rpm과 LV 14 V, 1,400 W 동시 공급.",
+      "mode": "traction_and_lv",
+      "traction": {
+        "dc_terminal_V": 600.0,
+        "output_speed_rpm": 1000.0,
+        "output_torque_Nm": 900.0,
+        "oil_temp_C": 65.0,
+        "output_port": "single-speed gearbox output shaft (differential input)"
+      },
+      "lv_output_V": 14.0,
+      "lv_output_W": 1400.0
+    }
+  ]
+}

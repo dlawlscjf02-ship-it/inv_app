@@ -1,0 +1,23 @@
+{
+  "boundary": "e_axle",
+  "customer": "합성 RFQ 고객",
+  "rfq_id": "DEMO-RFQ-01",
+  "revision": "A",
+  "design": {
+    "name": "합성 기준안",
+    "changes": {}
+  },
+  "lines": [
+    {
+      "id": "OP-1",
+      "scope": "static",
+      "evidence_ref": "DEMO-RFQ-01 / A",
+      "text": "감속기 출력축 1,000 rpm에서 900 N·m, 인버터 단자 600 V, 오일 65 °C.",
+      "dc_terminal_V": 600.0,
+      "output_speed_rpm": 1000.0,
+      "output_torque_Nm": 900.0,
+      "oil_temp_C": 65.0,
+      "output_port": "single-speed gearbox output shaft (differential input)"
+    }
+  ]
+}

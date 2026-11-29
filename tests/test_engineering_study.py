@@ -169,3 +169,46 @@ def test_json_overflow_and_conflicting_duplicate_input_rejected_before_calculati
         with pytest.raises(InputValidationError):
             parse_json(text)
     assert parse_json('{"deadline_s":0}') == {"deadline_s": 0}
+
+
+def test_replay_across_installations_preserves_engineering_differences(workbook, monkeypatch):
+    from traction_workbench import decision
+    from traction_workbench.studies.commands import _replay_differences
+
+    first = workbook.run("requirement")
+    stamp = {**first["result"]["record"]["implementation"], "source_revision": None,
+             "basis": "installed Python sources", "dirty": None}
+    monkeypatch.setattr(decision, "implementation", lambda: stamp)
+    second = workbook.replay(first["id"])
+    differences, metadata = _replay_differences("requirement", first["result"], second["result"])
+    assert not differences and {"record.record_id", "row.record_id", "explanation.record_id"} <= set(metadata)
+    second["result"]["conditions"][0]["dc_power_W"] += 1
+    second["result"]["row"]["record_id"] = "broken-link"
+    delta, _ = _replay_differences("requirement", first["result"], second["result"])
+    assert set(delta) == {"conditions[0].dc_power_W", "row.record_id"}
+    delta, _ = _replay_differences("correlation", {"error": {"code": "A"}}, {"error": {"code": "B"}})
+    assert delta == ["error.code"]
+
+
+def test_supplier_study_tracks_sections_for_the_purchased_ports(workbook, tmp_path):
+    from traction_workbench.studies.supplier_offer import example_offer
+    from traction_workbench.studies.offer_review import standalone_customer_html
+
+    for boundary in ("inverter", "e_axle"):
+        workbook.set_task("offer", example_offer(boundary))
+        result = workbook.run("offer")
+        assert result["result"]["boundary"] == boundary
+        assert set(result["binding"]["sections"]) == set(result["result"]["source"]["sections"])
+    path = tmp_path / "rfq.twb-study.json"
+    workbook.save(path)
+    restored = Study.load(path)
+    assert restored.latest("offer")["id"] == result["id"]
+    current_project = restored.project
+    gear = current_project.data("driveline")
+    revised = current_project.with_section("driveline", gear, {"source": "reissued reducer document"})
+    restored.project = revised
+    assert any(p.startswith("sections.driveline.provenance") for p in restored.impact(restored.runs[-1]))
+    with pytest.raises(InputValidationError):
+        standalone_customer_html(restored, restored.runs[-1])
+    restored.restore_inputs(restored.runs[0]["id"])
+    assert not restored.impact(restored.runs[0])

@@ -18,7 +18,7 @@ from .analysis.dominance import capability_dominance, requirement_relaxation
 from .analysis.sizing import size_parameter
 from .decision import evaluate_requirement, jsonable as _jsonable
 from .errors import InputValidationError, OutsideModelDomain
-from .io import case_from_dict, drive_from_dict, limits_from_dict
+from .io import BUILTIN_DRIVES, case_from_dict, drive_from_dict, limits_from_dict
 from .models.components import DriveModel
 from .models.flux import FluxMapModel
 from .physics import DriveKernel, forward_evaluation
@@ -34,14 +34,15 @@ CURVE_SETTINGS = DEFAULT_SETTINGS.with_(physical_grid_points=401, capability_sca
 
 
 def resolve_drive(spec: dict | None) -> DriveModel:
-    spec = spec or {"builtin": "SYNTH_IPMSM_200KW_REF_V1"}
+    if spec is None:
+        spec = {"builtin": "SYNTH_IPMSM_200KW_REF_V1"}
     return drive_from_dict(spec)
 
 
 def resolve_limits(spec: dict | None, drive_spec: dict | None) -> DcSourceLimits:
-    if spec:
-        return limits_from_dict(spec, Conversions())
-    return sf.synthetic_limits()
+    if spec is None and (drive_spec is None or drive_spec.get("builtin") in BUILTIN_DRIVES):
+        return sf.synthetic_limits()
+    return limits_from_dict(spec, Conversions())
 
 
 def drive_info(drive: DriveModel) -> dict:
@@ -154,7 +155,9 @@ def resolve_case_source(case_dict: dict):
     the source claim decides: INFEASIBLE when no operating point exists on this source (proven), otherwise UNKNOWN,
     and then a drive-side violation at V_hi is not decisive (``evaluate_requirement``)."""
     import copy
-    from .analysis.source import resolve_terminal_voltage, source_from_dict
+    from dataclasses import replace
+    from .decision import BAND_SAMPLES
+    from .analysis.source import MAX_TRANSFER_REL_TOL, resolve_terminal_voltage, source_from_dict
     from .status import Claim, Reason, Status
     req_d = case_dict.get("requirement") or {}
     vd = (req_d.get("conditions") or {}).get("Vdc") or {}
@@ -172,11 +175,46 @@ def resolve_case_source(case_dict: dict):
     temps = {k: (getattr(r, k) if getattr(r, k) is not None else (getattr(tmpl, k) if tmpl is not None else None))
              for k in ("coolant_temp_C", "winding_temp_C", "magnet_temp_C")}
     ocvs = list(r.Vdc_V) if r.is_range else [r.Vdc_V]
-    pts = [resolve_terminal_voltage(case.drive, Scenario(f"{r.req_id}-source@{v:g}V", r.speed_rpm, v, lim, **temps),
-                                    src, r.target_Nm) for v in ocvs]
+    scenarios = [Scenario(f"{r.req_id}-source@{v:g}V", r.speed_rpm, v, lim, **temps) for v in ocvs]
+    pts = [resolve_terminal_voltage(case.drive, sc, src, r.target_Nm) for sc in scenarios]
+    independent = src.R_eq_ohm == 0.0 and src.valid_current_A is None
+    band = None
+    if r.operator == "band" and not independent:
+        # For one OCV solve the source at each candidate torque before testing the
+        # policy and duration there. A source failure at the centre cannot exclude a band.
+        band = {"torque_Nm": r.target_Nm, "examined": []}
+        if len(set(ocvs)) == 1:
+            low, high = r.target_Nm - r.band_Nm, r.target_Nm + r.band_Nm
+            grid = sorted({r.target_Nm, *np.linspace(low, high, BAND_SAMPLES)},
+                          key=lambda t: (abs(t - r.target_Nm), t))
+            for torque in grid:
+                p = pts[0] if torque == r.target_Nm else resolve_terminal_voltage(case.drive, scenarios[0], src, torque)
+                trial = {"torque_Nm": float(torque), "source_status": p["status"]}
+                band["examined"].append(trial)
+                if p["status"] != "RESOLVED":
+                    continue
+                voltage = p["V_terminal_V"]
+                exact = replace(r, target_Nm=float(torque), operator="achieve", band_Nm=0.0,
+                                Vdc_V=voltage, Vdc_quantifier="at_point")
+                candidate = evaluate_requirement(exact, case.drive, scenario=tmpl, source_limits=lim,
+                                                 ratings=case.ratings, with_capability=False)
+                trial.update(V_terminal_V=voltage, verdict=candidate.verdict.status.verdict)
+                if candidate.verdict.status is Status.FEASIBLE:
+                    band["torque_Nm"] = float(torque)
+                    pts = [p for _ in ocvs]
+                    break
     info = {"source": src.describe(), "points": _jsonable(pts), "V_oc_V": ocvs,
+            "temperature_independent_voltage": independent, "source_temperatures": temps,
             "status": "RESOLVED" if all(p["status"] == "RESOLVED" for p in pts) else
                       "NO_SOLUTION" if any(p["status"] == "NO_SOLUTION" for p in pts) else "NOT_RESOLVED"}
+    if band is not None:
+        info["band_search"] = band
+        w = scenarios[0].omega_m
+        least_power = min((r.target_Nm - r.band_Nm) * w, (r.target_Nm + r.band_Nm) * w)
+        if info["status"] == "NO_SOLUTION" and not any(
+                p["status"] == "NO_SOLUTION" and least_power > (1 + MAX_TRANSFER_REL_TOL) * p["max_transfer_W"]
+                for p in pts):
+            info["status"] = "NOT_RESOLVED"
     q = f"inverter terminal voltage from battery OCV {' .. '.join(f'{v:g}' for v in ocvs)} V"
     scope = f"declared Thevenin source R_eq = {1e3 * src.R_eq_ohm:g} mOhm ({src.basis})"
 
@@ -194,8 +232,14 @@ def resolve_case_source(case_dict: dict):
                          for p in pts)
         claim = Claim("source_coupling", Status.FEASIBLE, q, scope,
                       detail=f"Vdc stated as battery OCV: judged at the resolved inverter terminal voltage ({text}; "
-                             f"resolved at the requirement's target torque)")
-        return at(vt), info, (claim,)
+                             f"solved at {r.target_Nm if band is None else band['torque_Nm']:g} N*m)")
+        claims = [claim]
+        if len(set(ocvs)) > 1 and not independent:
+            info["range_coverage"] = "endpoints"
+            claims.append(Claim("source_ocv_range", Status.UNKNOWN, q, scope, reasons=(Reason.SAMPLED_COVERAGE,),
+                                detail="OCV endpoint roots do not certify source-current validity or terminal "
+                                       "voltage coverage between the endpoints"))
+        return at(vt), info, tuple(claims)
     bad = [p for p in pts if p["status"] != "RESOLVED"]
     # every point is shown at a voltage it can actually see: the resolved terminal voltage, else the ceiling V_hi
     shown = [p.get("V_terminal_V") or p.get("V_terminal_max_V") or p["V_oc_V"] for p in pts]
@@ -205,8 +249,9 @@ def resolve_case_source(case_dict: dict):
              if any(p.get("V_terminal_max_V") for p in bad) else
              "the drive-side conditions below are shown at the OCV, without a source drop")
     if info["status"] == "NO_SOLUTION":
+        proof = next(p for p in bad if p["status"] == "NO_SOLUTION")
         claim = Claim("source_coupling", Status.INFEASIBLE, q, scope, reasons=(Reason.NECESSARY_CONDITION_VIOLATED,),
-                      detail=bad[0]["reason"] + f" ({where})")
+                      detail=proof["reason"] + f" ({where})")
     else:
         why = (Reason.OUTSIDE_MODEL_DOMAIN,) if any(p["status"] == "OUTSIDE_SOURCE_MODEL" for p in bad) else \
             (Reason.BOUNDARY_WITHIN_TOLERANCE,) if any(p.get("boundary") for p in bad) else \

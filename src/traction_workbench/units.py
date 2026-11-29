@@ -66,6 +66,8 @@ class Conversions:
 
 
 def _num(fieldname: str, v) -> float:
+    if isinstance(v, bool):
+        raise InputValidationError("a boolean is not a physical quantity", field=fieldname)
     try:
         x = float(v)
     except (TypeError, ValueError):
@@ -86,12 +88,19 @@ def quantity(obj, kind: str, fieldname: str, conv: Conversions | None = None, al
                                    field=fieldname)
     k = table[unit]
     v = obj["value"]
+
+    def scaled(raw):
+        result = _num(fieldname, raw) * k
+        if not math.isfinite(result):
+            raise InputValidationError("unit conversion exceeds the finite numeric range", field=fieldname)
+        return result
+
     if isinstance(v, (list, tuple)):
         if not allow_list:
             raise InputValidationError("a single value is expected", field=fieldname)
-        out = [_num(fieldname, x) * k for x in v]
+        out = [scaled(x) for x in v]
     else:
-        out = _num(fieldname, v) * k
+        out = scaled(v)
     if conv is not None and k != 1.0:
         conv.add(fieldname, obj, out, f"{unit} -> SI (x{k:g})")
     return out

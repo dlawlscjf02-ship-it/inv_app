@@ -27,7 +27,8 @@ from pathlib import Path
 
 from . import parsers as P
 from .errors import InputValidationError
-from .io import drive_from_dict
+from .files import load_json_file
+from .io import drive_from_dict, write_file
 from .modulation import MODULATIONS
 from .scenario import DcSourceLimits
 
@@ -90,7 +91,7 @@ def _v_drive(d: dict):
 
 def _v_dc_source(d: dict):
     _pos(d, "Vdc_nominal_V", "dc_source")
-    lim = limits_from(d.get("limits") or {})
+    lim = limits_from(d.get("limits"))
     DcSourceLimits(*(lim[k] for k in LIMIT_KEYS))
     imp = d.get("impedance")
     if imp:
@@ -105,7 +106,7 @@ def _thermal_path(tp: dict | None, where: str):
     fo = tp.get("foster")
     if fo:
         r, t = list(fo.get("R_K_per_W") or []), list(fo.get("tau_s") or [])
-        if not r or len(r) != len(t) or any(float(x) <= 0 for x in r + t):
+        if not r or len(r) != len(t) or any(not math.isfinite(float(x)) or float(x) <= 0 for x in r + t):
             raise InputValidationError(f"{where}.thermal_path.foster needs R_K_per_W and tau_s of equal length, > 0",
                                        field=f"{where}.thermal_path.foster")
 
@@ -248,8 +249,12 @@ ANALYSES = {
 }
 
 
-def limits_from(d: dict) -> dict:
+def limits_from(d: dict | None) -> dict:
     """File limits -> memory: null = not declared (never unlimited), 'unlimited' / Infinity = declared unlimited."""
+    if d is None:
+        d = {}
+    if not isinstance(d, dict):
+        raise InputValidationError("limits must be an object of named limits", field="dc_source.limits")
     out = {}
     for k in LIMIT_KEYS:
         v = d.get(k)
@@ -260,7 +265,9 @@ def limits_from(d: dict) -> dict:
         else:
             try:
                 out[k] = float(v)
-            except (TypeError, ValueError):
+                if isinstance(v, bool) or (isinstance(v, str) and not math.isfinite(out[k])):
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError):
                 raise InputValidationError(f"dc_source.limits.{k} must be a number, null or 'unlimited'",
                                            field=f"dc_source.limits.{k}") from None
     unknown = set(d) - set(LIMIT_KEYS)
@@ -283,7 +290,7 @@ class Section:
 def _normalize_section(name: str, data: dict) -> dict:
     data = copy.deepcopy(data)
     if name == "dc_source":
-        data["limits"] = limits_from(data.get("limits") or {})
+        data["limits"] = limits_from(data.get("limits"))
     return data
 
 
@@ -303,14 +310,18 @@ class Project:
     def from_dict(cls, d: dict, validate: bool = True) -> "Project":
         if not isinstance(d, dict) or d.get("schema") != SCHEMA:
             raise InputValidationError(f"not a project file (schema must be {SCHEMA!r})", field="schema")
-        meta = d.get("project") or {}
+        meta = d.get("project")
+        if not isinstance(meta, dict):
+            raise InputValidationError("project metadata must be an object", field="project")
         pid, rev = str(meta.get("id") or "").strip(), str(meta.get("revision") or "").strip()
         if not pid or not rev:
             raise InputValidationError("project.id and project.revision are required", field="project")
         origin = str(meta.get("origin") or "")
         if origin not in ORIGINS:
             raise InputValidationError(f"project.origin must be one of {ORIGINS}", field="project.origin")
-        raw = d.get("sections") or {}
+        raw = d.get("sections")
+        if not isinstance(raw, dict):
+            raise InputValidationError("project sections must be an object", field="sections")
         unknown = sorted(set(raw) - set(SECTIONS))
         if unknown:
             raise InputValidationError(f"unknown section(s) {unknown}; known: {list(SECTIONS)}", field="sections")
@@ -324,7 +335,10 @@ class Project:
             s = raw[name]
             if not isinstance(s, dict) or not isinstance(s.get("data"), dict):
                 raise InputValidationError(f"section {name!r} needs a 'data' object", field=f"sections.{name}")
-            secs[name] = Section(name, _normalize_section(name, s["data"]), dict(s.get("provenance") or {}))
+            provenance = s.get("provenance", {})
+            if not isinstance(provenance, dict):
+                raise InputValidationError("section provenance must be an object", field=f"sections.{name}.provenance")
+            secs[name] = Section(name, _normalize_section(name, s["data"]), copy.deepcopy(provenance))
         p = cls(pid, rev, str(meta.get("title") or ""), origin, secs, str(meta.get("note") or ""),
                 tuple(meta.get("change_log") or ()), bool(meta.get("modified", False)))
         if validate:
@@ -375,9 +389,14 @@ class Project:
 
     def identity(self, sections=None) -> dict:
         names = list(self.sections) if sections is None else [n for n in sections]
-        return {"project_id": self.id, "revision": self.revision, "modified": self.modified,
+        return {"project_id": self.id, "revision": self.revision, "modified": self.modified, "project_origin": self.origin,
                 "project_digest": self.digest(),
-                "sections": {n: (self.sections[n].digest if n in self.sections else None) for n in names}}
+                "sections": {n: (self.sections[n].digest if n in self.sections else None) for n in names},
+                "section_sources": {n: digest(self.sections[n].provenance) for n in names if n in self.sections}}
+
+    def stale_sections(self, used):
+        """Find changed dependencies from a previously captured section identity."""
+        return stale_sections(used, self)
 
     def usage(self, analysis: str, effective: dict | None = None) -> dict:
         """What an analysis ran on: the project identity for its sections, and which of them the page changed
@@ -556,17 +575,11 @@ def module_section_from_spec(spec: dict, base: dict | None, controller: dict | N
 
 
 def load_project(path) -> Project:
-    try:
-        d = json.loads(Path(path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise InputValidationError(f"project file is not valid JSON: {exc}", field="project") from None
-    return Project.from_dict(d)
+    return Project.from_dict(load_json_file(path))
 
 
 def save_project(project: Project, path) -> Path:
-    p = Path(path)
-    p.write_text(json.dumps(project.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
-    return p
+    return write_file(path, json.dumps(project.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n")
 
 
 _BUILTIN: Project | None = None
@@ -840,8 +853,8 @@ def check_project(p: Project) -> dict:
             rows.extend(rule(p))
         except InputValidationError as exc:
             rows.append(Finding(rule.__name__, rule.__name__, NOT_CHECKED, (), str(exc)))
-    worst = max((f.status for f in rows), key=lambda s: _RANK[s], default=OK)
-    status = {INCONSISTENT: INCONSISTENT, WARNING: WARNING}.get(worst, OK)
+    worst = max((f.status for f in rows), key=lambda s: _RANK[s], default=NOT_CHECKED)
+    status = worst if worst in (INCONSISTENT, WARNING, NOT_CHECKED) else OK
     return {"status": status, "identity": p.identity(), "findings": [f.to_dict() for f in rows],
             "counts": {s: sum(f.status == s for f in rows) for s in _RANK}}
 
@@ -884,8 +897,9 @@ def diff_projects(a: Project, b: Project) -> dict:
         if sa is None or sb is None:
             changed[n] = {"change": "added" if sa is None else "removed", "paths": []}
         elif sa.digest != sb.digest or sa.provenance != sb.provenance:
-            paths = _paths(sa.data, sb.data)
-            changed[n] = {"change": "modified" if paths else "provenance", "from": short(sa.digest),
+            data_paths = _paths(sa.data, sb.data)
+            paths = data_paths + _paths(sa.provenance, sb.provenance, "provenance")
+            changed[n] = {"change": "modified" if data_paths else "provenance", "from": short(sa.digest),
                           "to": short(sb.digest),
                           "paths": [{"path": p, "from": _brief(x), "to": _brief(y)} for p, x, y in paths[:60]],
                           "n_paths": len(paths)}
@@ -1080,8 +1094,11 @@ def stale_sections(used: dict | None, project: Project) -> list:
     """Sections whose digest changed since a result was computed (``used`` = the result's ``usage`` identity)."""
     if not used:
         return []
-    now = project.identity(list((used.get("sections") or {}).keys()))["sections"]
-    out = [n for n, d in (used.get("sections") or {}).items() if now.get(n) != d]
-    if used.get("project_id") != project.id:
+    sections = used.get("sections") or {}
+    now = project.identity(sections)
+    sources = used.get("section_sources") or {}          # older records contain only numeric section identities
+    out = [n for n, d in sections.items() if now["sections"].get(n) != d
+           or (n in sources and sources[n] != now["section_sources"].get(n))]
+    if used.get("project_id") != project.id or ("project_origin" in used and used["project_origin"] != project.origin):
         out = ["<project>"] + out
     return out

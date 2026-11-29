@@ -369,10 +369,12 @@ def _suggest(sec, res):
 def compare_insight(cmp: dict) -> Insight:
     ok = cmp.get("passing_candidates") or []
     rows = [r for r in cmp.get("rows") or [] if r["candidate"] != "none"]
-    open_ = [r["candidate"] for r in rows if r["overall"] == "UNKNOWN"]
+    open_ = [r["candidate"] for r in rows if r["overall"] in ("UNKNOWN", "NOT_APPLICABLE")]
     if ok:
         head, verdict = (tr("모든 요구를 만족하는 반응: ", "reactions meeting every requirement: ")
                          + ", ".join(esc(react(c)) for c in ok)), "PASS"
+    elif not rows:
+        head, verdict = tr("시험한 보호 반응 없음", "No protection reaction was tested"), "NOT_APPLICABLE"
     elif open_:
         head, verdict = (tr("모든 요구를 만족한다고 보인 반응 없음 — 판단불가 후보: ", "no reaction shown to meet every "
                                                                         "requirement — undecided: ")
@@ -412,10 +414,11 @@ def campaign_insight(camp: dict) -> Insight:
     ins = Insight(headline=head, verdict=sc.get("explored_set"))
     s1 = ins.section(tr("실패 경계 (축을 따라 이분 탐색한 구간)", "failure boundaries (bisected along the axis)"))
     for b in camp.get("boundaries") or []:
+        subject = esc(b.get("requirement") or tr("종합", "overall"))
         others = point_text(b.get("others") or {})
-        s1.add(tr(f"{axis_word(b['axis'])}: {verdict_ko(b['verdicts'][0])} → {verdict_ko(b['verdicts'][1])} 사이 "
+        s1.add(tr(f"{subject} · {axis_word(b['axis'])}: {verdict_ko(b['verdicts'][0])} → {verdict_ko(b['verdicts'][1])} 사이 "
                   f"[{num(b['between'][0], 6)}, {num(b['between'][1], 6)}]" + (f" (나머지 {others})" if others else ""),
-                  f"{axis_word(b['axis'])}: {verdict_ko(b['verdicts'][0])} → {verdict_ko(b['verdicts'][1])} within "
+                  f"{subject} · {axis_word(b['axis'])}: {verdict_ko(b['verdicts'][0])} → {verdict_ko(b['verdicts'][1])} within "
                   f"[{num(b['between'][0], 6)}, {num(b['between'][1], 6)}]" + (f" (others {others})" if others else "")),
                "warn")
     if not camp.get("boundaries"):
@@ -441,8 +444,17 @@ def campaign_insight(camp: dict) -> Insight:
     s4 = ins.section(tr("반례 (저장·재실행 가능)", "counterexamples (can be saved and re-run)"))
     for c in camp.get("counterexamples") or []:
         s4.add(f"<b>{esc(c['id'])}</b>: {esc(', '.join(c['failing']))}", "bad", scenario_text(c.get("scenario")))
+    for r in camp.get("reductions") or []:
+        why = tr("단일 고장 삭제 대조로 확인", "confirmed by single-fault deletions") if r["single_deletion_minimal"] else tr(
+            "최소성 미확인", "minimality unresolved")
+        s4.add(f"{esc(r['from'])} → {esc(r['witness'])} · {esc(r['requirement'])} · "
+               + tr(f"남은 고장 {r['remaining_faults']}개", f"{r['remaining_faults']} fault(s) remain") + f" · {why}", "info")
     s5 = ins.section(tr("적용 범위", "scope"))
     s5.add(esc(sc.get("explored_text", "")), VL.get(sc.get("explored_set"), "info"))
+    for q_, cov in (camp.get("coverage") or {}).items():
+        s5.add(f"{esc(q_)} · PASS {cov['pass']} / FAIL {cov['fail']} / UNKNOWN {cov['unknown']} / "
+               + tr(f"적용 제외 {cov['not_applicable']} / 미계산 {cov['not_evaluated']}",
+                    f"not applicable {cov['not_applicable']} / unevaluated {cov['not_evaluated']}"), "info")
     s5.add(tr("연속 운전영역은 표본으로 보장되지 않습니다 (반응 임계값에서 결과가 불연속)",
               "the continuous operating region is not established by samples (the outcome is discontinuous at reaction "
               "thresholds)"), "open")

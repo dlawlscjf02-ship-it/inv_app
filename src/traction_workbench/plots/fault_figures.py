@@ -16,7 +16,8 @@ from .figures import _note, _reset
 
 VCOL = {"PASS": "#1a7f37", "FAIL": "#cf222e", "UNKNOWN": "#b7791f", "NOT_APPLICABLE": "#8c959f"}
 BRIDGE = {0: ("PWM", "#d0d7de"), 1: ("ASC-low", "#0969da"), 2: ("ASC-high", "#8250df"), 3: ("6SO", "#bf8700"),
-          4: ("off", "#57606a")}
+          4: ("off", "#57606a"), -1: ("mixed", "#8b2545"),
+          5: ("seq ASC-low", "#0e638c"), 6: ("seq ASC-high", "#6c54a4")}
 EVCOL = {"fault": "#cf222e", "detection": "#e36209", "actuation": "#0969da", "bridge": "#0969da",
          "recovery": "#1a7f37", "fault_cleared": "#1a7f37", "reaction_blocked": "#8b0000",
          "reaction_conflict": "#8250df", "plant": "#57606a", "driver": "#e36209", "controller": "#57606a",
@@ -102,26 +103,26 @@ def fig_fault_waveforms(fig, res: dict, title: str | None = None):
     h2, l2 = ax2.get_legend_handles_labels()
     ax.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=6.5, ncol=2)
     ax = axs[3]
-    br = np.asarray(tr_["bridge"]).astype(int)
-    if len(tt) > 1:
-        start = 0
-        for i in range(1, len(br) + 1):
-            if i == len(br) or br[i] != br[start]:
-                name, col = BRIDGE.get(int(br[start]), ("?", "#999999"))
-                ax.axvspan(tt[start], tt[min(i, len(tt) - 1)], ymin=0.5, ymax=1.0, color=col, alpha=0.85, lw=0)
-                if tt[min(i, len(tt) - 1)] - tt[start] > 0.06 * (tt[-1] - tt[0]):
-                    ax.text(0.5 * (tt[start] + tt[min(i, len(tt) - 1)]), 0.75, name, ha="center", va="center",
-                            fontsize=7, color="#ffffff" if int(br[start]) else "#1f2328")
-                start = i
-        mcu = np.asarray(tr_["mcu"]).astype(int)
-        start = 0
-        for i in range(1, len(mcu) + 1):
-            if i == len(mcu) or mcu[i] != mcu[start]:
-                col = {0: "#1a7f37", 1: "#cf222e", 2: "#bf8700"}.get(int(mcu[start]), "#999999")
-                ax.axvspan(tt[start], tt[min(i, len(tt) - 1)], ymin=0.0, ymax=0.42, color=col, alpha=0.55, lw=0)
-                start = i
-    ax.set_yticks([0.2, 0.75])
-    ax.set_yticklabels([tr("MCU", "MCU"), tr("브리지 명령", "bridge cmd")], fontsize=7)
+    lanes = [("mcu", tr("MCU", "MCU"), {0: ("run", "#1a7f37"), 1: ("reset", "#cf222e"), 2: ("halt", "#bf8700")})]
+    if "bridge_actual" in tr_:
+        lanes.append(("bridge_actual", tr("실제 상태", "realized"), BRIDGE))
+    lanes.append(("bridge", tr("브리지 명령", "command"), BRIDGE))
+    centers = []
+    for j, (key, label, palette) in enumerate(lanes):
+        states = np.asarray(tr_[key], dtype=int)
+        lo, hi = (j + .04) / len(lanes), (j + .96) / len(lanes)
+        center = .5 * (lo + hi)
+        centers.append(center)
+        starts = np.r_[0, np.flatnonzero(np.diff(states)) + 1]
+        stops = np.r_[starts[1:], len(states) - 1]
+        for start, stop in zip(starts, stops):
+            name, col = palette.get(int(states[start]), ("?", "#999999"))
+            ax.axvspan(tt[start], tt[stop], ymin=lo, ymax=hi, color=col, alpha=.85, lw=0)
+            if key != "mcu" and tt[stop] - tt[start] > .08 * (tt[-1] - tt[0]):
+                ax.text(.5 * (tt[start] + tt[stop]), center, name, ha="center", va="center", fontsize=7,
+                        color="#ffffff" if states[start] else "#1f2328")
+    ax.set_yticks(centers)
+    ax.set_yticklabels([label for _, label, _ in lanes], fontsize=7)
     ax.set_ylim(0, 1)
     ax.set_xlabel(tr("시간 [ms]", "time [ms]"))
     for a in axs:

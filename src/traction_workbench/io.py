@@ -8,7 +8,6 @@ rejected at parse time.  All unit/definition conversions are recorded.
 
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from .errors import InputValidationError
+from .files import load_json_file, parse_json, write_file
 from .models import (
     ConstantFluxModel,
     CurrentBox,
@@ -37,23 +37,9 @@ from .models import (
 from .requirement import Requirement
 from .scenario import DcSourceLimits, Scenario
 from .units import Conversions, current_peak, pm_flux_linkage, quantity, resistance_per_phase, speed_rpm
+from .validation import integer
 
 BUILTIN_DRIVES = ("SYNTH_IPMSM_200KW_REF_V1", "MANUFACTURED_FLUX_MAP_TEST_DRIVE")
-
-
-def _reject_constant(token: str):
-    raise InputValidationError(f"non-finite JSON token {token!r} is not a valid number", field="json")
-
-
-def parse_json(text: str) -> dict:
-    try:
-        return json.loads(text, parse_constant=_reject_constant)
-    except json.JSONDecodeError as exc:
-        raise InputValidationError(f"invalid JSON: {exc}", field="json") from None
-
-
-def load_json_file(path) -> dict:
-    return parse_json(Path(path).read_text(encoding="utf-8"))
 
 
 def _req(d: dict, key: str, where: str):
@@ -129,6 +115,8 @@ SINGLE_VSI_NAMES = ("single_vsi", "single three-phase two-level vsi", "2l_vsi", 
 
 def drive_from_dict(d: dict, conv: Conversions | None = None) -> DriveModel:
     conv = conv or Conversions()
+    if not isinstance(d, dict):
+        raise InputValidationError("expected a drive object", field="drive")
     if "builtin" in d:
         from . import spec_fixtures as sf
         name = d["builtin"]
@@ -257,9 +245,13 @@ def domain_to_dict(dom: OperatingDomain) -> dict:
 
 
 def limits_from_dict(d: dict | None, conv: Conversions) -> DcSourceLimits:
-    if not d:
+    if d is None:
         return DcSourceLimits()
+    if not isinstance(d, dict):
+        raise InputValidationError("source_limits must be an object or null", field="source_limits")
     def g(key, kind):
+        if d.get(key) == "unlimited":
+            return math.inf
         return None if d.get(key) is None else quantity(d[key], kind, f"source_limits.{key}", conv)
     return DcSourceLimits(discharge_power_max_W=g("discharge_power_max", "power"),
                           charge_power_max_W=g("charge_power_max", "power"),
@@ -270,17 +262,28 @@ def limits_from_dict(d: dict | None, conv: Conversions) -> DcSourceLimits:
 
 def requirement_from_dict(d: dict, conv: Conversions, pole_pairs: int | None = None) -> Requirement:
     t = _req(d, "target", "requirement")
+    if not isinstance(t, dict):
+        raise InputValidationError("expected torque with a value and unit", field="requirement.target")
     if t.get("torque", "shaft") != "shaft":
         raise InputValidationError("requirement torque must be shaft torque (declare 'torque': 'shaft')",
                                    field="requirement.target")
+    if t.get("port", "motor_shaft") != "motor_shaft" or d.get("port", "motor_shaft") != "motor_shaft":
+        raise InputValidationError("torque must refer to the motor shaft port", field="requirement.target.port")
+    if d.get("quantity", "shaft_torque") != "shaft_torque":
+        raise InputValidationError("only motor shaft torque requirements are supported", field="requirement.quantity")
     target = quantity(t, "torque", "requirement.target", conv)
     c = _req(d, "conditions", "requirement")
     n = speed_rpm(_req(c, "speed", "requirement.conditions"), "requirement.conditions.speed", conv, pole_pairs)
     vd = _req(c, "Vdc", "requirement.conditions")
+    if not isinstance(vd, dict):
+        raise InputValidationError("expected terminal voltage with a value and unit", field="requirement.conditions.Vdc")
     if vd.get("port", "inverter_dc_terminal") != "inverter_dc_terminal":
         raise InputValidationError("Vdc must refer to the inverter DC terminal (battery-side values need a "
                                    "source model)", field="requirement.conditions.Vdc")
     v = quantity(vd, "voltage", "requirement.conditions.Vdc", conv, allow_list=True)
+    quantifier = "for_all" if isinstance(v, list) else "at_point"
+    if vd.get("quantifier", quantifier) != quantifier or d.get("Vdc_quantifier", quantifier) != quantifier:
+        raise InputValidationError(f"this voltage input requires {quantifier!r}", field="requirement.conditions.Vdc")
     dur = d.get("duration")
     dsec = None
     if dur is not None:
@@ -297,7 +300,7 @@ def requirement_from_dict(d: dict, conv: Conversions, pole_pairs: int | None = N
         speed_rpm=n, Vdc_V=tuple(v) if isinstance(v, list) else v, revision=str(d.get("revision", "A")),
         operator=d.get("operator", "achieve"),
         band_Nm=0.0 if d.get("band") is None else quantity(d["band"], "torque", "requirement.band", conv),
-        Vdc_quantifier="for_all" if isinstance(v, list) else "at_point", duration_s=dsec,
+        Vdc_quantifier=quantifier, duration_s=dsec,
         initial_state=c.get("initial_state"), coolant_temp_C=opt_t("coolant_temp"),
         winding_temp_C=opt_t("winding_temp"), magnet_temp_C=opt_t("magnet_temp"),
         switching_frequency_Hz=None if fsw is None else quantity(fsw, "frequency", "requirement.fsw", conv),
@@ -309,8 +312,13 @@ def rating_from_dict(d: dict, conv: Conversions):
     dur = _req(d, "duration", "rating")
     dsec = math.inf if dur == "continuous" else quantity(dur, "time", "rating.duration", conv)
     sp = speed_rpm(_req(d, "speed", "rating"), "rating.speed", conv, None, True)
-    tm = quantity(_req(d, "max_motoring_torque", "rating"), "torque", "rating.max_motoring_torque", conv, True)
+    mot = _req(d, "max_motoring_torque", "rating")
     tb = d.get("min_braking_torque")
+    for name, entry in (("max_motoring_torque", mot), ("min_braking_torque", tb)):
+        if entry is not None and (not isinstance(entry, dict) or entry.get("torque", "shaft") != "shaft"
+                                  or entry.get("port", "motor_shaft") != "motor_shaft"):
+            raise InputValidationError("a rating must declare motor-shaft torque", field=f"rating.{name}")
+    tm = quantity(mot, "torque", "rating.max_motoring_torque", conv, True)
     conds = []
     for k, v in (d.get("conditions") or {}).items():
         conds.append((k, tuple(v) if isinstance(v, list) else v))
@@ -320,11 +328,12 @@ def rating_from_dict(d: dict, conv: Conversions):
         provenance=provenance_from_dict(d.get("provenance"), "rating.provenance"),
         min_braking_torque_Nm=None if tb is None else tuple(quantity(tb, "torque", "rating.min_braking_torque", conv, True)),
         conditions=tuple(conds), condition_tolerances=tuple((d.get("condition_tolerances") or {}).items()),
-        interpolation=d.get("interpolation", "conservative"), evidence_kind=d.get("evidence_kind", "supplier_rated"),
+        interpolation=d.get("interpolation", "conservative"), port=d.get("port", "motor_shaft"),
+        evidence_kind=d.get("evidence_kind", "supplier_rated"),
         approval=None if not d.get("approval") else RatingApproval(**{
             k: v for k, v in d["approval"].items()
             if k in ("state", "evidence_id", "evidence_revision", "intended_use", "approved_by")}),
-        priority=int(d.get("priority", 0)), limit_semantics=d.get("limit_semantics", "rated_limit"),
+        priority=integer("rating.priority", d.get("priority", 0)), limit_semantics=d.get("limit_semantics", "rated_limit"),
         applies_to=tuple((d.get("applies_to") or {}).items()), control_policy=str(d.get("control_policy") or ""),
         irrelevant_conditions=tuple(d.get("irrelevant_conditions") or ()))
 
@@ -348,7 +357,7 @@ def case_from_dict(d: dict) -> Case:
     req = requirement_from_dict(_req(d, "requirement", "case"), conv, drive.motor.pole_pairs)
     sc_raw = d.get("scenario") or {}
     limits = limits_from_dict(sc_raw.get("source_limits"), conv)
-    if not sc_raw.get("source_limits") and "builtin" in d["drive"] and d["drive"]["builtin"] in BUILTIN_DRIVES:
+    if "source_limits" not in sc_raw and d["drive"].get("builtin") in BUILTIN_DRIVES:
         from . import spec_fixtures as sf
         limits = sf.synthetic_limits()
         conv.add("scenario.source_limits", None, limits.describe(), "builtin synthetic fixture source limits")

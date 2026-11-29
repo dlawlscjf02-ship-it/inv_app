@@ -467,6 +467,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("acceptance", help="compare with the golden fixtures")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_acceptance)
+    from .studies.commands import add_commands
+    add_commands(sub)
     return ap
 
 

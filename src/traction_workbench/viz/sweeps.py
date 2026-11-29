@@ -232,18 +232,29 @@ def speed_sweep(drive: DriveModel, limits: DcSourceLimits, T_Nm: float, Vdc_V: f
 
 def envelope(drive: DriveModel, limits: DcSourceLimits, Vdc_V: float, speeds=None, n: int = 41,
              directions=(1, -1), method: str = "auto", progress: Progress = None,
-             magnet_temp_C: float | None = None) -> dict:
+             magnet_temp_C: float | None = None, *, condition: Scenario | None = None) -> dict:
     """Capability vs speed with the witness point at every speed (policy incl. DC, and electrical only)."""
     if speeds is None:
-        hi = max(abs(drive.domain.speed_rpm[0]), abs(drive.domain.speed_rpm[1]))
-        speeds = np.linspace(0.0, hi, n)
+        lo, hi = drive.domain.speed_rpm
+        if condition is not None and condition.speed_rpm < 0 and lo < 0:
+            speeds = np.linspace(lo, min(0.0, hi), n)
+        elif condition is not None:
+            speeds = np.linspace(max(0.0, lo) if hi >= 0 else lo, hi, n)
+        else:
+            speeds = np.linspace(0.0, max(abs(lo), abs(hi)), n)
     speeds = np.asarray(speeds, float)
-    kind = DriveKernel(drive, Scenario("probe", float(speeds[0]), float(Vdc_V), limits,
-                                       magnet_temp_C=magnet_temp_C)).kind
+    if condition is None:
+        condition = Scenario("envelope", float(speeds[0]), float(Vdc_V), limits, magnet_temp_C=magnet_temp_C)
+    elif (condition.Vdc_V != Vdc_V or condition.source_limits != limits
+          or (magnet_temp_C is not None and condition.magnet_temp_C != magnet_temp_C)):
+        raise ValueError("the envelope inputs must match the selected condition")
+    k0 = DriveKernel(drive, condition.with_(speed_rpm=float(speeds[0])))
+    kind = k0.kind
     if method == "auto":
         method = "solver" if kind == "constant_dq" else "grid"
     out = {"x": speeds, "x_kind": "speed", "Vdc_V": float(Vdc_V), "method": method, "kind": kind,
-           "magnet_temp_C": magnet_temp_C}
+           "magnet_temp_C": condition.magnet_temp_C, "winding_temp_C": condition.winding_temp_C,
+           "switching_frequency_Hz": condition.switching_frequency_Hz, "condition": condition.describe()}
     total = speeds.size * len(directions)
     step = 0
     for direction in directions:
@@ -252,7 +263,7 @@ def envelope(drive: DriveModel, limits: DcSourceLimits, Vdc_V: float, speeds=Non
         el = np.full(speeds.size, np.nan)
         pol_T = np.full(speeds.size, np.nan)
         for i, s in enumerate(speeds):
-            sc = Scenario("envelope", float(s), float(Vdc_V), limits, magnet_temp_C=magnet_temp_C)
+            sc = condition.with_(speed_rpm=float(s))
             if method == "solver":
                 ev = PolicyEvaluator(drive, sc, CURVE_SETTINGS)
                 pc = policy_capability(ev, direction, certify=False)
@@ -275,7 +286,6 @@ def envelope(drive: DriveModel, limits: DcSourceLimits, Vdc_V: float, speeds=Non
             step += 1
             _tick(progress, step / total, f"{tag}: n = {s:.0f} rpm")
         out[tag] = pol.out(T_Nm=pol_T, electrical_T_Nm=el)
-    k0 = DriveKernel(drive, Scenario("probe", float(speeds[0]), float(Vdc_V), limits, magnet_temp_C=magnet_temp_C))
     out.update(current_limit_A=k0.Imax, voltage_budget_V=k0.Vb, P_dis_eff_W=k0.P_dis_eff, P_chg_eff_W=k0.P_chg_eff)
     return out
 

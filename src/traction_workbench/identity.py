@@ -68,22 +68,35 @@ def content_sha256(x) -> str:
 
 @lru_cache(maxsize=1)
 def implementation() -> dict:
-    """Software version and source revision of THIS implementation (build stamp, else the git checkout)."""
+    """Identify this checkout, installed wheel or packaged build from its actual code."""
     from . import __version__
-    out = {"software_version": __version__, "source_revision": None, "dirty": None, "basis": "unknown"}
-    stamp = Path(__file__).with_name("_build_info.json")
+
+    package = Path(__file__).resolve().parent
+    out = {"software_version": __version__, "source_revision": None, "dirty": None,
+           "source_sha256": None, "basis": "unknown"}
+    stamp = package / "_build_info.json"
     if stamp.is_file():
         try:
             d = json.loads(stamp.read_text(encoding="utf-8"))
-            out.update(source_revision=d.get("source_revision"), dirty=d.get("dirty"), basis="build stamp")
+            out.update(source_revision=d.get("source_revision"), dirty=d.get("dirty"),
+                       source_sha256=d.get("source_sha256"), basis="build stamp")
             return out
         except (OSError, ValueError):
             pass
-    root = Path(__file__).resolve().parents[2]
+    files = sorted(package.rglob("*.py"))
+    if files:
+        digest = hashlib.sha256()
+        for file in files:
+            digest.update(file.relative_to(package).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(file.read_bytes()).digest())
+        out.update(source_sha256=digest.hexdigest(), basis="installed Python sources")
+    root = package.parent.parent
+    if not (root / ".git").exists() or package != root / "src" / "traction_workbench":
+        return out  # never attach the enclosing user's unrelated Git revision to an installed wheel
     try:
         rev = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
                              timeout=5, check=True).stdout.strip()
-        st = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+        st = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", "src/traction_workbench"],
                             capture_output=True, text=True, timeout=5, check=True).stdout.strip()
         out.update(source_revision=rev or None, dirty=bool(st), basis="git checkout")
     except (OSError, subprocess.SubprocessError):

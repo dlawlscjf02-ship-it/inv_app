@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import time
-from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import Qt
@@ -17,6 +16,8 @@ from ... import progress as PR
 from ... import service as S
 from ...analysis.variation import PARAMETERS
 from ...i18n import language, tr
+from ...io import write_file
+from ...project import stale_sections
 from ...insight.decision import decision_insight, pending_text, requirement_reading, robustness_summary
 from ...insight.texts import engine_text
 from ...plots import figures as F
@@ -162,8 +163,8 @@ def _condition_views(rec, case_obj, idx: int) -> dict:
     return {"plane": plane, "pv": pv}
 
 
-def _envelope_task(progress, drive, limits, Vdc, magnet_temp_C=None):
-    return SW.envelope(drive, limits, Vdc, n=33, progress=progress, magnet_temp_C=magnet_temp_C)
+def _envelope_task(progress, drive, sc):
+    return SW.envelope(drive, sc.source_limits, sc.Vdc_V, n=33, progress=progress, condition=sc)
 
 
 class _AdaptiveSplitter(QSplitter):
@@ -798,6 +799,8 @@ class DecisionPage(QWidget):
         return v["verdict"], html, details
 
     def _render(self, res):
+        self.win.runner.cancel("decision-env")
+        self._env_cache.clear()
         self.result = res
         rec = res["record"]
         v = rec["verdict"]
@@ -851,11 +854,8 @@ class DecisionPage(QWidget):
         for b in (self.save_json, self.save_md, self.save_pdf):
             b.setEnabled(not res.get("pending"))
         self._fill_analyses(res)
-        self._condition_changed(0)
-        self._env_cache.pop("current", None)
         self.env_panel.placeholder(tr("이 탭을 열면 T–n 곡선을 계산합니다.", "Opening this tab computes the T–n envelope."))
-        if self.tabs.currentWidget() is self.env_panel:
-            self._tab_changed(self.tabs.currentIndex())
+        self._condition_changed(0)
 
     def _complete(self, res):
         """The later stages of the run whose verdict is on screen: the reading, the record details (its time) and
@@ -917,6 +917,8 @@ class DecisionPage(QWidget):
                      (tr("효율", "efficiency"), f"{fmt(op['efficiency'])} ({op['energy_mode']})"),
                      (tr("제약 위반", "violated"), ", ".join(constraint_label(n) for n in op["violated_groups"]) or "—")]
         self.key_table.set_rows(rows)
+        if self.tabs.currentWidget() is self.env_panel:
+            self._tab_changed(self.tabs.currentIndex())
 
     def _fill_analyses(self, res):
         while self.an_tabs.count():
@@ -971,8 +973,9 @@ class DecisionPage(QWidget):
         if self.tabs.widget(idx) is not self.env_panel or self.result is None:
             return
         rec = self.result["rec"]
-        sc = rec.conditions[max(0, self.cond_combo.currentIndex())].scenario
-        key = (id(rec), sc.Vdc_V, sc.magnet_temp_C)        # the same run's verdict and complete result share it
+        key = max(0, self.cond_combo.currentIndex())
+        sc = rec.conditions[key].scenario
+        self.win.runner.cancel("decision-env")
         if key in self._env_cache:
             self._draw_env(self._env_cache[key])
             return
@@ -980,25 +983,29 @@ class DecisionPage(QWidget):
         drive = self.result["case"].drive
 
         def done(env, key=key):
+            if self.result["rec"] is not rec or self.cond_combo.currentIndex() != key:
+                return
+            env["project_usage"] = self.result["record"].get("project_context")
             self._env_cache[key] = env
             self._draw_env(env)
-        self.win.runner.run("decision-env", tr("T–n 곡선", "T–n envelope"), _envelope_task, done, drive, sc.source_limits,
-                            sc.Vdc_V, sc.magnet_temp_C)
+        self.win.runner.run("decision-env", tr("T–n 곡선", "T–n envelope"), _envelope_task, done, drive, sc)
 
     def _draw_env(self, env):
         rec_d = self.result["record"]
         reqs = []
-        for c in rec_d["conditions"]:
-            sc = c["scenario"]
-            if abs(sc["Vdc_V_inverter_dc_terminal"] - env["Vdc_V"]) < 1e-9 and \
-                    sc.get("magnet_temp_C") == env.get("magnet_temp_C"):
+        condition = env["condition"]
+        for c, solved in zip(rec_d["conditions"], self.result["rec"].conditions):
+            sc = solved.scenario.describe()
+            if all(sc.get(k) == condition.get(k) for k in ("Vdc_V_inverter_dc_terminal", "dc_source_limits",
+                                                           "magnet_temp_C", "winding_temp_C", "switching_frequency_Hz")):
                 st = c["requirement_claim_at_this_condition"]["status"]
                 reqs.append({"id": rec_d["requirement"].get("req_id", ""), "speed_rpm": sc["speed_rpm_mechanical"],
                              "torque_Nm": self.result["rec"].requirement.target_Nm,
                              "verdict": {"FEASIBLE": "PASS", "INFEASIBLE": "FAIL"}.get(st, "UNKNOWN")})
-        title = None if env.get("magnet_temp_C") is None else tr(
-            f"T–n 성능 곡선 · Vdc = {env['Vdc_V']:.0f} V · 자석 {env['magnet_temp_C']:g} °C",
-            f"T–n envelope · Vdc = {env['Vdc_V']:.0f} V · magnet {env['magnet_temp_C']:g} °C")
+        title = f"{tr('T–n 성능 곡선', 'T–n envelope')} · Vdc = {env['Vdc_V']:g} V"
+        for name, label in (("magnet_temp_C", tr("자석", "magnet")), ("winding_temp_C", tr("권선", "winding"))):
+            if env.get(name) is not None:
+                title += f" · {label} {env[name]:g} °C"
         self.env_panel.draw(F.fig_envelope, env, reqs, title=title, name=f"envelope_{env['Vdc_V']:.0f}V",
                             csv=lambda env=env: {"speed_rpm": env["x"], "policy_max_Nm": env["max"]["T_Nm"],
                                                  "electrical_max_Nm": env["max"]["electrical_T_Nm"],
@@ -1009,9 +1016,13 @@ class DecisionPage(QWidget):
     def _confirm_current(self) -> bool:
         """Saving a result whose inputs were edited since: say which inputs it belongs to before writing it."""
         diffs = self.win.input_changes("decision")
-        if not diffs:
+        context = self.result["record"].get("project_context")
+        stale = stale_sections(context, self.win.state.project)
+        if not diffs and not stale:
             return True
         shown = "\n".join(f"· {f}: {a} → {b}" for f, a, b in diffs[:8])
+        if stale:
+            shown += f"\n· {context['project_label']} → {self.win.state.project.label} ({', '.join(stale)})"
         return confirm(self, tr("바뀌기 전 입력의 결과", "result of the earlier inputs"),
                        tr(f"화면의 판정은 바뀌기 전 입력으로 계산됐습니다:\n{shown}\n\n저장되는 기록도 그 입력의 결과입니다. "
                           f"그대로 저장할까요? (지금 입력으로 저장하려면 먼저 다시 실행하세요.)",
@@ -1025,7 +1036,7 @@ class DecisionPage(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, tr("의사결정 기록 저장", "save decision record"), f"{rec['record_id']}.json", "JSON (*.json)")
         if path:
             data = {k: v for k, v in rec.items() if k != "markdown"}
-            Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            write_file(path, json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False))
 
     def _save_md(self):
         if self.result is None or self.result.get("pending") or not self._confirm_current():
@@ -1040,7 +1051,7 @@ class DecisionPage(QWidget):
                 from ...report_pdf import project_line
                 md += "\n\n## " + tr("프로젝트 (제품 데이터)", "Project (product data)") + "\n\n" + \
                     project_line(rec["project_context"]) + "\n"
-            Path(path).write_text(md, encoding="utf-8")
+            write_file(path, md)
 
     def _save_pdf(self):
         if self.result is None or self.result.get("pending") or not self._confirm_current():

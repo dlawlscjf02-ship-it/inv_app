@@ -14,6 +14,8 @@ from .errors import InputValidationError
 
 
 def finite(name: str, value: float) -> float:
+    if isinstance(value, (bool, np.bool_)):
+        raise InputValidationError("a boolean is not a physical quantity", field=name)
     try:
         v = float(value)
     except (TypeError, ValueError):

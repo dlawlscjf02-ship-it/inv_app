@@ -51,6 +51,7 @@ def run_self_test(app, out_dir) -> int:
         win.resize(1600, 1000)
         win.show()
         app.processEvents()
+        win.show_page("decision")
         page = win.pages["decision"]
         for i, p in enumerate(api.PRESETS):
             page.presets.setCurrentIndex(i)

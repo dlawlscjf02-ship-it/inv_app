@@ -7,7 +7,10 @@ so the same inputs + settings reproduce the same result.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
+
+from .errors import InputValidationError
+from .validation import finite, integer
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,20 @@ class NumericalSettings:
     sampled_iq_points: int = 801
     bnb_max_depth: int = 7
     bnb_max_cells: int = 400_000
+
+    def __post_init__(self):
+        for entry in fields(self):
+            value = getattr(self, entry.name)
+            if value is None and entry.name == "torque_scale_Nm":
+                continue
+            if isinstance(entry.default, int):
+                minimum = 0 if entry.name == "bnb_max_depth" else 1
+                value = integer(entry.name, value, minimum)
+            else:
+                value = finite(entry.name, value)
+                if value < 0:
+                    raise InputValidationError("must be non-negative", field=entry.name)
+            object.__setattr__(self, entry.name, value)
 
     def to_dict(self) -> dict:
         return asdict(self)

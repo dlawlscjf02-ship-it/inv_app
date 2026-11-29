@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ... import progress
 from ...errors import InputValidationError
 from ...modulation import duties as _duties
 from .control import CommandPath, ControlConfig, Controller, ReferenceTable
@@ -97,6 +98,11 @@ class FaultSpec:
             raise InputValidationError(f"fault kind must be one of {list(FAULT_KINDS)}", field="faults.kind")
         if not (math.isfinite(self.t_s) and self.t_s >= 0):
             raise InputValidationError("a fault time must be finite and >= 0", field="faults.t_s")
+        for name, value in self.params.items():
+            if isinstance(value, (int, float)) and not math.isfinite(value):
+                raise InputValidationError("fault parameter must be finite", field=f"faults.params.{name}")
+        if self.params.get("duration_s") is not None and self.params["duration_s"] < 0:
+            raise InputValidationError("clearing time precedes injection", field="faults.params.duration_ms")
 
     def text(self) -> str:
         return self.label or fault_text(self.kind, self.params)
@@ -118,10 +124,15 @@ class RequestProfile:
     def __post_init__(self):
         if self.kind not in ("constant", "step", "ramp", "table"):
             raise InputValidationError("request kind must be constant, step, ramp or table", field="request.kind")
+        if not all(math.isfinite(x) for x in (self.T0_Nm, self.T1_Nm, self.t0_s, self.t1_s)):
+            raise InputValidationError("request torque and times must be finite", field="request")
         if self.kind == "ramp" and not self.t1_s > self.t0_s:
             raise InputValidationError("a ramp needs t1 > t0", field="request.t1_s")
         if self.kind == "table" and len(self.table) < 2:
             raise InputValidationError("a request table needs >= 2 points", field="request.table")
+        if self.kind == "table" and (not all(math.isfinite(t) and math.isfinite(v) for t, v in self.table)
+                                     or any(b[0] <= a[0] for a, b in zip(self.table, self.table[1:]))):
+            raise InputValidationError("table times must increase and all entries must be finite", field="request.table")
 
     def __call__(self, t: float) -> float:
         k = self.kind
@@ -517,7 +528,7 @@ class _Sim:
             for m in self.mechs:
                 if m.spec.mech_id == p.get("mechanism"):
                     m.disabled_reason = None
-        self.ev(t, "fault_cleared", f.kind, f"{f.text()} cleared (intermittent fault)")
+        self.ev(t, "fault_cleared", f.kind, f"{f.text()} cleared (intermittent fault)", fault=f.to_dict())
 
     def _truth_for(self, sen, x):
         name = sen.spec.name
@@ -646,6 +657,31 @@ class _Sim:
                 parts.append("lower gate unavailable")
             out.append("; ".join(parts))
         return out
+
+    def actual_bridge_code(self):
+        """Realized transistor configuration. A mixed or disconnected bridge is -1.
+
+        Diode freewheeling can carry current in six-switch-off. Current and torque remain
+        separate physical criteria. PWM denotes functioning modulation of all three legs.
+        """
+        pl = self.plant
+        if any(h.phase_open for h in pl.health):
+            return -1
+        if self.bridge_cmd == "pwm" and not self.pwm_fault and all(
+            h.upper_gate and h.lower_gate and h.upper_switch == h.lower_switch == "ok"
+            and h.upper_diode == h.lower_diode == "ok" for h in pl.health
+        ):
+            return BRIDGE_CODES["pwm"]
+        states = []
+        for cmd, h in zip(pl.cmd, pl.health):
+            upper = h.upper_switch == "short" or (h.upper_switch == "ok" and h.upper_gate and
+                    (cmd.kind == "upper_on" or (cmd.kind == "pwm" and cmd.duty > 0)))
+            lower = h.lower_switch == "short" or (h.lower_switch == "ok" and h.lower_gate and
+                    (cmd.kind == "lower_on" or (cmd.kind == "pwm" and cmd.duty < 1)))
+            states.append((upper, lower))
+        if all(state == states[0] for state in states):
+            return {(False, False): 3, (False, True): 1, (True, False): 2}.get(states[0], -1)
+        return -1
 
     # -- reactions -------------------------------------------------------------------------------------------
     def request(self, t, mech: MechanismState, detail: str, info: dict | None = None):
@@ -1263,7 +1299,7 @@ class _Sim:
         return x, {"i_d_A": i_d, "i_q_A": i_q, "T_Nm": T_used, "v_dc_V": v_dc, "i_bat_A": i_bat,
                    "v_d_V": v_d, "v_q_V": v_q}
 
-    def run(self) -> SimResult:
+    def run(self, span) -> SimResult:
         s, pl, c = self.s, self.plant, self.s.control
         x, init = self.initial_state()
         modes = pl.decide_modes(x)
@@ -1293,9 +1329,13 @@ class _Sim:
                 self.schedule(tb, 8, "breakpoint", None)
         self.schedule(H, 9, "end", None)
         t, status = 0.0, "completed"
+        next_tick = 0
         rec.add(0.0, x, modes)
         ext = self.externals()
         while self.heap:
+            if t >= H * next_tick / 100:
+                span.step(f"{t * 1e3:.3g} ms")
+                next_tick = int(100 * t / H) + 1
             t_next = self.heap[0][0]
             if s.pwm_model == "switched" and self.bridge_cmd == "pwm":
                 t_next = min(t_next, self.pwm.next_edge(t))
@@ -1507,7 +1547,7 @@ class _Recorder:
     KEYS = ("t", "i_a", "i_b", "i_c", "i_a_meas", "i_b_meas", "i_c_meas", "i_d", "i_q", "T_em", "T_shaft", "T_request",
             "T_cmd",
             "T_used", "T_est_mon", "mon_lo", "mon_hi", "v_dc", "v_dc_meas", "i_bat", "i_dc", "speed_rpm",
-            "speed_est_rpm", "theta_err_deg", "d_a", "d_b", "d_c", "bridge", "mcu", "strategy_step")
+            "speed_est_rpm", "theta_err_deg", "d_a", "d_b", "d_c", "bridge", "bridge_actual", "mcu", "strategy_step")
 
     def __init__(self, sim: _Sim):
         self.sim = sim
@@ -1555,6 +1595,7 @@ class _Recorder:
         th_m = sim.sensor("position_control").analog(x[TH])
         d["theta_err_deg"].append(math.degrees(unwrap_delta(th_m, x[TH] % TWO_PI)))
         d["bridge"].append(BRIDGE_CODES.get(sim.bridge_cmd, 4))
+        d["bridge_actual"].append(sim.actual_bridge_code())
         d["mcu"].append({"run": 0, "reset": 1, "halted": 2}.get(sim.mcu_state, 2))
         # the step of the strategy that commands the bridge (hardware first): 0 none, -1 fallback
         st = None
@@ -1575,4 +1616,5 @@ class _Recorder:
 
 def simulate(setup: SimSetup) -> SimResult:
     """Run one causal fault simulation."""
-    return _Sim(setup).run()
+    with progress.span(101, "fault trajectory") as span:
+        return _Sim(setup).run(span)

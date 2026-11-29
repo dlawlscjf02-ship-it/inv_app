@@ -35,6 +35,7 @@ from .solvers.policy import PolicyEvaluator
 from .analysis.dominance import capability_dominance, requirement_relaxation
 from .analysis.sizing import size_parameter
 from .project import builtin_project
+from .io import BUILTIN_DRIVES
 
 # ---------------------------------------------------------------------------------------------- product data (R2)
 # Every page example takes its PRODUCT data - the module and its thermal path, the DC-link capacitor, the controller
@@ -90,8 +91,13 @@ def _drive(body):
 
 def _limits(body) -> DcSourceLimits:
     lim = body.get("limits")
-    if not lim:
+    drive_spec = body.get("drive")
+    if "limits" not in body and (drive_spec is None or drive_spec.get("builtin") in BUILTIN_DRIVES):
         return sf.synthetic_limits()
+    if lim is None:
+        return DcSourceLimits()
+    if not isinstance(lim, dict):
+        raise InputValidationError("expected DC limit magnitudes or null", field="limits")
     return DcSourceLimits(lim.get("discharge_power_max_W"), lim.get("charge_power_max_W"),
                           lim.get("discharge_current_max_A"), lim.get("charge_current_max_A"), source="UI input")
 
@@ -99,10 +105,21 @@ def _limits(body) -> DcSourceLimits:
 def case_from_body(body) -> dict:
     r = body.get("requirement") or {}
     v = r.get("Vdc_V")
-    vq = {"value": v, "unit": "V", "port": r.get("Vdc_port") or "inverter_dc_terminal"}
+    vq = {"value": v, "unit": "V", "port": r.get("Vdc_port", "inverter_dc_terminal")}
+    if "torque_kind" in r and "torque" in r and r["torque_kind"] != r["torque"]:
+        raise InputValidationError("conflicting torque definitions", field="requirement.torque")
     req = {"id": r.get("id") or "REQ-UI", "text": r.get("text") or "(entered in the UI)",
-           "target": {"value": r.get("torque_Nm"), "unit": "N*m", "torque": "shaft"},
-           "conditions": {"speed": {"value": r.get("speed_rpm"), "unit": "rpm", "kind": "mechanical"}, "Vdc": vq}}
+           "target": {"value": r.get("torque_Nm"), "unit": "N*m", "torque": r.get("torque_kind", r.get("torque", "shaft"))},
+           "conditions": {"speed": {"value": r.get("speed_rpm"), "unit": "rpm",
+                                    "kind": r.get("speed_kind", "mechanical")}, "Vdc": vq},
+           "operator": r.get("operator", "achieve")}
+    for key in ("quantity", "port", "Vdc_quantifier", "revision", "source", "exclusions"):
+        if key in r:
+            req[key] = r[key]
+    if r.get("initial_state") is not None:
+        req["conditions"]["initial_state"] = r["initial_state"]
+    if r.get("switching_frequency_Hz") is not None:
+        req["conditions"]["switching_frequency"] = {"value": r["switching_frequency_Hz"], "unit": "Hz"}
     if r.get("duration_s") not in (None, ""):
         req["duration"] = "continuous" if r["duration_s"] == "continuous" else {"value": r["duration_s"], "unit": "s"}
     if r.get("coolant_temp_C") not in (None, ""):
@@ -111,21 +128,23 @@ def case_from_body(body) -> dict:
         if r.get(key) not in (None, ""):
             req["conditions"][cond] = {"value": r[key], "unit": "degC"}
     if r.get("operator") == "band":
-        req["operator"] = "band"
         req["band"] = {"value": r.get("band_Nm"), "unit": "N*m"}
-    case = {"drive": body.get("drive") or {"builtin": "SYNTH_IPMSM_200KW_REF_V1"}, "requirement": req,
+    case = {"drive": body.get("drive", {"builtin": "SYNTH_IPMSM_200KW_REF_V1"}), "requirement": req,
             "analyses": body.get("analyses") or {}}
+    if "ratings" in body:
+        case["ratings"] = body["ratings"]
     if body.get("source_model"):
         case["source_model"] = body["source_model"]
     if body.get("error_budget"):
         case["error_budget"] = body["error_budget"]
-    lim = body.get("limits")
-    if lim:
+    if "limits" in body:
+        lim = _limits(body)
         case["scenario"] = {"source_limits": {
-            k2: {"value": lim[k1], "unit": u} for k1, k2, u in (
+            k2: ("unlimited" if math.isinf(getattr(lim, k1)) else {"value": getattr(lim, k1), "unit": u})
+            for k1, k2, u in (
                 ("discharge_power_max_W", "discharge_power_max", "W"), ("charge_power_max_W", "charge_power_max", "W"),
                 ("discharge_current_max_A", "discharge_current_max", "A"),
-                ("charge_current_max_A", "charge_current_max", "A")) if lim.get(k1) is not None}}
+                ("charge_current_max_A", "charge_current_max", "A")) if getattr(lim, k1) is not None}}
     return case
 
 
@@ -1773,7 +1792,10 @@ def _product(name: str, prj, ex: dict) -> dict:
     if name == "MODULE":
         return prj.module_spec()
     if name == "MODULE_SIC":
-        return prj.module_spec(prj.first_alternative())
+        alt = prj.first_alternative()
+        if alt is None:
+            raise InputValidationError("the project has no alternative module", field="sections.alternatives")
+        return prj.module_spec(alt)
     if name == "REDUCER":
         return prj.reducer()
     if name == "PROTECTION":
@@ -1798,6 +1820,8 @@ def _product(name: str, prj, ex: dict) -> dict:
         cmp["common_fsw_kHz"] = c["fsw_kHz"]
         cmp["A"].update(module=ex["module"], Rth_K_per_W=ex["module"]["Rth_K_per_W"])
         alt = prj.first_alternative()
+        if alt is None:
+            raise InputValidationError("the A/B example needs an alternative module", field="sections.alternatives")
         b = prj.module_spec(alt)
         cmp["B"].update(module=b, Rth_K_per_W=b["Rth_K_per_W"], label=dict(prj.alternative_keys())[alt])
     elif name == "PWM":
@@ -1817,7 +1841,12 @@ def example(name: str, project=None) -> dict:
     if name not in EXAMPLE_NAMES:
         raise InputValidationError(f"unknown example {name!r}", field="example")
     ex = _copy.deepcopy(globals()[f"EXAMPLE_{name}"])
-    return ex if project is None else _product(name, project, ex)
+    if project is None:
+        return ex
+    try:
+        return _product(name, project, ex)
+    except (KeyError, IndexError) as exc:
+        raise InputValidationError(f"{name}: required project data missing ({exc})", field="project") from None
 
 
 def acceptance(body):
@@ -1834,11 +1863,14 @@ def fault_product(project=None):
     from .extensions.faultsim.configure import ProductData
     pr = project or PROJECT
     key = pr.digest()
-    if key not in _FAULT_PRODUCTS:
+    cached = _FAULT_PRODUCTS.get(key)
+    if cached is None:
         if len(_FAULT_PRODUCTS) > 8:
             _FAULT_PRODUCTS.clear()
-        _FAULT_PRODUCTS[key] = ProductData(pr, S.resolve_drive(pr.data("drive")))
-    return _FAULT_PRODUCTS[key]
+        cached = ProductData(pr, S.resolve_drive(pr.data("drive")))
+        _FAULT_PRODUCTS[key] = cached
+    # A source or qualification can change while all numerical drive data stays identical.
+    return cached if cached.project is pr else ProductData(pr, cached.drive)
 
 
 def fault_scenarios() -> list:
@@ -1851,28 +1883,27 @@ def fault_scenarios() -> list:
 def fault_sim(body, project=None):
     """One causal fault simulation judged against the project's SG / FSR / TSR (``body`` = the scenario, or
     ``{"example": key}``)."""
-    from .extensions.faultsim.study import explain, scenario
-    b = dict(body or {})
-    sc = scenario(b.pop("example")) if b.get("example") else b
-    return explain(fault_product(project), sc)
+    from .extensions.faultsim.study import explain, scenario_request
+    return explain(fault_product(project), scenario_request(body or {}))
 
 
 def fault_compare(body, project=None):
     """Protection on / off and the reaction candidates from the same initial condition and fault."""
-    from .extensions.faultsim.study import CANDIDATES, compare, scenario
+    from .extensions.faultsim.study import CANDIDATES, compare, scenario_request
     b = dict(body or {})
-    cands = tuple(b.pop("candidates", None) or CANDIDATES)
-    sc = scenario(b.pop("example")) if b.get("example") else b
-    return compare(fault_product(project), sc, cands)
+    cands = b.pop("candidates", CANDIDATES)
+    if not isinstance(cands, (list, tuple)) or not cands:
+        raise InputValidationError("select at least one reaction candidate", field="candidates")
+    return compare(fault_product(project), scenario_request(b), tuple(cands))
 
 
 def fault_campaign(body, project=None):
     """A campaign over declared axes of a base scenario (see ``faultsim.campaign.run_campaign``)."""
     from .extensions.faultsim.campaign import run_campaign
-    from .extensions.faultsim.study import scenario
+    from .extensions.faultsim.study import scenario_request
     b = dict(body or {})
     if b.get("example"):
-        b["base"] = scenario(b.pop("example"))
+        b["base"] = scenario_request({"example": b.pop("example"), **(b.get("base") or {})})
     return run_campaign(fault_product(project), b)
 
 
@@ -1900,11 +1931,10 @@ def fault_independence(body=None, project=None):
 
 
 def fault_section(project=None, overrides=None) -> dict:
-    """The project's fault_sim section (or the built-in example) with a design variant applied, validated."""
-    import copy as _copy
-    from .extensions.faultsim.configure import FAULT_SIM_EXAMPLE, apply_overrides, validate_section
+    """The project's declared architecture with a design variant applied and validated."""
+    from .extensions.faultsim.configure import apply_overrides, validate_section
     pr = project or PROJECT
-    data = _copy.deepcopy(pr.data("fault_sim") if pr.has("fault_sim") else FAULT_SIM_EXAMPLE)
+    data = pr.data("fault_sim")
     data = apply_overrides(data, overrides)
     validate_section(data)
     return data
@@ -1948,14 +1978,17 @@ def fault_verification(body=None, project=None) -> dict:
     b = dict(body or {})
     fault_section(project, b.get("overrides"))                    # validate the variant first
     keys = b.get("keys")
-    scs = [s for s in SCENARIOS if not keys or s["key"] in keys]
+    if keys is not None and (not isinstance(keys, (list, tuple)) or not keys
+                             or any(k not in {s["key"] for s in SCENARIOS} for k in keys)):
+        raise InputValidationError("select at least one known catalog scenario", field="keys")
+    scs = [s for s in SCENARIOS if keys is None or s["key"] in keys]
     return verification_matrix(fault_product(project), scs, b.get("overrides"))
 
 
 def fault_report(body=None, project=None) -> str:
     """The safety-case evidence as one self-contained HTML page (``body``: overrides, and optionally the latest
     verification matrix and counterexamples of the study)."""
-    from .extensions.faultsim.campaign import code_identity
+    from .extensions.faultsim.campaign import code_identity, stale_against
     from .extensions.faultsim.design import change_rows
     from .extensions.faultsim.report import safety_case_html
     from .extensions.faultsim.review import review_section
@@ -1969,9 +2002,18 @@ def fault_report(body=None, project=None) -> str:
     ind = independence_data(data)
     setup, _r, _i = build_setup(fault_product(pr), {"speed_rpm": 6000.0, "torque_Nm": 100.0, "overrides": ov,
                                                     "pwm_model": b.get("pwm_model", "averaged")})
-    return safety_case_html(data, project={"label": pr.label, "digest": pr.digest()}, code=code_identity(),
+    code = code_identity()
+    matrix = b.get("matrix")
+    if matrix:
+        reasons = stale_against(matrix, pr)
+        if (matrix.get("overrides") or {}) != (ov or {}):
+            reasons.append("설계 변경값")
+        if matrix.get("code") != code:
+            reasons.append("계산 코드")
+        matrix = {**matrix, "stale_reasons": reasons}
+    return safety_case_html(data, project={"label": pr.label, "digest": pr.digest()}, code=code,
                             changes=change_rows(base, ov), review=review_section(data, ind),
-                            matrix=b.get("matrix"), independence=ind, precision_notes=precision_notes(setup),
+                            matrix=matrix, independence=ind, precision_notes=precision_notes(setup),
                             counterexamples=b.get("counterexamples"))
 
 

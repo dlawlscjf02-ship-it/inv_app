@@ -275,6 +275,11 @@ def _with_spec_verdict(row: dict) -> dict:
     return row
 
 
+def decision_row(record, limits: DcSourceLimits) -> dict:
+    """Single-requirement verdict including a model-independent shaft-power impossibility proof."""
+    return _with_spec_verdict(summarize(record, limits))
+
+
 def evaluate_set(requirements, drive: DriveModel, limits: DcSourceLimits, *, ratings=(), scenario=None,
                  range_samples: int = 5, with_capability: bool = True, progress=None) -> dict:
     """Every requirement on the same drive, limits, ratings and scenario template -> rows + summary + records."""
@@ -286,7 +291,7 @@ def evaluate_set(requirements, drive: DriveModel, limits: DcSourceLimits, *, rat
         rec = evaluate_requirement(req, drive, scenario=scenario, source_limits=limits, ratings=tuple(ratings),
                                    range_samples=range_samples, with_capability=with_capability)
         records.append(rec)
-        rows.append(_with_spec_verdict(summarize(rec, limits)))
+        rows.append(decision_row(rec, limits))
     summary = {"PASS": sum(r["verdict"] == "PASS" for r in rows), "FAIL": sum(r["verdict"] == "FAIL" for r in rows),
                "UNKNOWN": sum(r["verdict"] == "UNKNOWN" for r in rows), "total": len(rows),
                "by_class": {k: sum(r["class"] == k for r in rows) for k in

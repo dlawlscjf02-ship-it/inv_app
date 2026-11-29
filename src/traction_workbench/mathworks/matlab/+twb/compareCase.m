@@ -148,7 +148,9 @@ out.checks = out.checks + 1;
 if isempty(b)
     b = NaN;
 end
-if isnan(a) || isnan(b)
+if numel(t) ~= 2 || any(~isfinite(t)) || any(t < 0) || ~isscalar(a) || ~isscalar(b) || isinf(a) || isinf(b)
+    ok = false;
+elseif isnan(a) || isnan(b)
     ok = isnan(a) && isnan(b);            % "not defined" only matches "not defined"
 else
     ok = abs(a - b) <= t(1) + t(2) * max(abs(a), abs(b));

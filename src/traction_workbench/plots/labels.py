@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..i18n import tr
+from ..i18n import constraint_label, tr
 
 _PARAM = {
     "Vdc_V": ("DC 전압 Vdc", "DC voltage Vdc"),
@@ -81,21 +81,6 @@ _CLAIM = {
     "oew_isolated": ("OEW 분리 전원", "OEW isolated sources"),
     "actual_system": ("실제 시스템", "actual system"),
 }
-_CONSTRAINT = {
-    "VOLTAGE": ("전압 한계 (명령 전압 예산)", "voltage limit (command budget)"),
-    "CURRENT": ("인버터 전류 한계", "inverter current limit"),
-    "DC_DISCHARGE_POWER": ("DC 방전 전력 한계", "DC discharge power limit"),
-    "DC_CHARGE_POWER": ("DC 충전 전력 한계", "DC charge power limit"),
-    "DC_DISCHARGE_CURRENT": ("DC 방전 전류 한계", "DC discharge current limit"),
-    "DC_CHARGE_CURRENT": ("DC 충전 전류 한계", "DC charge current limit"),
-    "ID_MIN": ("id 하한 (운전 영역)", "id lower bound (domain)"),
-    "ID_MAX": ("id 상한 (운전 영역)", "id upper bound (domain)"),
-    "IQ_MIN": ("iq 하한 (운전 영역)", "iq lower bound (domain)"),
-    "IQ_MAX": ("iq 상한 (운전 영역)", "iq upper bound (domain)"),
-    "SPEED_MIN": ("속도 하한", "speed lower bound"),
-    "SPEED_MAX": ("속도 상한", "speed upper bound"),
-    "DOMAIN": ("운전 영역", "operating domain"),
-}
 _REASON = {
     "MISSING_INPUT": ("입력 누락", "missing input"),
     "OUTSIDE_MODEL_DOMAIN": ("모델 적용 범위 밖", "outside the model domain"),
@@ -155,10 +140,6 @@ def _lookup(table: dict, key) -> str:
 
 def claim_label(name: str) -> str:
     return _lookup(_CLAIM, name)
-
-
-def constraint_label(name: str) -> str:
-    return _lookup(_CONSTRAINT, name)
 
 
 def reason_label(code: str) -> str:

@@ -16,11 +16,13 @@ import json
 import math
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from .. import __version__
 from .. import spec_fixtures as sf
 from ..errors import InputValidationError
+from ..files import write_file
 from ..identity import implementation
 from . import cases as CS
 from . import oracle as O
@@ -392,10 +394,14 @@ def _model_problems(m: dict) -> list:
 
 
 def _num(a, b, atol, rtol) -> bool:
-    a = None if a is None or (isinstance(a, float) and math.isnan(a)) else a
-    b = None if b is None or (isinstance(b, float) and math.isnan(b)) else b
+    def number(v):
+        return isinstance(v, (float, int)) and not isinstance(v, bool) and math.isfinite(v)
+    if not all(number(t) and t >= 0 for t in (atol, rtol)):
+        return False
     if a is None or b is None:
         return a is None and b is None
+    if not number(a) or not number(b):
+        return False
     return abs(a - b) <= atol + rtol * max(abs(a), abs(b))
 
 
@@ -414,8 +420,26 @@ def compare_case(case: dict, native: dict, contract: dict) -> list:
     qd = contract["quantities"]
     f = []
     kind = case["kind"]
+    py = case.get("python")
+    if not isinstance(py, dict) or not isinstance(native, dict):
+        return ["missing native or reference evidence"]
+    uns = set(case.get("unsupported", []))
+    missing = sorted(set(py) - uns - set(native))
+    if missing:
+        return [f"missing:{key}" for key in missing]
+    for key, expected in py.items():
+        if key in uns:
+            continue
+        value = native[key]
+        if isinstance(expected, bool) and not isinstance(value, bool):
+            f.append(f"type:{key}")
+        if isinstance(expected, list) and (not isinstance(value, list) or not all(isinstance(x, str) for x in value)):
+            f.append(f"type:{key}")
+        if isinstance(expected, dict) and not isinstance(value, dict):
+            f.append(f"type:{key}")
+    if f:
+        return f
     if kind == "forward":
-        py, uns = case["python"], set(case.get("unsupported", []))
         for q in qd:
             if q not in uns and not _num(native.get(q), py.get(q), *cls[qd[q]["class"]]):
                 f.append(f"python:{q}")
@@ -448,21 +472,39 @@ def compare_case(case: dict, native: dict, contract: dict) -> list:
                     f.append(f"oracle({o['kind']}):{q}")
             if "covered" in o and bool(native.get("evaluable")) != bool(o["covered"]):
                 f.append(f"oracle({o['kind']}):covered")
+            if "constraints" in o:
+                override = {k: v for k, v in o["constraints"].items() if not (skip_dc and k.startswith("DC_"))}
+                if got != override:
+                    f.append(f"oracle({o['kind']}):constraints")
+            if "violated_groups" in o and _set(native["violated_groups"]) != _set(o["violated_groups"]):
+                f.append(f"oracle({o['kind']}):violated_groups")
+            if "energy_mode" in o and "energy_mode" not in uns and _txt(native["energy_mode"]) != _txt(o["energy_mode"]):
+                f.append(f"oracle({o['kind']}):energy_mode")
     elif kind == "flux_lookup":
-        py = case["python"]
         if bool(native.get("covered")) != bool(py["covered"]) or _txt(native.get("reason")) != _txt(py["reason"]):
             f.append("coverage")
         for q in ("psi_d_Wb", "psi_q_Wb"):
             if not _num(native.get(q), py[q], *cls["Wb"]):
                 f.append(f"python:{q}")
-    else:
-        py = case["python"]
+        for o in case.get("oracle", []):
+            if o["kind"] == "definition":
+                if native["covered"] != o["covered"]:
+                    f.append("oracle:covered")
+                for q in ("psi_d_Wb", "psi_q_Wb"):
+                    if not _num(native[q], o[q], o["tolerance"]["atol"], o["tolerance"]["rtol"]):
+                        f.append(f"oracle:{q}")
+    elif kind == "requirement_witness":
         if bool(native.get("witness_accepted")) != bool(py["witness_accepted"]):
             f.append("witness_accepted")
         if native.get("claim_support") != py["claim_support"] or _set(native.get("reasons")) != _set(py["reasons"]):
             f.append("claim_support/reasons")
-        if not _num(native.get("Tshaft_Nm"), py["Tshaft_Nm"], *cls["Nm"]):
-            f.append("python:Tshaft_Nm")
+        if _set(native["violated_groups"]) != _set(py["violated_groups"]):
+            f.append("violated_groups")
+        for q in ("Tshaft_Nm", "torque_residual_Nm", "torque_tolerance_Nm"):
+            if not _num(native[q], py[q], *cls["Nm"]):
+                f.append(f"python:{q}")
+    else:
+        f.append("unsupported case kind")
     return f
 
 
@@ -489,37 +531,74 @@ def verify_report(pkg_dir, report_path=None, project=None) -> dict:
     if not rp.is_file():
         out["problems"].append("no target report yet: every target stage is NOT_RUN")
         return out
-    rep = json.loads(rp.read_text(encoding="utf-8"))
+    try:
+        rep = json.loads(rp.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        out["parity"] = "INVALID_REPORT"
+        out["problems"].append(f"unreadable target report ({exc})")
+        return out
+    if not isinstance(rep, dict):
+        out["parity"] = "INVALID_REPORT"
+        out["problems"].append("expected a target report object")
+        return out
     if rep.get("schema") != REPORT_SCHEMA:
         out["problems"].append(f"unknown report schema {rep.get('schema')!r}")
         return out
     env = rep.get("runtime") or {}
+    if not isinstance(env, dict) or not all(isinstance(env.get(k), str) and env[k].strip()
+                                            for k in ("product", "version")):
+        out["parity"] = "INVALID_REPORT"
+        out["problems"].append("target runtime product and version are missing")
+        return out
     prod = env.get("product") or "unknown runtime"
     out["target_environment"] = (f"{prod} {env.get('version', '')}".strip()
                                  + (f" ({env['release']})" if env.get("release") else "")
                                  + (" - MATLAB-language proxy; MATLAB / Simulink not run" if prod == "GNU Octave"
                                     else ""))
     pk = rep.get("package") or {}
-    consumed = {f["path"]: f["sha256"] for f in (pk.get("consumed_files") or [])}
+    refs = pk.get("consumed_files") if isinstance(pk, dict) else None
+    if not isinstance(refs, list) or any(not isinstance(f, dict) or
+                                          not all(isinstance(f.get(k), str) for k in ("path", "sha256")) for f in refs):
+        out["parity"] = "INVALID_REPORT"
+        out["problems"].append("target report requires consumed file names and digests")
+        return out
+    consumed = {f["path"]: f["sha256"] for f in refs}
     listed = {f["path"]: f["sha256"] for f in man["files"]}
-    if pk.get("semantic_fingerprint") != man["semantic_fingerprint"] or consumed != listed:
+    if pk.get("semantic_fingerprint") != man["semantic_fingerprint"] or consumed != listed or len(consumed) != len(refs):
         out["problems"].append("the report was produced for another package (fingerprint / consumed file digests "
                                "differ): it is not linked to this package")
         out["parity"] = "FOREIGN_REPORT"
         return out
     stages = rep.get("stages") or {}
+    if not isinstance(stages, dict) or not all(isinstance(v, dict) and isinstance(v.get("status"), str)
+                                               for v in stages.values()):
+        out["parity"] = "INVALID_REPORT"
+        out["problems"].append("invalid target stage records")
+        return out
     out["model_generation"] = (stages.get("simulink_harness") or {}).get("status", "NOT_RUN")
     out["stages"] = {k: v.get("status") for k, v in stages.items()}
     contract = _load(pkg, "contract.json")
-    by_id = {c["case_id"]: c for c in rep.get("cases") or []}
+    records = rep.get("cases") or []
+    if (not isinstance(records, list) or any(not isinstance(c, dict) or not isinstance(c.get("case_id"), str)
+                                             for c in records)):
+        out["problems"].append("target cases must name each observed reference case")
+        out["parity"] = "INVALID_REPORT"
+        return out
+    by_id = {c["case_id"]: c for c in records}
+    if len(by_id) != len(records):
+        out["parity"] = "INVALID_REPORT"
+        out["problems"].append("duplicate target case ID; conflicting observations cannot replace one another")
+        return out
     counts = {"PASS": 0, "FAIL": 0, "ERROR": 0, "NOT_SUPPORTED": 0, "MISSING": 0}
     inconsistent, failed = [], []
     for name in ("forward", "flux_lookup", "requirement_witness"):
         for case in _load(pkg, f"cases/{name}.json")["cases"]:
-            r = by_id.get(case["case_id"])
+            r = by_id.pop(case["case_id"], None)
             if r is None:
                 counts["MISSING"] += 1
                 continue
+            if r.get("kind") != case["kind"]:
+                inconsistent.append(case["case_id"])
             if r.get("status") in ("ERROR", "NOT_SUPPORTED"):
                 counts[r["status"]] += 1
                 if r["status"] == "NOT_SUPPORTED" and case.get("python") is not None:
@@ -533,12 +612,18 @@ def verify_report(pkg_dir, report_path=None, project=None) -> dict:
             if status != r.get("status"):
                 inconsistent.append(case["case_id"])
     out["cases"] = counts
+    if by_id:
+        out["problems"].append("target report contains cases outside this package: " + ", ".join(by_id))
     out["failed_cases"] = failed
     if inconsistent:
         out["problems"].append("the report's own verdicts differ from the recomputation for: "
                                + ", ".join(inconsistent))
-    ok = counts["FAIL"] == 0 and counts["ERROR"] == 0 and counts["MISSING"] == 0 and not inconsistent
+    ok = counts["FAIL"] == 0 and counts["ERROR"] == 0 and counts["MISSING"] == 0 and not inconsistent and not by_id
     out["parity"] = "PASS" if ok and counts["PASS"] > 0 else "FAIL"
+    if out["parity"] == "PASS" and (out["stages"].get("native_evaluator") != "PASS" or
+            out["stages"].get("package_check") != "PASS"):
+        out["parity"] = "INVALID_REPORT"
+        out["problems"].append("passing raw values require completed native evaluator and package-check stages")
     out["linked_as_current_evidence"] = out["parity"] == "PASS" and not any(
         "not current evidence" in p for p in out["problems"])
     out["report"] = str(rp)
@@ -575,15 +660,33 @@ def run_local(pkg_dir, runtime: str | None = None, timeout_s: float = 1800.0) ->
                                    f"no {runtime} executable found on PATH", field="runtime")
     rt = rts[0]
     q = _quote(pkg)
-    cmd = f"addpath(fullfile('{q}', 'matlab')); r = twb.runAll('{q}'); exit(double(~r.ok));"
+    results = pkg / "results"
+    results.mkdir(exist_ok=True)
+    attempt = Path(tempfile.mkdtemp(prefix="run-", dir=results))
+    fresh = attempt / "parity_report.json"
+    # The returned report is serialized into this attempt's directory, also for older
+    # packages which ignore ResultsDir. A failed invocation cannot claim a previous PASS.
+    cmd = (f"addpath(fullfile('{q}', 'matlab')); r = twb.runAll('{q}', 'ResultsDir', '{_quote(attempt)}'); "
+           f"twb.writeJson('{_quote(fresh)}', r); exit(double(~r.ok));")
     argv = ([rt["path"], "-batch", cmd] if rt["kind"] == "matlab" else
             [rt["path"], "--no-gui", "--quiet", "--norc", "--eval", cmd])
-    (pkg / "results").mkdir(exist_ok=True)
-    log = pkg / "results" / f"run_{rt['kind']}.log"
+    log = attempt / f"run_{rt['kind']}.log"
     try:
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, cwd=str(pkg))
         code, text = proc.returncode, proc.stdout + proc.stderr
     except subprocess.TimeoutExpired as exc:
         code, text = None, f"timed out after {timeout_s:g} s\n{exc.stdout or ''}{exc.stderr or ''}"
-    log.write_text(text if isinstance(text, str) else str(text), encoding="utf-8")
-    return {"runtime": rt, "exit_code": code, "log": str(log), "verification": verify_report(pkg)}
+    log_text = text if isinstance(text, str) else str(text)
+    log.write_text(log_text, encoding="utf-8")
+    # Keep the established latest log / preflight locations as well as attempt-specific records.
+    write_file(results / log.name, log_text)
+    preflight = attempt / "preflight.json"
+    if preflight.is_file():
+        write_file(results / preflight.name, preflight.read_text(encoding="utf-8"))
+    verification = verify_report(pkg, fresh)
+    if code != 0:
+        verification["linked_as_current_evidence"] = False
+        verification["problems"].append(f"external runtime did not complete successfully (exit {code})")
+    if fresh.is_file():
+        write_file(results / "parity_report.json", fresh.read_text(encoding="utf-8"))
+    return {"runtime": rt, "exit_code": code, "log": str(log), "verification": verification}

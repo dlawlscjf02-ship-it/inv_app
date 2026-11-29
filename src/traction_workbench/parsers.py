@@ -252,4 +252,4 @@ def timing_chain_from_dict(b: dict) -> TimingChain:
                        None if b.get("frti_budget_ms") in (None, "") else float(b["frti_budget_ms"]) * ms,
                        safe_event=b.get("safe_event") or None,
                        endpoint_kind=b.get("endpoint_kind") or "physical_safe_state",
-                       worst_case_attainable=bool(b.get("worst_case_attainable", False)))
+                       worst_case_attainable=b.get("worst_case_attainable", False))

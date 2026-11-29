@@ -7,11 +7,12 @@ and the full Markdown decision record as an appendix.
 from __future__ import annotations
 
 import datetime as _dt
-import textwrap
 from pathlib import Path
 
 import matplotlib
+from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.font_manager import FontProperties
 from matplotlib.figure import Figure
 
 from . import __version__
@@ -37,11 +38,26 @@ def _plain(text: str) -> str:
     return "".join(ch if ord(ch) < 0x10000 else "?" for ch in text)
 
 
-def _wrap(text: str, width: int) -> list[str]:
-    out = []
-    for para in _plain(str(text)).splitlines() or [""]:
-        out.extend(textwrap.wrap(para, width=width, replace_whitespace=False, drop_whitespace=False) or [""])
-    return out
+def _wrap(text: str, width: int, fits):
+    for remaining in _plain(str(text)).splitlines() or [""]:
+        while remaining:
+            hi = min(width, len(remaining))
+            if not fits(remaining[:hi]):
+                lo = 1
+                while hi - lo > 1:
+                    mid = (lo + hi) // 2
+                    if fits(remaining[:mid]):
+                        lo = mid
+                    else:
+                        hi = mid
+                hi = lo
+            if hi == len(remaining):
+                break
+            split = remaining.rfind(" ", 1, hi + 1)
+            cut = split if split > 0 else hi
+            yield remaining[:cut].rstrip()
+            remaining = remaining[cut:].lstrip()
+        yield remaining
 
 
 class _Page:
@@ -49,6 +65,7 @@ class _Page:
 
     def __init__(self, pdf, title: str | None = None):
         self.pdf = pdf
+        self.ruler = RendererAgg(1, 1, 72)  # physical width in points, including fallback glyphs
         self.fig = Figure(figsize=A4_P)
         self.y = 0.95
         if title:
@@ -57,7 +74,13 @@ class _Page:
     def text(self, s: str, size: float = 8.5, weight: str = "normal", color: str | None = None, width: int = 110,
              gap: float = 0.004, family=None, x: float = 0.07):
         lh = size / 72.0 / A4_P[1] * 1.45
-        for line in _wrap(s, width):
+        prop = FontProperties(family=family, size=size, weight=weight)
+        room = A4_P[0] * 72 * (0.94 - x)
+
+        def fits(text):
+            return self.ruler.get_text_width_height_descent(text, prop, ismath=False)[0] <= room
+
+        for line in _wrap(s, width, fits):
             if self.y < 0.05:
                 self.flush()
                 self.fig = Figure(figsize=A4_P)
@@ -79,7 +102,7 @@ class _Page:
 def _fig(pdf, fn, *args, size=A4_L, **kwargs):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from .plots.figures import fit_texts
-    fig = Figure(figsize=size)
+    fig = Figure(figsize=size, layout="constrained")
     FigureCanvasAgg(fig)                        # text metrics for fitting titles and legends to the page
     fn(fig, *args, **kwargs)
     fit_texts(fig)

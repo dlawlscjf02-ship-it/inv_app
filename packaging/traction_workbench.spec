@@ -7,14 +7,26 @@ from pathlib import Path
 ROOT = Path(SPECPATH).resolve().parent
 WIN = sys.platform.startswith("win")
 
+# The frozen package stores its modules in a PYZ archive. Stamp its exact source
+# fingerprint while the checkout is available so a colleague can replay a study.
+import json
+from PyInstaller.utils.hooks import copy_metadata
+
+sys.path.insert(0, str(ROOT / "src"))
+from traction_workbench.identity import implementation
+stamp = ROOT / "build" / "pyinstaller" / "_build_info.json"
+stamp.parent.mkdir(parents=True, exist_ok=True)
+stamp.write_text(json.dumps(implementation()), encoding="utf-8")
+
 datas = [
+    (str(stamp), "traction_workbench"),
     (str(ROOT / "reference" / "traction_workbench_spec_v1"), "reference/traction_workbench_spec_v1"),
     (str(ROOT / "examples"), "examples"),
     (str(ROOT / "src" / "traction_workbench" / "desktop" / "resources"), "traction_workbench/desktop/resources"),
     (str(ROOT / "src" / "traction_workbench" / "mathworks" / "matlab"), "traction_workbench/mathworks/matlab"),
     (str(ROOT / "README.md"), "."),
     (str(ROOT / "docs"), "docs"),
-]
+] + copy_metadata("numpy") + copy_metadata("scipy")
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],

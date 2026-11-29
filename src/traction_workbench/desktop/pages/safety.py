@@ -239,9 +239,21 @@ class SafetyPage(QWidget):
         self.f_id = QLineEdit(ex["chain_id"])
         self.f_fault = QLineEdit(ex["fault"])
         self.f_ftti = number(ex["ftti_ms"], 0.001, 1e6, "ms", 3)
-        self.f_fdti = number(ex["fdti_budget_ms"], 0, 1e6, "ms", 3)
-        self.f_frti = number(ex["frti_budget_ms"], 0, 1e6, "ms", 3)
-        self.f_det = QLineEdit(ex["detection_event"])
+        def budget(name):
+            declared = ex.get(name) is not None
+            value = number(ex[name] if declared else 0, 0, 1e6, "ms", 3)
+            enabled = check(tr("지정", "Declared"), declared, tr("0 ms는 즉시 충족해야 합니다.",
+                                                              "Zero milliseconds requires an immediate response."))
+            value.setEnabled(declared)
+            enabled.toggled.connect(value.setEnabled)
+            row = QHBoxLayout()
+            row.addWidget(enabled)
+            row.addWidget(value)
+            return value, enabled, row
+
+        self.f_fdti, self.f_fdti_on, fdti_row = budget("fdti_budget_ms")
+        self.f_frti, self.f_frti_on, frti_row = budget("frti_budget_ms")
+        self.f_det = QLineEdit(ex.get("detection_event") or "")
         self.f_events = QLineEdit(", ".join(ex["events"]))
         self.f_safe = QLineEdit(ex.get("safe_event") or "")
         self.f_safe.setPlaceholderText(tr("비우면 마지막 이벤트", "empty = last event"))
@@ -258,7 +270,7 @@ class SafetyPage(QWidget):
                                  "declares that the item maxima occur together in one trace: a sum above the FTTI is then "
                                  "INFEASIBLE (otherwise the sum of independent maxima is only a bound -> UNKNOWN)"))
         for lab, wd in (("chain id", self.f_id), (tr("고장", "fault"), self.f_fault), ("FTTI", self.f_ftti),
-                        (tr("FDTI 예산", "FDTI budget"), self.f_fdti), (tr("FRTI 예산", "FRTI budget"), self.f_frti),
+                        (tr("FDTI 예산", "FDTI budget"), fdti_row), (tr("FRTI 예산", "FRTI budget"), frti_row),
                         (tr("검출 이벤트", "detection event"), self.f_det), (tr("이벤트 순서", "event order"), self.f_events),
                         (tr("안전 종점 이벤트", "safe endpoint event"), self.f_safe),
                         (tr("종점 종류", "endpoint kind"), self.f_endpoint), ("", self.f_attain)):
@@ -309,12 +321,15 @@ class SafetyPage(QWidget):
         return w
 
     def _dc_link_uF(self) -> float:
-        p = self.win.state.project
-        return float(p.data("dc_link")["C_uF"]) if p.has("dc_link") else 500.0
+        return float(self.win.state.example("PROTECTION")["plant"]["C_uF"])
 
     def _project_rules(self) -> list:
         p = self.win.state.project
-        return p.safe_state_rules() if p.has("safety") else EXAMPLE_RULES
+        if p.has("safety"):
+            self.win.state.fallbacks.pop("SAFE_STATE", None)
+            return p.safe_state_rules()
+        self.win.state.fallbacks["SAFE_STATE"] = tr("프로젝트에 안전 규칙이 없습니다", "no safety rules in this project")
+        return EXAMPLE_RULES
 
     def load_chain(self, ex: dict):
         """An FTTI chain into the editor (the project's chain, or a file)."""
@@ -323,6 +338,8 @@ class SafetyPage(QWidget):
         self.f_ftti.setValue(float(ex["ftti_ms"]))
         self.f_fdti.setValue(float(ex.get("fdti_budget_ms") or 0.0))
         self.f_frti.setValue(float(ex.get("frti_budget_ms") or 0.0))
+        self.f_fdti_on.setChecked(ex.get("fdti_budget_ms") is not None)
+        self.f_frti_on.setChecked(ex.get("frti_budget_ms") is not None)
         self.f_det.setText(str(ex.get("detection_event") or ""))
         self.f_events.setText(", ".join(ex["events"]))
         self.f_safe.setText(str(ex.get("safe_event") or ""))
@@ -363,7 +380,8 @@ class SafetyPage(QWidget):
             if d.get("id"):
                 items.append(d)
         return {"chain_id": self.f_id.text(), "fault": self.f_fault.text(), "ftti_ms": self.f_ftti.value(),
-                "fdti_budget_ms": self.f_fdti.value() or None, "frti_budget_ms": self.f_frti.value() or None,
+                "fdti_budget_ms": self.f_fdti.value() if self.f_fdti_on.isChecked() else None,
+                "frti_budget_ms": self.f_frti.value() if self.f_frti_on.isChecked() else None,
                 "detection_event": self.f_det.text().strip() or None,
                 "events": [e.strip() for e in self.f_events.text().split(",") if e.strip()], "items": items,
                 "safe_event": self.f_safe.text().strip() or None, "endpoint_kind": self.f_endpoint.currentData(),

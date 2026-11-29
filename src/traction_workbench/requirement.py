@@ -56,6 +56,8 @@ class Requirement:
         object.__setattr__(self, "band_Nm", band)
         v = self.Vdc_V
         if isinstance(v, (list, tuple)):
+            if len(v) != 2:
+                raise InputValidationError("Vdc range needs two endpoints [low, high]", field="Vdc_V")
             lo, hi = (_finite("Vdc_V", x) for x in v)
             if lo <= 0 or hi <= 0:
                 raise InputValidationError("inverter DC terminal voltage must be strictly positive", field="Vdc_V")

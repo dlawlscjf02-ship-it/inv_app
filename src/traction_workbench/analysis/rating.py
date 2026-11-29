@@ -374,6 +374,11 @@ def duration_claim(envelopes, duration_s: float | None, speed_rpm: float, torque
         if bstate == "mismatch":
             notes.extend(bmsgs)
             continue
+        policy = (product or {}).get("control_policy")
+        if env.control_policy and policy and env.control_policy != policy:
+            notes.append(f"{env.envelope_id}: rating for control policy {env.control_policy!r}, "
+                         f"evaluated policy {policy!r}")
+            continue
         res, note = _evaluate_envelope(env, speed_rpm, torque_Nm, stated_conditions)
         if res is None:
             notes.append(note)

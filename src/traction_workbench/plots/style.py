@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
+from functools import lru_cache
+from pathlib import Path
 
 import matplotlib as mpl
 
@@ -36,8 +38,10 @@ REQUEST = "#e36209"
 MTPA = "#0b7285"
 MTPV = "#8c564b"
 
-KOREAN_FONTS = ["Malgun Gothic", "Noto Sans CJK KR", "NanumGothic", "Apple SD Gothic Neo", "AppleGothic",
-                "Noto Sans KR", "Gulim"]
+# Matplotlib indexes the first face of distro Noto CJK collections (often JP).
+# Those pan-CJK faces carry Hangul even when the KR family is absent from its index.
+KOREAN_FONTS = ["Malgun Gothic", "NanumGothic", "Noto Sans CJK KR", "Apple SD Gothic Neo", "AppleGothic",
+                "Noto Sans KR", "Gulim", "Noto Sans CJK JP", "Noto Sans CJK SC"]
 
 THEMES = {
     "light": {"bg": "#ffffff", "fg": "#1f2328", "muted": "#57606a", "grid": "#d0d7de", "panel": "#f6f8fa",
@@ -70,16 +74,25 @@ def using(theme_name_: str):
             _CURRENT["theme"] = prev
 
 
+@lru_cache(maxsize=1)
+def _korean_fonts():
+    from matplotlib import font_manager
+
+    # Use a TrueType Hangul face in the PDF as well as on screen. Some distro
+    # OpenType/CFF collections render onscreen but lose glyphs in PDF readers.
+    font = Path(__file__).resolve().parents[1] / "desktop" / "resources" / "NanumGothic-Regular.ttf"
+    font_manager.fontManager.addfont(font)
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    return [f for f in KOREAN_FONTS if f in available]
+
+
 def apply(theme_name_: str = "light", base_size: float = 9.0) -> None:
     """Set matplotlib rcParams for the given theme (call before building figures)."""
     _CURRENT["theme"] = theme_name_ if theme_name_ in THEMES else "light"
     t = theme()
-    from matplotlib import font_manager
-    available = {f.name for f in font_manager.fontManager.ttflist}
-    kfonts = [f for f in KOREAN_FONTS if f in available]
     mpl.rcParams.update({
         # explicit family list = per-glyph fallback (Latin from DejaVu Sans, Hangul from the Korean font)
-        "font.family": ["DejaVu Sans"] + kfonts,
+        "font.family": ["DejaVu Sans"] + _korean_fonts(),
         "axes.unicode_minus": False,
         "font.size": base_size,
         "axes.titlesize": base_size + 1,

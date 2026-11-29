@@ -1,0 +1,306 @@
+"""Present the same evidence fields to desktop, CSV and an offline review report."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+from html import escape
+
+from ..errors import InputValidationError
+from ..i18n import constraint_label
+from .workbook import DEPENDENCIES
+
+LABELS = {"requirement": "요구 적합성", "experiment": "설계 대안 비교",
+          "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험"}
+STATUS = {"PASS": "충족", "FAIL": "위반", "UNKNOWN": "미확정", "NOT_APPLICABLE": "적용 제외",
+          "INPUT_REQUIRED": "입력 보완", "NOT_RUN": "미실행", "COMPARED": "비교 완료"}
+ACTIONS = {"adopt": "채택", "reject": "기각", "defer": "판단 보류", "withdraw": "이전 선택 철회"}
+EVIDENCE_TERMS = {
+    **STATUS, "COMPATIBLE_WITH_SAMPLES": "관측과 양립", "REFUTED": "독립 관측으로 반증", "UNTESTED": "미시험",
+    "DISCRIMINATING": "두 후보의 예상 범위가 분리됨", "OVERLAP": "예상 범위가 겹침",
+    "RESOURCE_LIMIT": "시험 자원 제약", "NEEDS_INPUT": "시험 조건 보완 필요",
+    "NOT_ASSESSED": "미평가", "OPEN_ITEMS": "확인할 요구가 남아 있음", "CERTIFIED": "수치 검산 완료",
+    "improved": "개선", "worse": "악화", "equal": "같음", "overlap": "우열 미확정",
+    "synthetic": "합성 자료", "measured": "실측 자료", "external_model": "외부 모델",
+}
+METRICS = {"i_phase_peak_A": "상전류 피크 (A)", "v_dc_max_V": "DC 링크 최대 전압 (V)",
+           "T_brake_peak_Nm": "최대 제동 토크 (N·m)", "FDTI_ms": "고장 검출 시간 (ms)",
+           "FRTI_ms": "검출 후 안전 조건 도달 시간 (ms)", "FHTI_ms": "고장 후 안전 조건 도달 시간 (ms)",
+           "current_margin_A": "상전류 여유 (A)", "current_rating_A": "상전류 정격 (A)",
+           "voltage_margin_V": "전압 여유 (V)", "system_loss_W": "전원·구동계 총 손실 (W)",
+           "drive_loss_W": "구동계 손실 (W)", "source_loss_W": "전원 손실 (W)", "cost": "제시한 기준의 비용",
+           "terminal_voltage_V": "인버터 단자 전압 (V)", "dc_current_A": "DC 전류 (A)",
+           "inverter_loss_W": "인버터 손실 (W)", "copper_loss_W": "동손 (W)",
+           "winding_temp_C": "권선 온도 (°C)", "winding_margin_K": "권선 온도 여유 (K)"}
+LAYERS = {"mathematical": "수치 해", "model": "모델 판정", "requirement": "전체 요구",
+          "qualification": "실기 검증 수준", "robustness": "불확실성에 대한 여유"}
+DETAIL_FIELDS = {
+    "requirement": (("적용 범위", ("scope",)), ("모델·데이터 출처", ("source",)),
+                    ("계산 가정", ("record", "assumptions")), ("미평가 항목", ("record", "not_evaluated")),
+                    ("미결 요구", ("row", "open_items")), ("제외된 정격", ("excluded_ratings",)),
+                    ("수치 설정", ("record", "numerical_settings")), ("단위 변환", ("unit_conversions",))),
+    "experiment": (("적용 범위", ("scope",)), ("샘플링 범위", ("coverage",)), ("탐색 방법", ("method",)),
+                   ("미탐색 영역", ("refinement",)), ("손실의 모델 경계", ("loss_ownership",)),
+                   ("모델 출처", ("drive",)), ("수치 설정", ("settings",))),
+    "protection": (("적용 범위", ("evaluation", "scope")), ("모델 조건", ("info",)),
+                   ("수치 해상도·모델 한계", ("precision",)), ("사건의 시간 기준", ("evaluation", "event_definitions")),
+                   ("고장별 관측 근거", ("fault_exposure",)), ("중단 사유", ("stop_reason",))),
+    "correlation": (("검증 범위", ("qualification",)), ("운전·측정 조건", ("conditions",)),
+                    ("보정 도메인", ("domain",)), ("독립 검증 계측 오차", ("holdout",)),
+                    ("제안한 시험 조건", ("next_test",)), ("CSV SHA-256", ("csv_sha256",))),
+}
+
+
+def display(value):
+    if value is None:
+        return "미확정"
+    if isinstance(value, (list, tuple)) and value and all(type(x) in (float, int) for x in value):
+        return "[" + ", ".join(display(x) for x in value) + "]"
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    if isinstance(value, float):
+        return f"{value:.7g}"
+    return str(value)
+
+
+def evidence_text(row):
+    """User-facing rendering; CSV and the evidence locator retain the exact raw value."""
+    value, path = row["value"], row["path"]
+    if isinstance(value, str) and path and (path[-1] in ("status", "verdict", "overall", "origin")
+                                             or "effects" in path):
+        return EVIDENCE_TERMS.get(value, value)
+    return display(value)
+
+
+def at_path(obj, path):
+    for part in path:
+        obj = obj[part]
+    return obj
+
+
+def choices_for(run):
+    kind, result = run["kind"], run["result"]
+    if kind == "experiment":
+        return [c["id"] for c in result["candidates"]]
+    if kind == "protection":
+        candidates = [c["candidate"] for c in result.get("comparison", {}).get("rows", [])]
+        return candidates or ["scenario"]
+    return [kind]
+
+
+def view(run) -> dict:
+    try:
+        return _view(run)
+    except (TypeError, KeyError, IndexError, AttributeError) as exc:
+        raise InputValidationError(f"결과에 필요한 근거 필드의 형식 또는 경로를 확인하세요 ({exc}).", field="run.result") from exc
+
+
+def _view(run) -> dict:
+    r = run["result"]
+    rows = []
+
+    def add(label, *path, value_key=None):
+        if value_key is not None:
+            path += (value_key,)
+        value = at_path(r, path)
+        rows.append({"label": label, "value": value, "path": list(path)})
+
+    kind = run["kind"]
+    if kind == "requirement":
+        status, summary = r["verdict"], r["summary"]
+        add("요구 판정", "verdict")
+        rec = r.get("record") or {}
+        if status in ("PASS", "FAIL") and not rec:
+            raise InputValidationError("요구 판정을 뒷받침하는 분석 기록이 없습니다.", field="record")
+        row = r.get("row", {})
+        if row.get("class_label_ko"):
+            add("판정 분류", "row", "class_label_ko")
+        if r.get("spec_check"):
+            for i, check in enumerate(r["spec_check"].get("checks", [])):
+                if not check["holds"]:
+                    unit = "W" if check["limit"].endswith("_W") else "A"
+                    if check["limit"].startswith("charge_"):
+                        name = "무손실 회생 시 DC 전력 상한" if unit == "W" else "무손실 회생 시 DC 전류 크기 상한"
+                    else:
+                        name = "축 출력으로 계산한 최소 DC 전력" if unit == "W" else "축 출력으로 계산한 최소 DC 전류"
+                    add(f"{name} ({unit})", "spec_check", "checks", i, "need")
+                    add(f"프로젝트가 허용한 DC 한계 ({unit})", "spec_check", "checks", i, "limit_value")
+        for i, condition in enumerate(r["conditions"]):
+            label = f"조건 {i + 1}"
+            for name, field in (("전기적 운전점 존재", "electrical"), ("DC 제약까지 만족하는 제어의 존재", "any_control_dc"),
+                                ("지정한 최소전류 정책", "policy"), ("지속시간 근거", "duration")):
+                add(f"{label} · {name}", "conditions", i, field)
+            for name, field in (("기계 속도 (rpm)", "speed_rpm_mechanical"),
+                                ("인버터 DC 단자 전압 (V)", "Vdc_V_inverter_dc_terminal")):
+                add(f"{label} · {name}", "conditions", i, "scenario", field)
+            for name, field in (("계산한 축 토크 (N·m)", "shaft_torque_Nm"), ("축 기계출력 (W)", "shaft_power_W"),
+                                ("인버터 단자 DC 전력 (W, 양수는 방전)", "dc_power_W")):
+                add(f"{label} · {name}", "conditions", i, field)
+            for j, constraint in enumerate(condition.get("constraints", [])):
+                if constraint["state"] in ("ACTIVE", "VIOLATED"):
+                    name = constraint_label(constraint["name"])
+                    add(f"조건 {i + 1} · {name} 여유 ({constraint['unit']})", "conditions", i, "constraints", j, "slack")
+        if row.get("limiting"):
+            add("지배 제약의 근거", "row", "limiting")
+        for i, entry in enumerate(rec.get("conditions", [])):
+            prefix = ("record", "conditions", i)
+            n = f"조건 {i + 1}"
+            add(n + " · 축 토크 능력 여유 (N·m)", *prefix, "torque_capability_margin_Nm")
+            w = entry.get("requirement_witness")
+            if w:
+                for key, name in (("torque_Nm", "축 토크 (N·m)"), ("id_A", "d축 전류 (A)"), ("iq_A", "q축 전류 (A)")):
+                    add(n + " · " + name, *prefix, "requirement_witness", key)
+        for key, layer in (r.get("layers") or {}).items():
+            add(LAYERS.get(key, key), "layers", key, value_key="status" if isinstance(layer, dict) and "status" in layer else None)
+        next_action = " · ".join(map(display, r.get("next_actions", [])))
+        if not next_action:
+            next_action = "판정 범위와 증거를 검토하고 설계 선택을 기록하세요."
+    elif kind == "experiment":
+        if not r["candidates"]:
+            raise InputValidationError("계산된 설계 후보가 없습니다.", field="candidates")
+        status = "COMPARED"
+        summary = "같은 조건에서 비교한 후보 %d개 · 비지배 후보 %s" % (
+            len(r["candidates"]), ", ".join(r["front"]) or "없음")
+        for i, c in enumerate(r["candidates"]):
+            add(c["id"] + " · 필수 제약", "candidates", i, "verdict")
+            if c["verdict"] != "PASS":
+                add(c["id"] + " · 판정 운전점", "candidates", i, "deciding_point")
+                add(c["id"] + " · 판정 조건", "candidates", i, "deciding_realisation")
+                add(c["id"] + " · 미충족 또는 미결 사유", "candidates", i, "detail")
+            for key in c["intervals"]:
+                add(c["id"] + " · " + METRICS.get(key, key), "candidates", i, "intervals", key)
+        for i, pair in enumerate(r.get("comparisons", [])):
+            for metric in pair["effects"]:
+                add(f"{pair['candidate']} · 기준안 대비 {METRICS.get(metric, metric)}", "comparisons", i, "effects", metric)
+        next_action = "목적별 여유와 겹치는 구간을 확인한 뒤 후보와 판단 이유를 기록하세요."
+    elif kind == "correlation":
+        status, summary = r["status"], r["summary"]
+        if status != r["holdout"]["status"] or (status == "PASS" and (not r["parameter"] or r["holdout"]["n"] < 1)):
+            raise InputValidationError("상관 판정과 독립 검증 기록이 일치하지 않습니다.", field="holdout")
+        if r["parameter"]:
+            add("식별된 전원 저항 (Ω)", "parameter", "R_eq_ohm")
+            add("보정 관측과 양립하는 저항 범위 (Ω)", "parameter", "R_interval_ohm")
+            add("측정 채널 편차 (V)", "parameter", "channel_offset_V")
+        for key, label in (("baseline", "보정 전"), ("offset_only", "편차만 보정"), ("calibrated", "저항·편차 보정 후")):
+            if key in r["holdout"]:
+                add(label + " 독립 검증 RMSE (V)", "holdout", key, "rmse_V")
+        add("독립 검증 표본 수", "holdout", "n")
+        if "worst_upper_error_V" in r["holdout"]:
+            add("검증점 최대 오차 상한 (V)", "holdout", "worst_upper_error_V")
+        if r.get("source_model"):
+            add("독립 검증 전류 범위 (A)", "source_model", "valid_current_A")
+            add("독립 검증 OCV 범위 (V)", "source_model", "valid_ocv_V")
+        for i, c in enumerate(r["candidate_checks"]):
+            prefix = f"{display(c['R_ohm'])} Ω 후보"
+            add(prefix + " · 관측과 양립 여부", "candidate_checks", i, "status")
+            if "limiting_csv_lines" in c:
+                add(prefix + " · 판별 근거 CSV 행", "candidate_checks", i, "limiting_csv_lines")
+        card = r["next_test"]
+        if "levels_A" in card:
+            add("두 시험 전류 (A)", "next_test", "levels_A")
+            for i, pred in enumerate(card["predictions"]):
+                add(f"{display(pred['R_ohm'])} Ω 후보 · 전압 강하 차 예상 범위 (V)", "next_test", "predictions", i, "band_V")
+            add("필요한 전압 측정 오차 상한 미만 (V)", "next_test", "voltage_error_per_sample_must_be_below_V")
+        add("자료의 종류", "origin")
+        add("데이터 출처", "source")
+        add("시험 판별 가능성", "next_test", "status")
+        next_action = card["action"]
+    elif kind == "protection":
+        verdicts = set(r["verdicts"].values())
+        if verdicts - {"FAIL", "UNKNOWN", "PASS", "NOT_APPLICABLE"}:
+            raise InputValidationError("보호 요구에 정의되지 않은 판정값이 있습니다.", field="verdicts")
+        vs = verdicts - {"NOT_APPLICABLE"}
+        status = next((x for x in ("FAIL", "UNKNOWN", "PASS") if x in vs), "NOT_APPLICABLE")
+        if not verdicts:
+            status = "UNKNOWN"
+        if status == "PASS" and not any(t["verdict"] == "PASS" and t.get("evidence")
+                                        for t in r["evaluation"]["tsr"]):
+            raise InputValidationError("충족 판정에 대응하는 보호 요구의 관측 근거가 없습니다.", field="evaluation")
+        if r["status"] != "completed" and status == "PASS":
+            status = "UNKNOWN"
+        summary = f"인버터 요구 {STATUS.get(status, status)} · DC 링크 최대 {display(r['metrics']['v_dc_max_V'])} V"
+        for key, title in METRICS.items():
+            if key in r["metrics"]:
+                add(title, "metrics", key)
+        for i, t in sorted(enumerate(r["evaluation"]["tsr"]), key=lambda item: item[1]["verdict"] == "PASS"):
+            add(t["id"] + " · " + t["text"], "evaluation", "tsr", i, value_key="verdict")
+            if t["verdict"] in ("UNKNOWN", "FAIL"):
+                add(t["id"] + " · 관측 근거", "evaluation", "tsr", i, "detail")
+        for i, c in enumerate(r.get("comparison", {}).get("rows", [])):
+            add(c["candidate"] + " · 요구 종합", "comparison", "rows", i, "overall")
+            add(c["candidate"] + " · DC 링크 최대 전압 (V)", "comparison", "rows", i, "metrics", "v_dc_max_V")
+        next_action = "요구별 위반 시점과 실제 작동을 확인하고 보호 전략을 비교하세요."
+    else:
+        raise InputValidationError("지원하지 않는 분석 종류입니다.", field="run.kind")
+    if status not in STATUS:
+        raise InputValidationError(f"알 수 없는 판정 {status!r}", field="run.result")
+    return {"status": status, "summary": summary, "rows": rows, "next": next_action}
+
+
+def csv_report(study):
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["run", "question", "analysis", "verdict", "currency", "metric", "value_json", "result_path_json"])
+    for run in study.runs:
+        v = view(run)
+        currency = "stale" if study.impact(run) else "current"
+        for row in v["rows"]:
+            writer.writerow([run["id"], run["task"]["question"], run["kind"], v["status"],
+                             currency, row["label"],
+                             json.dumps(row["value"], ensure_ascii=False), json.dumps(row["path"], ensure_ascii=False)])
+    return output.getvalue()
+
+
+def _e(obj):
+    return escape(display(obj), quote=True)
+
+
+def _table(headers, rows):
+    return ("<table><thead><tr>" + "".join("<th>" + _e(x) + "</th>" for x in headers) + "</tr></thead><tbody>"
+            + "".join("<tr>" + "".join("<td>" + _e(x) + "</td>" for x in row) + "</tr>" for row in rows)
+            + "</tbody></table>")
+
+
+def html_report(study):
+    sections = []
+    for run in reversed(study.runs):
+        kind = run["kind"]
+        v = view(run)
+        project = study.projects[run["project_ref"]]
+        meta = project["project"]
+        changes = study.impact(run)
+        rows = [[x["label"], evidence_text(x)] for x in v["rows"]]
+        sources = {n: project["sections"].get(n) for n in DEPENDENCIES[kind]}
+        fields = []
+        for name, path in DETAIL_FIELDS[kind]:
+            try:
+                value = at_path(run["result"], path)
+            except (KeyError, TypeError):
+                continue  # input clarification can precede calculation
+            if value is not None and value != "" and value != []:
+                fields.append([name, value])
+        actions = [[ACTIONS[c["action"]], c["target"], c["reason"], c["time"]]
+                   for c in study.choices if c["run_id"] == run["id"]]
+        summary = v["summary"].removeprefix(v["status"] + " · ")
+        origin = run["result"].get("origin", meta["origin"])
+        sections.append(f"""<article><p class="kicker">{_e(LABELS[kind])} · {_e(meta['id'])} ·
+{_e(meta['revision'])} · {_e(EVIDENCE_TERMS.get(origin, origin))}</p><h2>{_e(run['task']['question'])}</h2>
+<p><strong>{_e(STATUS.get(v['status'],v['status']))} ({_e(v['status'])})</strong> · {_e(summary)}</p>
+<p>{_e('재계산 필요 · ' + ', '.join(changes) if changes else '현재 입력과 일치')}</p>
+{_table(['근거', '값'], rows)}<p>{_e(v['next'])}</p>
+<h3>설계 선택</h3>{_table(['선택', '대상', '이유', '기록 시각'], actions) if actions else '<p>미기록</p>'}
+<details><summary>적용 범위·가정·미평가 항목</summary>{_table(['항목', '모델 근거'], fields)}</details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{_e(json.dumps(run['task']['input'], ensure_ascii=False, indent=2))}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{_e(json.dumps(sources, ensure_ascii=False, indent=2))}</pre>
+<h3>구현·실행 환경</h3><pre>{_e(run['environment'])}</pre>
+<p>실행 SHA-256 <code>{_e(run['id'])}</code></p></details></article>""")
+    if not sections:
+        sections.append("<p>저장된 계산이 없습니다.</p>")
+    return """<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>설계 판단 기록 · Traction Workbench</title><style>
+*{box-sizing:border-box}body{margin:24px auto;padding:0 20px;max-width:980px;color:#202b33;font:16px/1.55 system-ui,sans-serif}
+h1{border-bottom:3px solid #126066}h2{font-size:1.4em;margin:.3em 0}h3{font-size:1em}.kicker{color:#24656c}
+article{margin:24px 0 40px}table{border-collapse:collapse;width:100%;font-size:90%}th,td{text-align:left;vertical-align:top;
+padding:5px 9px;border-bottom:1px solid #c9d4d8;overflow-wrap:anywhere}th{background:#eef4f4}pre,code{white-space:pre-wrap;
+overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}@media print{h2,th{break-after:avoid}tr{break-inside:avoid}}
+</style><h1>설계 판단 기록</h1>""" + "".join(sections) + "</html>"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "traction-workbench"
-version = "0.5.0"
+version = "0.6.0"
 description = "Traction inverter-motor engineering feasibility and decision workbench (steady-state fundamental dq model)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -30,6 +30,13 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 traction_workbench = ["desktop/resources/*", "mathworks/matlab/+twb/*.m"]
+
+[tool.setuptools.data-files]
+"share/traction-workbench/reference/traction_workbench_spec_v1" = ["reference/traction_workbench_spec_v1/*.json", "reference/traction_workbench_spec_v1/*.md"]
+"share/traction-workbench/examples/cases" = ["examples/cases/*.json"]
+"share/traction-workbench/examples/correlation" = ["examples/correlation/*.csv", "examples/correlation/*.json", "examples/correlation/*.md"]
+"share/traction-workbench/examples/datasheets" = ["examples/datasheets/*.json", "examples/datasheets/*.csv"]
+"share/traction-workbench/examples/drives" = ["examples/drives/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

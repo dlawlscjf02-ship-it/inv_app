@@ -368,3 +368,82 @@ def test_planted_defects_in_the_port_are_caught(pkg, tmp_path, name):
                          timeout=300).stdout
     failed = {line.split()[1] for line in out.splitlines() if line.startswith(("FAIL", "ERROR"))}
     assert must <= failed, out
+
+
+def test_report_needs_finite_complete_raw_witness_and_oracle_evidence(pkg, tmp_path):
+    """A parity importer must not let infinity, a missing null/false or an unchecked witness pass."""
+    d, _ = pkg
+    report = _perfect_report(d)
+    path = tmp_path / "active.json"
+    cases = {c["case_id"]: c for c in report["cases"]}
+    row = cases["REF.F01_FORWARD_MOTORING"]
+    row["native"]["Te_Nm"] = float("inf")
+    witness = next(c for c in cases.values() if c["kind"] == "requirement_witness" and c["status"] == "PASS")
+    witness["native"]["torque_tolerance_Nm"] += 1
+    incomplete = next(c for c in cases.values() if c["kind"] == "flux_lookup" and not c["native"]["covered"])
+    del incomplete["native"]["psi_q_Wb"]
+    path.write_text(json.dumps(report))
+    verified = MW.verify_report(d, path)
+    assert verified["parity"] == "FAIL" and not verified["linked_as_current_evidence"]
+    failures = {f["case_id"]: f["failures"] for f in verified["failed_cases"]}
+    assert "python:Te_Nm" in failures[row["case_id"]]
+    assert "python:torque_tolerance_Nm" in failures[witness["case_id"]]
+    assert "missing:psi_q_Wb" in failures[incomplete["case_id"]]
+    contract = _load(d, "contract.json")
+    lookup = next(c for c in _cases(d).values() if c["kind"] == "flux_lookup" and c["python"]["covered"])
+    oracle = next(o for o in lookup["oracle"] if o["kind"] == "definition")
+    oracle["psi_d_Wb"] += .1
+    assert "oracle:psi_d_Wb" in P.compare_case(lookup, lookup["python"], contract)
+
+
+@pytest.mark.parametrize("quantity", [float("nan"), float("inf"), -float("inf"), True, [1], "1"])
+def test_invalid_external_numbers_are_never_finite_agreement(quantity):
+    assert not P._num(quantity, 1., 1e-9, 1e-9)
+    assert not P._num(quantity, None, 1e-9, 1e-9)
+    assert not P._num(1., 9., quantity, 1e-9)
+    assert P._num(None, None, 0., 0.) and P._num(0., 0., 0., 0.)
+
+
+def test_conflicting_target_report_is_not_current_evidence(pkg, tmp_path):
+    d, _ = pkg
+    rp = tmp_path / "report.json"
+    report = _perfect_report(d)
+    report["cases"].append(report["cases"][0])
+    rp.write_text(json.dumps(report))
+    assert MW.verify_report(d, rp)["parity"] == "INVALID_REPORT"
+    report["cases"].pop()
+    report["stages"]["native_evaluator"]["status"] = "NOT_RUN"
+    rp.write_text(json.dumps(report))
+    assert not MW.verify_report(d, rp)["linked_as_current_evidence"]
+    rp.write_text("{")
+    assert MW.verify_report(d, rp)["parity"] == "INVALID_REPORT"
+
+
+def test_failed_new_execution_cannot_reimport_an_old_passing_report(pkg, tmp_path, monkeypatch):
+    d = tmp_path / "package"
+    shutil.copytree(pkg[0], d)
+    previous = d / "results" / "parity_report.json"
+    previous.write_text(json.dumps(_perfect_report(d)))
+    # Simulated launch failure only. No target-language execution is credited by this test.
+    monkeypatch.setattr(P, "find_runtimes", lambda: [{"kind": "octave", "path": "/unused"}])
+    import subprocess
+    monkeypatch.setattr(P.subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 17, "", "failure"))
+    attempt = MW.run_local(d, "octave")
+    assert attempt["exit_code"] == 17 and attempt["verification"]["parity"] == "NOT_RUN"
+    assert not attempt["verification"]["linked_as_current_evidence"] and previous.is_file()
+    assert (d / "results" / "run_octave.log").read_text() == Path(attempt["log"]).read_text()
+
+
+@needs_octave
+def test_octave_native_quantity_comparison_refutes_infinity(pkg):
+    # Call the shipped native comparator. The first check is a positive control against the Python reference.
+    import subprocess
+    root = str(pkg[0]).replace("'", "''")
+    cmd = (f"addpath(fullfile('{root}','matlab')); p=twb.loadPackage('{root}'); "
+           "c=p.cases.forward{1}; R=c.python; "
+           "R=twb.evaluatePoint(p.models.(c.model),c.scenario,p.contract,c.point.id_A,c.point.iq_A); "
+           "a=twb.compareCase(c,R,p.contract); R.Te_Nm=Inf; b=twb.compareCase(c,R,p.contract); "
+           "assert(strcmp(a.status,'PASS')); assert(strcmp(b.status,'FAIL'));")
+    done = subprocess.run([OCTAVE, "--no-gui", "--quiet", "--norc", "--eval", cmd], capture_output=True, text=True,
+                          timeout=120)
+    assert done.returncode == 0, done.stdout + done.stderr

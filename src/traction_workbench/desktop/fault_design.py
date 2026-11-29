@@ -16,7 +16,7 @@ from __future__ import annotations
 import copy
 import json
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPushButton, QSplitter,
                                QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget)
@@ -387,8 +387,10 @@ class DesignEditor(QWidget):
         rq = self.work["requirements"]
         self.t_sg.set_records(rq["safety_goals"])
         self.t_fsr.set_records(rq["fsr"])
-        self.t_tsr.set_records(rq["tsr"])
-        self.t_mech.set_records(self.work["mechanisms"])
+        # The detail forms are filled once below, after the stable final selection.
+        with QSignalBlocker(self.t_tsr), QSignalBlocker(self.t_mech):
+            self.t_tsr.set_records(rq["tsr"])
+            self.t_mech.set_records(self.work["mechanisms"])
         self.t_path.set_records(self.work["paths"])
         self.t_rules.set_records(self.work["policy"]["rules"])
         self._policy_scalars()
@@ -608,10 +610,13 @@ class DesignEditor(QWidget):
         cv.setContentsMargins(0, 0, 0, 0)
         cv.addWidget(QLabel(tr("안전 상태 조건 (모두 동시에 성립해야 함)", "safe-state conditions (all at once)")))
         qch = [(quantity_label(q) + f" [{u}]", q) for q, u in self.schema["quantities"].items()]
+        qch.append((tr("실제 브리지 상태", "realized bridge configuration"), "bridge_in"))
         self.t_cond = RecordTable([Col("quantity", tr("물리량", "quantity"), "choice", qch, width=260),
-                                   Col("min", tr("최소", "min"), "num"), Col("max", tr("최대", "max"), "num")],
+                                   Col("min", tr("최소", "min"), "num"), Col("max", tr("최대", "max"), "num"),
+                                   Col("values", tr("허용 브리지 상태", "allowed bridge states"), "list",
+                                       tip="asc_low, asc_high, six_switch_off, pwm")],
                                   min_height=90)
-        self.t_cond.edited.connect(self._edited)
+        self.t_cond.edited.connect(self._condition_edited)
         cv.addWidget(self.t_cond)
         row, _ = _buttons((tr("조건 추가", "add condition"), self._add_cond),
                           (tr("조건 삭제", "remove condition"), self._del_cond))
@@ -622,6 +627,14 @@ class DesignEditor(QWidget):
         row, _ = _buttons((tr("TSR 추가", "add TSR"), self._add_tsr), (tr("선택 삭제", "remove"), self._del_tsr))
         v.addLayout(row)
         self.tabs.addTab(w, "TSR")
+
+    def _condition_edited(self, row, key):
+        if key == "quantity":
+            rec = self.t_cond.records[row]
+            for old in (("min", "max") if rec["quantity"] == "bridge_in" else ("values",)):
+                rec.pop(old, None)
+            self.t_cond.set_records(self.t_cond.records)
+        self._edited()
 
     def _crit_specs(self, typ):
         origins = [(tr("t=0부터", "from t = 0"), "t0"), (tr("고장부터", "from the fault"), "fault"),
@@ -640,17 +653,22 @@ class DesignEditor(QWidget):
                      ""),
                     ("reduction_allowed", tr("토크 감소 허용 (0~요청 사이는 위반 아님)", "reduction allowed"), "bool", None,
                      ""),
-                    ("origin", tr("시간 원점", "time origin"), "choice", origins, "")]
+                    ("origin", tr("시간 원점", "time origin"), "choice", origins, ""),
+                    ("start_ms", tr("평가 시작", "window start"), "num_opt", "ms", ""),
+                    ("end_ms", tr("평가 끝", "window end"), "num_opt", "ms", "")]
         if typ == "bound":
             return [("quantity", tr("물리량", "quantity"), "choice",
                      [(quantity_label(q) + f" [{u}]", q) for q, u in self.schema["quantities"].items()], ""),
                     ("min", tr("최소 (선택)", "min (optional)"), "num_opt", "", ""),
                     ("max", tr("최대 (선택)", "max (optional)"), "num_opt", "", ""),
                     ("tolerance_ms", tr("허용 이탈 시간 (선택)", "tolerated excursion (optional)"), "num_opt", "ms", ""),
-                    ("origin", tr("시간 원점", "time origin"), "choice", origins, "")]
+                    ("origin", tr("시간 원점", "time origin"), "choice", origins, ""),
+                    ("start_ms", tr("평가 시작", "window start"), "num_opt", "ms", ""),
+                    ("end_ms", tr("평가 끝", "window end"), "num_opt", "ms", "")]
         if typ == "safe_state":
             return [("origin", tr("시간 원점", "time origin"), "choice", origins[1:][::-1], ""),
-                    ("within_ms", tr("도달 시한", "reached within"), "num", "ms", ""),
+                    ("within_ms", tr("도달 시한", "reached within"), "num_opt", "ms",
+                     tr("0 = 원점에서 즉시, 비움 = 도달 시한 없음", "0 is immediate. A blank has no deadline.")),
                     ("hold_ms", tr("유지 시간", "held for"), "num", "ms", "")]
         return []
 
@@ -885,9 +903,9 @@ class DesignEditor(QWidget):
         self.l_strat.clear()
         for s in self.work["strategies"]:
             self.l_strat.addItem(str(s.get("id")))
-        self.l_strat.blockSignals(False)
         ids = self._ids("strategy")
         self.l_strat.setCurrentRow(ids.index(cur) if cur in ids else (0 if ids else -1))
+        self.l_strat.blockSignals(False)
         self._strategy_selected(self.l_strat.currentRow())
 
     def _strategy(self):
@@ -909,7 +927,8 @@ class DesignEditor(QWidget):
              [(tr("자동 (마지막 브리지 상태)", "automatic (last bridge state)"), None), ("ASC-low", "asc_low"),
               ("ASC-high", "asc_high"), ("6SO", "six_switch_off")], ""),
             ("basis", tr("근거", "basis"), "text", None, "")])
-        self.t_steps.set_records(st.setdefault("steps", []))
+        with QSignalBlocker(self.t_steps):
+            self.t_steps.set_records(st.setdefault("steps", []))
         self._step_selected()
 
     def _strategy_head_edited(self, key):

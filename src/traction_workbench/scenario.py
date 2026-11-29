@@ -19,6 +19,8 @@ def _opt_nonneg(name: str, value):
     """None = not declared (never read as unlimited); math.inf = explicitly declared unlimited."""
     if value is None:
         return None
+    if value == "unlimited":
+        return math.inf
     try:
         v = float(value)
     except (TypeError, ValueError):

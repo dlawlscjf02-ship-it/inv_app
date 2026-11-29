@@ -46,13 +46,18 @@ def criterion_text(c: dict) -> str:
     """A TSR criterion as people read it (times in ms)."""
     t = c.get("type")
     ms = lambda k: None if c.get(k) is None else float(c[k]) * (1e3 if k.endswith("_s") else 1.0)   # noqa: E731
+    start, end = ms("start_s"), ms("end_s")
+    span = f" [{start or 0:g} ms, {end:g} ms]" if end is not None else f" + {start:g} ms" if start else ""
     if t == "torque_window":
         side = {"accel": "acceleration side", "decel": "deceleration side", "both": "both sides"}.get(
             c.get("side", "both"), c.get("side"))
-        return (f"shaft torque inside the dynamic window ({side}): ±max({c.get('abs_Nm')} N·m, "
+        impulse = c.get("impulse_Nms")
+        return (f"shaft torque inside the dynamic window ({side}) from {c.get('origin', 't0')}{span}: "
+                f"±max({c.get('abs_Nm')} N·m, "
                 f"{float(c.get('rel') or 0) * 100:g} % |T|) around the request, delay {ms('delay_s') or 0:g} ms, "
-                f"response τ {ms('response_tau_s') or 0:g} ms; excursion tolerated {ms('tolerance_s') or 0:g} ms"
-                + ("; reduction allowed" if c.get("reduction_allowed") else ""))
+                f"response τ {ms('response_tau_s') or 0:g} ms, excursion tolerated {ms('tolerance_s') or 0:g} ms"
+                + (f", impulse limit {impulse:g} N·m·s" if impulse is not None else "")
+                + (", reduction allowed" if c.get("reduction_allowed") else ""))
     if t == "bound":
         q = quantity_label(c.get("quantity"))
         lim = []
@@ -60,7 +65,7 @@ def criterion_text(c: dict) -> str:
             lim.append(f">= {c['min']:g}")
         if c.get("max") is not None:
             lim.append(f"<= {c['max']:g}")
-        return (f"{q} {' and '.join(lim)} from {c.get('origin', 't0')}" +
+        return (f"{q} {' and '.join(lim)} from {c.get('origin', 't0')}{span}" +
                 (f", tolerated {ms('tolerance_s'):g} ms" if c.get("tolerance_s") else ""))
     if t == "safe_state":
         conds = "; ".join(
@@ -68,7 +73,9 @@ def criterion_text(c: dict) -> str:
                                                    " ".join(f"{k} {x[k]:g}" for k in ("min", "max")
                                                             if x.get(k) is not None))
             for x in c.get("conditions") or [])
-        return (f"from the {c.get('origin', 'detection')}: {conds} reached within {ms('within_s') or 0:g} ms and "
+        within = ms("within_s")
+        deadline = "with no deadline specified" if within is None else f"within {within:g} ms"
+        return (f"from the {c.get('origin', 'detection')}: {conds} reached {deadline} and "
                 f"held {ms('hold_s') or 0:g} ms")
     if t == "no_false_reaction":
         return "no detection and no reaction without a fault"
@@ -185,6 +192,10 @@ def safety_case_html(data: dict, *, project: dict, code: dict, changes: list | N
     if matrix and matrix.get("rows"):
         rows = matrix["rows"]
         P.append("<h2>5. 검증 매트릭스 (시나리오 × 요구)</h2>")
+        if matrix.get("stale_reasons"):
+            P.append("<p><strong>이전 설계에서 얻은 결과 · 재실행 필요</strong> "
+                     + _e(", ".join(matrix["stale_reasons"])) + "</p>")
+            P.append("<p>시험 당시 설계 변경값 " + _e(json.dumps(matrix.get("overrides", {}), ensure_ascii=False)) + "</p>")
         P.append(f"<p>{_e(matrix.get('statement', ''))}</p>")
         head = ["요구"] + [r["key"] for r in rows] + ["실행됨", "실패"]
         body = []
@@ -205,16 +216,34 @@ def safety_case_html(data: dict, *, project: dict, code: dict, changes: list | N
                           _e(", ".join(judged.get(f) or []) or "없음 — 측정값만 보고(예산은 정적 검토만)"))
                          for f, d in matrix["timing"].items()]))
         P.append("<h3>고장 모드 표 (시뮬레이션 기반 FMEA)</h3>")
-        P.append(_table(["시나리오", "고장", "검출", "반응", "최종 브리지", "최대 |i| [A]", "최저 i_d [A]",
+        P.append(_table(["시나리오", "고장", "첫 검출", "첫 반응", "최종 브리지 명령 / 실제 상별 상태", "최대 |i| [A]", "최저 i_d [A]",
                          "최대 제동 토크 [N·m]", "최대 V_dc [V]", "실패 요구"],
                         [(_e(r["key"]), _e(r["fmea"]["fault"]),
                           _e(f"{r['fmea']['detected_by']} @ {r['fmea']['t_detect_ms']:.4g} ms"
                              if r["fmea"]["detected_by"] else "미검출"),
                           _e(reaction_label(r["fmea"]["reaction"]) if r["fmea"]["reaction"] else "—"),
-                          _e(reaction_label(r["fmea"]["final_bridge"])), f"{r['fmea']['i_phase_peak_A']:.0f}",
+                          _e(reaction_label(r["fmea"]["final_bridge"])) + "<br>" +
+                          _e(" / ".join(r["fmea"]["final_actual"])), f"{r['fmea']['i_phase_peak_A']:.0f}",
                           f"{r['fmea']['i_d_min_A']:.0f}", f"{r['fmea']['T_brake_max_Nm']:.0f}",
                           f"{r['fmea']['v_dc_max_V']:.0f}",
                           _e(", ".join(r["fmea"]["failing"]) or "—")) for r in rows]))
+        compound = []
+        for row in rows:
+            exposure = row["fmea"].get("fault_exposure", [])
+            if len(exposure) < 2:
+                continue
+            for item in exposure:
+                fault = item["fault"]
+                observed = "<br>".join(_e(f"{_ms(e['t_s'])} · {e['source']} · {e['text']} "
+                                          f"(활성 고장 {', '.join(str(k + 1) for k in e['active_fault_indices'])})")
+                                       for e in item["observations"])
+                compound.append((_e(row["key"]), str(item["index"] + 1), _e(fault["kind"]), _ms(fault["t_s"]),
+                                 observed or ("관측 사건 없음" if item["injected"] else "미주입")))
+        if compound:
+            P.append("<h3>복합 고장의 활성 구간에서 관측한 사건</h3>"
+                     "<p>여러 고장이 함께 활성인 사건은 해당 고장 번호를 모두 표시합니다. "
+                     "개별 원인 판별에는 단일 고장 대조군을 사용하세요.</p>")
+            P.append(_table(["시나리오", "고장 번호", "종류", "주입 예정 시각", "검출 · 차단 · 작동 · 모델 종료"], compound))
     # -- common cause
     if independence:
         P.append("<h2>6. 공통 원인 (선언된 의존성)</h2>")

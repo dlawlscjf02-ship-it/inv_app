@@ -33,11 +33,14 @@ from .status import Aggregate, Claim, Evidence, EvidenceKind, Reason, Status, ag
 from .units import shown
 
 
-def jsonable(x):
+def jsonable(x, *, arrays=False):
+    """Normalise numeric scalars; in-memory grids retain their ndarray contract until export."""
+    if arrays and isinstance(x, np.ndarray):
+        return jsonable(x.tolist(), arrays=True)
     if isinstance(x, dict):
-        return {str(k): jsonable(v) for k, v in x.items()}
+        return {str(k): jsonable(v, arrays=arrays) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
-        return [jsonable(v) for v in x]
+        return [jsonable(v, arrays=arrays) for v in x]
     if isinstance(x, (np.floating,)):
         x = float(x)
     if isinstance(x, (np.integer,)):
@@ -535,7 +538,8 @@ BAND_SAMPLES = 9
 
 
 def _requirement_claim(req: Requirement, sc: Scenario, ev: PolicyEvaluator, sol: PolicySolution,
-                       cap: CapabilityResult | None, ratings, stated: dict, product: dict | None = None):
+                       cap: CapabilityResult | None, ratings, stated: dict, product: dict | None = None,
+                       source_band_torque: float | None = None):
     """Requirement claim at one condition -> (claim, margin, duration claim, witness torque, witness solution).
 
     ``achieve``: AND of the policy claim and the duration claim, both at the requested torque.
@@ -547,7 +551,7 @@ def _requirement_claim(req: Requirement, sc: Scenario, ev: PolicyEvaluator, sol:
     if cap is not None and cap.accepted and cap.value_Nm is not None:
         margin = (cap.value_Nm - req.target_Nm) if req.direction > 0 else (req.target_Nm - cap.value_Nm)
     if req.operator == "band":
-        return _band_claim(req, sc, ev, sol, cap, ratings, stated, margin, product)
+        return _band_claim(req, sc, ev, sol, cap, ratings, stated, margin, product, source_band_torque)
     policy = sol.policy_claim
     dur = duration_claim(ratings, req.duration_s, req.speed_rpm, req.target_Nm, stated, product)
     parts = [policy] + ([dur] if dur is not None else [])
@@ -561,18 +565,19 @@ def _requirement_claim(req: Requirement, sc: Scenario, ev: PolicyEvaluator, sol:
                   policy.scope, policy.policy, dur.time_horizon if dur else "static steady-state (no duration)",
                   agg.reasons, tuple(e for p in parts for e in p.evidence), quals,
                   "AND of: " + ", ".join(f"{p.name}={p.status.value}" for p in parts))
-    wit_T = req.target_Nm if sol.point is not None else None
+    wit_T = req.target_Nm if sol.point is not None and agg.status is Status.FEASIBLE else None
     return claim, margin, dur, wit_T, sol
 
 
-def _band_claim(req, sc, ev, sol_c, cap, ratings, stated, margin, product=None):
+def _band_claim(req, sc, ev, sol_c, cap, ratings, stated, margin, product=None, source_band_torque=None):
     lo, hi = req.target_Nm - req.band_Nm, req.target_Nm + req.band_Nm
     q = (f"{req.req_id}: some shaft torque in [{lo:g}, {hi:g}] N*m at {req.speed_rpm:g} rpm, Vdc = {sc.Vdc_V:g} V "
          f"(band existence, one witness for every part)")
     cands = [req.target_Nm, lo, hi] + [float(x) for x in np.linspace(lo, hi, BAND_SAMPLES)]
     if cap is not None and cap.accepted:
         cands += [x for seg in cap.segments for x in seg if lo <= x <= hi]
-    order = sorted(dict.fromkeys(round(x, 12) for x in cands), key=lambda x: (abs(x - req.target_Nm), x))
+    order = ([source_band_torque] if source_band_torque is not None else
+             sorted(dict.fromkeys(round(x, 12) for x in cands), key=lambda x: (abs(x - req.target_Nm), x)))
     tried = []
     for T in order:
         s_T = sol_c if T == req.target_Nm else ev.solve(T)
@@ -588,6 +593,11 @@ def _band_claim(req, sc, ev, sol_c, cap, ratings, stated, margin, product=None):
                           f"witness torque {T:.6g} N*m inside the band: " + ", ".join(
                               f"{p.name}={p.status.value}" for p in parts))
             return claim, margin, d_T, T, s_T
+    if source_band_torque is not None:
+        return (Claim("requirement_at_condition", Status.UNKNOWN, q, sc.scenario_id,
+                      reasons=(Reason.COUPLED_MODEL_REQUIRED,), detail="no joint torque, policy and source-voltage "
+                      "witness established in the band; failures at one terminal voltage do not exclude it"),
+                margin, d_T, None, s_T)
     # no witness among the examined torques: INFEASIBLE only with an exclusion that covers the whole band
     proofs, evid = [], []
     phys = physical_capability(ev, req.direction, include_dc=True) if ev.speed_in_domain and ev.k.evaluable \
@@ -868,11 +878,9 @@ def _loss_limited_sensitivity(req: Requirement, drive: DriveModel, results, sett
 
 
 def _not_decisive(c: Claim) -> Claim:
-    if c.status is not Status.INFEASIBLE:
-        return c
-    note = ("terminal voltage not resolved: a violation at the highest terminal voltage an operating point can see "
-            "is not decisive")
-    return _replace(c, status=Status.UNKNOWN, reasons=(Reason.COUPLED_MODEL_REQUIRED,),
+    note = "terminal voltage not resolved: the drive-side calculation at the displayed voltage is conditional"
+    reasons = c.reasons if c.status is Status.UNKNOWN else ()
+    return _replace(c, status=Status.UNKNOWN, reasons=tuple(dict.fromkeys((*reasons, Reason.COUPLED_MODEL_REQUIRED))),
                     qualifiers=tuple(dict.fromkeys((*c.qualifiers, note))), detail=f"{c.detail} ({note})")
 
 
@@ -890,7 +898,7 @@ def evaluate_requirement(req: Requirement, drive: DriveModel, *, scenario: Scena
     winds, sampled_w, wind_note, wind_cert = _winding_points(req, drive, scenario)
     sampled = sampled_v or sampled_t or sampled_w
     results: list[ConditionResult] = []
-    product = ({"drive_id": drive.drive_id, "drive_revision": drive.revision,
+    product = ({"drive_id": drive.drive_id, "drive_revision": drive.revision, "control_policy": "minimum_current",
                 "drive_content_sha256": content_sha256(drive)} if ratings else None)
     points = [(v, w, t) for w in winds for t in mags for v in vdcs]
     iron = []
@@ -906,7 +914,9 @@ def evaluate_requirement(req: Requirement, drive: DriveModel, *, scenario: Scena
             stated = {"coolant_temp_C": sc.coolant_temp_C, "initial_state": sc.initial_state, "Vdc_V": sc.Vdc_V,
                       "switching_frequency_Hz": sc.switching_frequency_Hz, "winding_temp_C": sc.winding_temp_C,
                       "magnet_temp_C": sc.magnet_temp_C}
-            rc, margin, dur, wit_T, wit_sol = _requirement_claim(req, sc, ev, sol, cap, ratings, stated, product)
+            band_search = (source_coupling or {}).get("band_search", {})
+            rc, margin, dur, wit_T, wit_sol = _requirement_claim(req, sc, ev, sol, cap, ratings, stated, product,
+                                                                band_search.get("torque_Nm"))
             results.append(ConditionResult(sc, sol, cap, dur, rc, margin, wit_T, wit_sol))
             fw = iron_loss_scope(drive, ev.k, (wit_sol or sol).point, margin)
             if fw is not None:
@@ -915,7 +925,29 @@ def evaluate_requirement(req: Requirement, drive: DriveModel, *, scenario: Scena
         # the drive side is shown at the highest terminal voltage an operating point can see; with the terminal
         # voltage not resolved a violation there is not decisive (e.g. a regen charge limit loosens as the voltage
         # falls): never a FAIL from it (engineering review 2 of 63a2b61, F-04)
-        results = [_replace(r, requirement_claim=_not_decisive(r.requirement_claim)) for r in results]
+        roots = {p["V_terminal_V"] for p in source_coupling.get("points", ()) if p["status"] == "RESOLVED"}
+        results = [r if r.scenario.Vdc_V in roots else
+                   _replace(r, requirement_claim=_not_decisive(r.requirement_claim), witness_torque_Nm=None)
+                   for r in results]
+    if source_coupling and source_coupling.get("temperature_independent_voltage") is False:
+        roots = {p["V_terminal_V"] for p in source_coupling["points"] if p["status"] == "RESOLVED"}
+        source_temps = source_coupling["source_temperatures"]
+        corrected = []
+        for item in results:
+            # An interpolated terminal voltage is useful as a diagnostic. Its outcome
+            # is not a counterexample to an OCV requirement without a corresponding root.
+            interior = source_coupling.get("range_coverage") == "endpoints" and item.scenario.Vdc_V not in roots
+            unmatched_temp = any(getattr(item.scenario, key) is not None and
+                                 getattr(item.scenario, key) != source_temps[key]
+                                 for key in ("winding_temp_C", "magnet_temp_C"))
+            if interior or unmatched_temp:
+                note = ("no source fixed point for this temperature" if unmatched_temp else
+                        "interior terminal sample without a corresponding OCV root")
+                claim = _replace(item.requirement_claim, status=Status.UNKNOWN, reasons=(Reason.COUPLED_MODEL_REQUIRED,),
+                                 detail=note + ". Conditional drive calculation: " + item.requirement_claim.detail)
+                item = _replace(item, requirement_claim=claim, witness_torque_Nm=None)
+            corrected.append(item)
+        results = corrected
     agg = aggregate_and([*(r.requirement_claim for r in results), *extra_claims])
     qualifiers = [q for q in (wind_note, mag_note) if q]
     certificates = []

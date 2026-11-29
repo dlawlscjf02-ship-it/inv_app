@@ -1,0 +1,8 @@
+run,split,t_i_s,t_v_s,i_dc_A,ocv_V,v_terminal_V
+A,fit,0,0,-80,400,403
+A,fit,1,1,0,400,399.8
+A,fit,2,2,40,400,398.2
+A,fit,3,3,80,400,396.6
+B,holdout,0,0,-60,400,402.21
+B,holdout,1,1,10,400,399.39
+B,holdout,2,2,60,400,397.4

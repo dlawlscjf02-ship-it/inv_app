@@ -22,6 +22,17 @@ from ..scenario import DcSourceLimits  # noqa: F401 - the type of AppState.limit
 
 BUILTIN_DRIVES = ("SYNTH_IPMSM_200KW_REF_V1", "MANUFACTURED_FLUX_MAP_TEST_DRIVE")
 
+# Page inputs that can be populated from synthetic examples when optional product data is missing.
+# The analysis banner and saved result must describe only the relevant example forms.
+ANALYSIS_EXAMPLES = {
+    "ftti": ("TIMING",), "safe_state": ("SAFE_STATE",), "discharge": ("PROTECTION",),
+    "thermal_duration": ("THERMAL",), "module_losses": ("MODULE",), "lifetime": ("MISSION", "MODULE"),
+    "dc_link_ripple": ("RIPPLE",), "protection": ("PROTECTION",),
+    "module_ab": ("EFFICIENCY", "MODULE", "MODULE_SIC", "REDUCER"),
+    "efficiency": ("EFFICIENCY", "REDUCER"), "oew": ("OEW",), "emi": ("EMI",),
+    "pwm": ("PWM", "MODULE", "MODULE_SIC"), "driveline": ("DRIVELINE",),
+}
+
 
 class AppState(QObject):
     drive_changed = Signal()
@@ -30,6 +41,7 @@ class AppState(QObject):
     def __init__(self):
         super().__init__()
         self.project: Project = builtin_project()
+        self.reload_all_inputs = False
         self.fallbacks: dict = {}               # example -> why the built-in example stood in (section missing)
         self._adopt(self.project)
         self.drive_source = "project"
@@ -43,14 +55,17 @@ class AppState(QObject):
         self.limits: DcSourceLimits = p.dc_limits()
 
     # -- project --------------------------------------------------------------
-    def set_project(self, p: Project) -> None:
+    def set_project(self, p: Project, *, reload_inputs=False) -> None:
         """Switch the product data of every page (pages reload their product inputs; older results go stale)."""
+        self.reload_all_inputs = reload_inputs or self.project.id != p.id or self.project.origin != p.origin
         self._adopt(p)
         self.project = p
-        self.fallbacks = {}
+        if self.reload_all_inputs:
+            self.fallbacks = {}
         self.drive_source = "project"
         self.project_changed.emit()
         self.drive_changed.emit()
+        self.reload_all_inputs = False
 
     def example(self, name: str) -> dict:
         """Page example ``name`` with the ACTIVE project's product data.  A project without the section it needs
@@ -63,6 +78,9 @@ class AppState(QObject):
         except InputValidationError as exc:
             self.fallbacks[name] = str(exc)
             return api.example(name)
+
+    def example_inputs(self, analysis: str) -> dict:
+        return {name: self.fallbacks[name] for name in ANALYSIS_EXAMPLES.get(analysis, ()) if name in self.fallbacks}
 
     # -- drive / limits (edits of the project's drive and dc_source sections) ---
     def set_drive(self, spec: dict, label: str | None = None, source: str = "builtin") -> None:

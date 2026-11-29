@@ -30,6 +30,9 @@ from .sensors import SensorSpec
 from .strategy import strategies_from
 
 TOPOLOGIES = ("two_level_vsi_star",)
+SCENARIO_FIELDS = {"speed_rpm", "Voc_V", "magnet_temp_C", "winding_temp_C", "temperature_C", "theta0_deg",
+                   "torque_Nm", "T_load_Nm", "J_kgm2", "h_max_us", "horizon_ms", "request", "faults",
+                   "overrides", "tolerances", "protection", "pwm_model", "reaction_override"}
 
 from .example import FAULT_SIM as FAULT_SIM_EXAMPLE                        # noqa: E402  (the synthetic example)
 
@@ -283,13 +286,28 @@ def build_setup(product: ProductData, scenario: dict) -> tuple:
     from ...scenario import DcSourceLimits, Scenario
     project, drive = product.project, product.drive
     sc_in = dict(scenario or {})
-    data = copy.deepcopy(project.data("fault_sim")) if project.has("fault_sim") else copy.deepcopy(FAULT_SIM_EXAMPLE)
+    unsupported = sc_in.keys() - SCENARIO_FIELDS
+    if unsupported:
+        raise InputValidationError("unsupported scenario fields: " + ", ".join(sorted(unsupported)), field="scenario")
+    if "protection" in sc_in and not isinstance(sc_in["protection"], bool):
+        raise InputValidationError("expected true or false", field="protection")
+    data = project.data("fault_sim")
     data = apply_overrides(data, sc_in.get("overrides"))
     validate_section(data)
     tol = dict(sc_in.get("tolerances") or {})
+    for field in ("speed_rpm", "Voc_V", "magnet_temp_C", "winding_temp_C", "temperature_C",
+                  "theta0_deg", "torque_Nm", "T_load_Nm", "J_kgm2", "h_max_us", "horizon_ms"):
+        v = sc_in.get(field)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)):
+            raise InputValidationError("expected a finite scenario value", field=field)
+    for field, v in tol.items():
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise InputValidationError("expected a finite tolerance", field=f"tolerances.{field}")
+        if field in ("machine.Ld_scale", "machine.Lq_scale", "machine.psi_scale", "machine.Rs_scale") and v <= 0:
+            raise InputValidationError("machine scale must be positive", field=f"tolerances.{field}")
     speed = float(sc_in.get("speed_rpm", 12000.0))
     dcs = project.data("dc_source")
-    V_oc = float(sc_in.get("Voc_V") or dcs["Vdc_nominal_V"])
+    V_oc = float(dcs["Vdc_nominal_V"] if sc_in.get("Voc_V") is None else sc_in["Voc_V"])
     tmag, twind = sc_in.get("magnet_temp_C"), sc_in.get("winding_temp_C")
     plant_sc = Scenario("faultsim", speed, V_oc, DcSourceLimits(), magnet_temp_C=tmag, winding_temp_C=twind)
     m = MachineParams.from_drive(drive, plant_sc, J=_f(sc_in, "J_kgm2"), T_load=float(sc_in.get("T_load_Nm") or 0.0))
@@ -372,7 +390,7 @@ def build_setup(product: ProductData, scenario: dict) -> tuple:
         protection_enabled=bool(sc_in.get("protection", True)), reaction_override=sc_in.get("reaction_override"),
         bms=bms_d, active_discharge_delay_s=_f(dl, "active_discharge_delay_ms", 1e-3),
         identity={"project": project.label, "project_digest": project.digest(),
-                  "fault_sim_from": "project" if project.has("fault_sim") else "built-in synthetic example"},
+                  "fault_sim_from": "project"},
         strategies=strategies_from(data))
     setup.vehicle = vehicle_equivalent(project)
     reqs = requirements_from_dict(data.get("requirements") or {})

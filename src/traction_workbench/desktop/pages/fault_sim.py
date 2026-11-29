@@ -6,14 +6,16 @@ and the declared dependencies of the protection architecture."""
 from __future__ import annotations
 
 import json
+import math
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QHeaderView, QLabel, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSplitter,
+                               QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSplitter,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ... import api
 from ...errors import InputValidationError
+from ...files import parse_json, write_file
 from ...extensions.faultsim.engine import FAULT_KINDS
 from ...i18n import tr
 from ...insight.fault import (axis_word, campaign_insight, check_word, compare_insight, fault_insight, fault_word,
@@ -60,6 +62,8 @@ def _num(s: str):
 
 def parse_params(text: str) -> dict:
     """``key=value, key=value`` (numbers where they parse)."""
+    if text.lstrip().startswith("{"):
+        return parse_json(text)
     out = {}
     for part in (p for p in text.split(",") if p.strip()):
         if "=" not in part:
@@ -70,7 +74,13 @@ def parse_params(text: str) -> dict:
 
 
 def params_text(p: dict) -> str:
-    return ", ".join(f"{k}={v}" for k, v in (p or {}).items())
+    text = ", ".join(f"{k}={v}" for k, v in (p or {}).items())
+    try:
+        if parse_params(text) == (p or {}):
+            return text
+    except ValueError:
+        pass
+    return json.dumps(p, ensure_ascii=False, allow_nan=False)
 
 
 def _values(text: str) -> dict:
@@ -139,8 +149,9 @@ class FaultTable(QTableWidget):
             c.addItem(k, k)
             c.setItemData(c.count() - 1, desc, Qt.ToolTipRole)
         c.setCurrentIndex(max(0, c.findData(f["kind"])))
+        c.setProperty("fault_label", str(f.get("label", "")))
         self.setCellWidget(r, 0, c)
-        self.setItem(r, 1, QTableWidgetItem(f"{float(f.get('t_ms', 0.0)):g}"))
+        self.setItem(r, 1, QTableWidgetItem(str(float(f.get("t_ms", 0.0)))))
         self.setItem(r, 2, QTableWidgetItem(params_text(f.get("params") or {})))
 
     def remove_selected(self):
@@ -155,6 +166,7 @@ class FaultTable(QTableWidget):
     # workspace: the rows as typed (a parameter text that does not parse yet is kept as it is)
     def workspace_state(self) -> list:
         return [{"kind": self.cellWidget(r, 0).currentData(),
+                 "label": self.cellWidget(r, 0).property("fault_label") or "",
                  "t_ms": self.item(r, 1).text() if self.item(r, 1) else "",
                  "params": self.item(r, 2).text() if self.item(r, 2) else ""} for r in range(self.rowCount())]
 
@@ -166,7 +178,7 @@ class FaultTable(QTableWidget):
                 problems.append(tr(f"{i + 1}행: 고장 종류 '{row.get('kind')}'가 이 앱에 없음 — 뺌",
                                    f"row {i + 1}: fault kind '{row.get('kind')}' does not exist in this app - dropped"))
                 continue
-            self.add({"kind": row["kind"], "t_ms": 0.0, "params": {}})
+            self.add({"kind": row["kind"], "t_ms": 0.0, "params": {}, "label": row.get("label", "")})
             r = self.rowCount() - 1
             self.item(r, 1).setText(str(row.get("t_ms", "")))
             self.item(r, 2).setText(str(row.get("params", "")))
@@ -179,17 +191,20 @@ class FaultTable(QTableWidget):
             t = float((self.item(r, 1).text() if self.item(r, 1) else "0") or 0.0)
             out.append({"kind": kind, "t_ms": t, "params": parse_params(self.item(r, 2).text() if self.item(r, 2)
                                                                         else "")})
+            if label := self.cellWidget(r, 0).property("fault_label"):
+                out[-1]["label"] = label
         return out
 
 
 class FaultSimPage(QWidget):
-    workspace_data = ("counterexamples",)
+    workspace_data = ("counterexamples", "exact_scenario_inputs")
 
     def __init__(self, win):
         super().__init__()
         self.win = win
         self.last = self.last_cmp = self.last_camp = self.last_val = None
         self.counterexamples: list = []
+        self.exact_scenario_inputs = {}
         self.scenarios = api.fault_scenarios()
         self.design = api.fault_design(None, win.state.project)
         self.last_review = self.last_verif = None
@@ -198,10 +213,17 @@ class FaultSimPage(QWidget):
         form = QWidget()
         v = QVBoxLayout(form)
         v.setContentsMargins(0, 0, 6, 0)
+        self.architecture_notice = hint(tr(
+            "프로젝트에 보호 설계가 없습니다. 편집기는 합성 예제 초안을 표시합니다. 프로젝트의 보호 데이터를 등록한 후 평가하세요.",
+            "No project protection design. The editor shows a synthetic draft. Supply project architecture to evaluate."))
+        self.architecture_notice.setWordWrap(True)
+        self.architecture_notice.setVisible(not win.state.project.has("fault_sim"))
+        v.addWidget(self.architecture_notice)
         g = QGroupBox(tr("대표 시나리오 (합성 예제)", "representative scenarios (synthetic example)"))
         f = QFormLayout(g)
         self.preset = combo([(tr(f"[{s['category']}] ", f"[{s['category']}] ") + s["title"][tr("ko", "en")], s["key"])
                              for s in self.scenarios])
+        self.preset.addItem(tr("사용자 시나리오", "Custom scenario"), "custom")
         self.preset_hint = hint("")
         self.preset_hint.setWordWrap(True)
         self.load_btn = QPushButton(tr("시나리오 불러오기", "load scenario"))
@@ -214,7 +236,14 @@ class FaultSimPage(QWidget):
         g = QGroupBox(tr("운전점·요청", "operating point · request"))
         f = QFormLayout(g)
         self.speed = number(12000, -20000, 20000, "rpm", 0, 500)
-        self.req_kind = combo([(tr("일정", "constant"), "constant"), (tr("스텝", "step"), "step"), (tr("램프", "ramp"), "ramp")])
+        self.req_kind = combo([(tr("일정", "constant"), "constant"), (tr("스텝", "step"), "step"),
+                               (tr("램프", "ramp"), "ramp"), (tr("시간 표", "time table"), "table")])
+        self.table_request = QLineEdit()
+        self.table_request.setPlaceholderText("[[0, 0], [10, 100]]")
+        self.additional_conditions = QLineEdit()
+        self.additional_conditions.setPlaceholderText('{"Voc_V": 700, "winding_temp_C": 80}')
+        self.precision_note = hint("")
+        self.precision_note.setWordWrap(True)
         self.T0 = number(150, -1000, 1000, "N·m", 1, 10)
         self.T1 = number(0, -1000, 1000, "N·m", 1, 10)
         self.t0 = number(20, 0, 1e4, "ms", 2, 1)
@@ -237,6 +266,10 @@ class FaultSimPage(QWidget):
                        (tr("초기 전기각", "initial angle"), self.theta0),
                        (tr("PWM 모델", "PWM model"), self.pwm), (tr("최대 적분 스텝", "max step"), self.hmax)):
             f.addRow(lab, w)
+        f.addRow(tr("시간 표 [ms, N·m]", "time table [ms, N·m]"), self.table_request)
+        self.req_kind.currentIndexChanged.connect(lambda: self.table_request.setEnabled(self.req_kind.currentData() == "table"))
+        f.addRow(tr("추가 모델 조건 (JSON)", "additional model conditions (JSON)"), self.additional_conditions)
+        f.addRow(self.precision_note)
         v.addWidget(g)
         g = QGroupBox(tr("고장 (주 고장 + 잠재 고장 조합)", "faults (primary + latent combinations)"))
         gl = QVBoxLayout(g)
@@ -349,7 +382,7 @@ class FaultSimPage(QWidget):
         self.cand_list.setFlow(QListWidget.LeftToRight)
         self.cand_list.setWrapping(True)
         self.cand_list.setFixedHeight(64)
-        self.cand_list.setProperty("twb_not_input", True)
+        self.cand_list.setProperty("twb_checked_input", True)
         l4.addWidget(self.cand_list)
         self.p_cmp = PlotPanel(hint=tr("'반응 후보 비교'를 누르면 같은 초기 조건·같은 고장에서 고른 후보(보호 적용/미적용, ASC-low·ASC-high·"
                                        "6SO·토크 0, 반응 전략)를 비교합니다.", "Compare runs the same initial condition "
@@ -393,7 +426,9 @@ class FaultSimPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.addWidget(self.top)
-        self.win.track_inputs(("fault_sim", "fault_compare"), form)
+        self.win.track_inputs("fault_sim", form)
+        self.win.track_inputs("fault_compare", form, self.cand_list)
+        self.win.track_inputs("fault_campaign", form, self.campaign_inputs)
         self._refresh_candidates()
         self._preset_changed()
         self._load_preset()
@@ -443,10 +478,16 @@ class FaultSimPage(QWidget):
         self.cref = integer(2, 0, 8, tip=tr("판정이 바뀌는 이웃 격자점 사이를 축을 따라 이분 탐색하는 횟수",
                                             "bisection steps along an axis between neighbouring grid points whose "
                                             "verdicts differ"))
+        self.tracked_requirements = QLineEdit()
+        self.tracked_requirements.setPlaceholderText(tr("전체 · 예: TSR-06", "all · e.g. TSR-06"))
+        self.minimize_faults = check(tr("같은 요구 위반을 재현하는 최소 고장 조합 탐색",
+                                       "Test fault deletions that preserve the same failed requirement"), False)
         f.addRow(tr("방식", "mode"), self.cmode)
         f.addRow(tr("무작위 실행 수", "random runs"), self.cn)
         f.addRow(tr("시드", "seed"), self.cseed)
         f.addRow(tr("경계 이분 탐색", "boundary bisection"), self.cref)
+        f.addRow(tr("추적할 요구", "requirements to track"), self.tracked_requirements)
+        f.addRow(self.minimize_faults)
         lv.addWidget(g)
         self.camp_btn = primary_button(tr("캠페인 실행", "run campaign"))
         self.camp_btn.clicked.connect(self.run_campaign)
@@ -492,7 +533,7 @@ class FaultSimPage(QWidget):
                                                    "Run a campaign to read boundaries, worst values, sensitivity and "
                                                    "counterexamples."))
         lay.addWidget(view, 1)
-        self.win.track_inputs("fault_campaign", left)
+        self.campaign_inputs = left
         return w
 
     def _validation_tab(self):
@@ -577,7 +618,7 @@ class FaultSimPage(QWidget):
         self.verif_list.setFlow(QListWidget.LeftToRight)
         self.verif_list.setWrapping(True)
         self.verif_list.setFixedHeight(84)
-        self.verif_list.setProperty("twb_not_input", True)
+        self.verif_list.setProperty("twb_checked_input", True)
         for sc_ in self.scenarios:
             it = QListWidgetItem(sc_["key"])
             it.setData(Qt.UserRole, sc_["key"])
@@ -612,7 +653,7 @@ class FaultSimPage(QWidget):
         mw.addWidget(self.t_timing)
         mw.setSizes([420, 160])
         self.case_tabs.addTab(mw, tr("검증 매트릭스", "verification matrix"))
-        self.t_fmea = KeyValueTable(headers=[tr("시나리오", "scenario"), tr("고장", "fault"), tr("검출", "detection"),
+        self.t_fmea = KeyValueTable(headers=[tr("시나리오", "scenario"), tr("고장", "fault"), tr("첫 검출", "first detection"),
                                              tr("반응", "reaction"), tr("최종 실제 브리지", "final actual bridge"),
                                              tr("최대 |i| [A]", "peak |i| [A]"), tr("최저 i_d [A]", "min i_d [A]"),
                                              tr("최대 제동 토크 [N·m]", "peak braking torque [N·m]"),
@@ -637,13 +678,15 @@ class FaultSimPage(QWidget):
             "scenario verdicts — a PASS is a statement about those trajectories, a FAIL a reproducible "
             "counterexample. The report puts both results with the design variant, requirements, strategies, common "
             "causes and limits into one HTML file.")))
-        self.win.track_inputs(("fault_review", "fault_verification"), self.design_variant)
+        self.win.track_inputs("fault_review", self.design_variant)
+        self.win.track_inputs("fault_verification", self.design_variant, self.verif_list)
         return w
 
     # ------------------------------------------------------------------ scenario <-> inputs
     def _preset_changed(self, *_):
         s = next((x for x in self.scenarios if x["key"] == self.preset.currentData()), None)
         self.preset_hint.setText(s["hint"][tr("ko", "en")] if s else "")
+        self.load_btn.setEnabled(s is not None)
 
     def _load_preset(self, *_):
         s = next((x for x in self.scenarios if x["key"] == self.preset.currentData()), None)
@@ -667,26 +710,54 @@ class FaultSimPage(QWidget):
     def set_scenario(self, sc: dict, ask: bool = False):
         """The scenario into the inputs.  Its design variant replaces the editor's; with ``ask``, edits of the design
         that would be lost are kept if the engineer says so (the fault and operating point are loaded either way)."""
-        self.speed.setValue(float(sc.get("speed_rpm", 12000.0)))
-        rq = sc.get("request")
-        if rq:
-            self.req_kind.setCurrentIndex(max(0, self.req_kind.findData(rq.get("kind", "constant"))))
-            self.T0.setValue(float(rq.get("T0_Nm", 0.0)))
-            self.T1.setValue(float(rq.get("T1_Nm", rq.get("T0_Nm", 0.0))))
-            self.t0.setValue(float(rq.get("t0_ms", 0.0)))
-            self.t1.setValue(float(rq.get("t1_ms", 0.0)))
-        else:
-            self.req_kind.setCurrentIndex(0)
-            self.T0.setValue(float(sc.get("torque_Nm", 150.0)))
-        self.horizon.setValue(float(sc.get("horizon_ms", 60.0)))
-        self.J.setValue(float(sc.get("J_kgm2") or 0.0))
-        self.theta0.setValue(float(sc.get("theta0_deg", 0.0)))
-        self.pwm.setCurrentIndex(max(0, self.pwm.findData(sc.get("pwm_model", "averaged"))))
-        self.hmax.setValue(float(sc.get("h_max_us", 10.0)))
+        rq = sc.get("request") or {}
+        preset = next((item["key"] for item in self.scenarios if item["scenario"] == sc), "custom")
+        self.preset.setCurrentIndex(self.preset.findData(preset))
+        kind, pwm = rq.get("kind", "constant"), sc.get("pwm_model", "averaged")
+        if self.req_kind.findData(kind) < 0 or self.pwm.findData(pwm) < 0:
+            raise InputValidationError("unsupported request or PWM model", field="scenario")
+        fields = {"speed_rpm", "request", "torque_Nm", "horizon_ms", "J_kgm2", "theta0_deg", "pwm_model",
+                  "h_max_us", "faults", "protection", "overrides", "reaction_override"}
+        extra = {k: v for k, v in sc.items() if k not in fields}
+        if any(f.get("kind") not in FAULT_KINDS for f in sc.get("faults") or []):
+            raise InputValidationError("unknown fault kind", field="faults")
+        numbers = {"speed": sc.get("speed_rpm", 12000.0), "T0": rq.get("T0_Nm", 0.0) if rq else sc.get("torque_Nm", 150),
+                   "T1": rq.get("T1_Nm", rq.get("T0_Nm", 0.0)), "t0": rq.get("t0_ms", 0.0),
+                   "t1": rq.get("t1_ms", 0.0), "horizon": sc.get("horizon_ms", 60),
+                   "J": sc.get("J_kgm2") or 0.0, "theta0": sc.get("theta0_deg", 0), "hmax": sc.get("h_max_us", 10)}
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                   for v in numbers.values()):
+            raise InputValidationError("scenario fields must be finite numbers", field="scenario")
+        self.exact_scenario_inputs = {}
+        for name, value in numbers.items():
+            w = getattr(self, name)
+            w.setValue(value)
+            if w.value() != value:
+                self.exact_scenario_inputs[name] = {"displayed": w.value(), "value": value}
+        self._show_exact_inputs()
+        self.req_kind.setCurrentIndex(self.req_kind.findData(kind))
+        self.table_request.setEnabled(kind == "table")
+        self.table_request.setText(json.dumps(rq.get("table_ms", [])) if kind == "table" else "")
+        self.additional_conditions.setText(json.dumps(extra, ensure_ascii=False, allow_nan=False) if extra else "")
+        self.pwm.setCurrentIndex(self.pwm.findData(pwm))
         self.faults.set_faults(sc.get("faults") or [])
         self.protect.setChecked(bool(sc.get("protection", True)))
-        self._load_variant(sc.get("overrides"), ask)       # first: the variant may declare the forced strategy
-        self.override.setCurrentIndex(max(0, self.override.findData(sc.get("reaction_override") or "")))
+        self._load_variant(sc.get("overrides"), ask)
+        forced = sc.get("reaction_override") or ""
+        if self.override.findData(forced) < 0:
+            raise InputValidationError("undeclared forced reaction", field="reaction_override")
+        self.override.setCurrentIndex(self.override.findData(forced))
+
+    def _scenario_number(self, name):
+        value = getattr(self, name).value()
+        original = self.exact_scenario_inputs.get(name, {})
+        return original["value"] if original.get("displayed") == value else value
+
+    def _show_exact_inputs(self):
+        active = [f"{name} = {r['value']}" for name, r in self.exact_scenario_inputs.items()
+                  if getattr(self, name).value() == r["displayed"]]
+        self.precision_note.setText(tr("원본 정밀도로 계산 · ", "Using file precision · ") + ", ".join(active))
+        self.precision_note.setVisible(bool(active))
 
     def _load_variant(self, overrides, ask: bool):
         ov = dict(overrides or {})
@@ -694,6 +765,11 @@ class FaultSimPage(QWidget):
             cur = self.editor.overrides()
         except InputValidationError:
             cur = None
+        if cur == ov and self.editor.error is None:
+            # Changing only the scenario keeps the same design on the same project base.
+            # Rebuilding every cell here schedules deletion of dozens of hidden combo boxes.
+            self._design_changed()
+            return
         if ask and cur and cur != ov and not confirm(
                 self, tr("설계 변형", "design variant"),
                 tr(f"편집한 보호 설계·안전 요구의 변경 {self.editor.change_count()}건을 이 시나리오의 설계"
@@ -707,16 +783,28 @@ class FaultSimPage(QWidget):
 
     def scenario(self) -> dict:
         kind = self.req_kind.currentData()
-        sc = {"speed_rpm": self.speed.value(), "horizon_ms": self.horizon.value(), "theta0_deg": self.theta0.value(),
-              "pwm_model": self.pwm.currentData(), "h_max_us": self.hmax.value(), "faults": self.faults.faults(),
+        extra = parse_json(self.additional_conditions.text() or "{}")
+        if not isinstance(extra, dict):
+            raise InputValidationError("additional model conditions must be an object", field="scenario")
+        supported = {"Voc_V", "tolerances", "temperature_C", "magnet_temp_C", "winding_temp_C", "T_load_Nm"}
+        if set(extra) - supported:
+            raise InputValidationError("unsupported additional model conditions: " + ", ".join(sorted(set(extra)-supported)),
+                                       field="scenario")
+        v = self._scenario_number
+        sc = {**extra, "speed_rpm": v("speed"), "horizon_ms": v("horizon"), "theta0_deg": v("theta0"),
+              "pwm_model": self.pwm.currentData(), "h_max_us": v("hmax"), "faults": self.faults.faults(),
               "protection": self.protect.isChecked()}
         if kind == "constant":
-            sc["torque_Nm"] = self.T0.value()
+            sc["torque_Nm"] = v("T0")
+        elif kind == "table":
+            values = parse_json(self.table_request.text())
+            if not isinstance(values, list) or len(values) < 2:
+                raise InputValidationError("enter at least two [time in ms, torque in N·m] pairs", field="request.table_ms")
+            sc["request"] = {"kind": "table", "table_ms": values}
         else:
-            sc["request"] = {"kind": kind, "T0_Nm": self.T0.value(), "T1_Nm": self.T1.value(), "t0_ms": self.t0.value(),
-                             "t1_ms": self.t1.value()}
-        if self.J.value() > 0:
-            sc["J_kgm2"] = self.J.value()
+            sc["request"] = {"kind": kind, "T0_Nm": v("T0"), "T1_Nm": v("T1"), "t0_ms": v("t0"), "t1_ms": v("t1")}
+        if v("J") != 0:
+            sc["J_kgm2"] = v("J")
         if self.override.currentData():
             sc["reaction_override"] = self.override.currentData()
         ov = self.variant()
@@ -936,6 +1024,16 @@ class FaultSimPage(QWidget):
             if fm["fault"] != "no fault" and not fm["detected_by"]:
                 cols[(i, 2)] = VCOLOR["UNKNOWN"]
         self.t_fmea.set_rows(rows, colors=cols)
+        for i, row in enumerate(runs):
+            details = []
+            for item in row["fmea"].get("fault_exposure", []):
+                f = item["fault"]
+                details.append(f"{item['index'] + 1}. {fault_word(f['kind'])} @ {f['t_s'] * 1e3:.4g} ms")
+                for event in item["observations"]:
+                    active = ", ".join(str(n + 1) for n in event["active_fault_indices"])
+                    details.append(f"  {event['t_s'] * 1e3:.4g} ms · {event['source']} · {event['text']} [{active}]")
+            if details:
+                self.t_fmea.item(i, 1).setToolTip("\n".join(details))
         fails = sum(1 for c in res["coverage"].values() if c["fail"])
         self.case_state.setText(tr(f"검증 매트릭스: 궤적 {len(runs)}개 · 실패 요구 {fails}개 · 미발동 {len(res['not_exercised'])}개"
                                    + (f" · 중복 제외 {len(res['skipped'])}개" if res["skipped"] else ""),
@@ -1008,7 +1106,9 @@ class FaultSimPage(QWidget):
             if p and vals:
                 axes.append({"path": p, **_values(vals)})
         return {"base": self.scenario(), "axes": axes, "mode": self.cmode.currentData(), "n_random": self.cn.value(),
-                "seed": self.cseed.value(), "boundary_refinements": self.cref.value()}
+                "seed": self.cseed.value(), "boundary_refinements": self.cref.value(),
+                "requirements": [s.strip() for s in self.tracked_requirements.text().split(",") if s.strip()],
+                "minimize_counterexamples": self.minimize_faults.isChecked()}
 
     def run_campaign(self):
         try:
@@ -1053,8 +1153,10 @@ class FaultSimPage(QWidget):
         self.last = res
         tr_ = res["trace"]
         title = self._title(res)
-        csv = lambda tr_=tr_: {k: tr_[k] for k in ("t", "T_shaft", "T_request", "T_cmd", "T_est_mon", "i_a", "i_b", "i_c",
-                                                   "i_a_meas", "v_dc", "v_dc_meas", "i_bat", "bridge")}   # noqa: E731
+        channels = ("t", "T_shaft", "T_request", "T_cmd", "T_est_mon", "i_a", "i_b", "i_c",
+                    "i_a_meas", "v_dc", "v_dc_meas", "i_bat", "bridge", "bridge_actual")
+        def csv():
+            return {k: tr_[k] for k in channels if k in tr_}
         self.p_wave.draw(FF.fig_fault_waveforms, res, title=title, name="fault_waveforms", csv=csv)
         self.p_time.draw(FF.fig_fault_timeline, res, title=title, name="fault_timeline")
         kinds = {"fault": tr("고장", "fault"), "detection": tr("검출", "detection"), "actuation": tr("반응", "reaction"),
@@ -1147,10 +1249,13 @@ class FaultSimPage(QWidget):
         self.last_camp = res
         self.p_camp.draw(FF.fig_fault_campaign, res, name="fault_campaign")
         rows, cols = [], {}
-        for i, r in enumerate(res["runs"]):
+        for i, r in enumerate([*res["runs"], *res.get("extra_runs", [])]):
             m = r.get("metrics") or {}
             f = lambda v: "—" if v is None else f"{v:.4g}"               # noqa: E731
-            rows.append((str(r["index"]), ", ".join(f"{axis_word(k)} = {v}" for k, v in r["point"].items()),
+            point = ", ".join(f"{axis_word(k)} = {v}" for k, v in r["point"].items())
+            if r.get("stage") == "fault_deletion":
+                point = tr("고장 삭제 대조군", "fault-deletion control")
+            rows.append((str(r["index"]), point,
                          verdict_ko(r.get("overall", "")),
                          f(m.get("i_phase_peak_A")), f(m.get("v_dc_max_V")), f(m.get("FHTI_ms")),
                          ", ".join(k for k, v in r["verdicts"].items() if v == "FAIL")))
@@ -1198,17 +1303,22 @@ class FaultSimPage(QWidget):
         self.t_cx.set_rows(rows, colors=cols)
 
     def after_workspace_restore(self):
+        self._show_exact_inputs()
         self._refresh_cx()
 
     def apply_project(self, _project=None):
         """Another project (or its fault_sim data written): the editor's base follows it and the study's variant is
         put back on top (a change that no longer applies is named)."""
         self._refresh_cx()
+        design = api.fault_design(None, self.win.state.project)
+        if self.design == design and not self.win.state.reload_all_inputs:
+            return
         try:
             ov = self.editor.overrides()
         except InputValidationError:
             ov = {}
-        self.design = api.fault_design(None, self.win.state.project)
+        self.design = design
+        self.architecture_notice.setVisible(not self.win.state.project.has("fault_sim"))
         self._restore_variant(ov)
 
     def _show_rerun(self, res):
@@ -1219,7 +1329,9 @@ class FaultSimPage(QWidget):
              and not st else
              tr(f"입력이 바뀜({', '.join(st)}): 지금 결과 — 실패 {', '.join(res['still_failing']) or '없음'}",
                 f"inputs changed ({', '.join(st)}): now failing {', '.join(res['still_failing']) or 'nothing'}") if st else
-             tr("같은 입력에서 재현되지 않음 — 코드가 바뀜", "not reproduced on the same inputs — the code changed"))
+             tr("같은 입력에서 다른 판정 또는 수치", "different verdicts or metrics on the same inputs"))
+            + (tr(" · 계산 코드 변경", " · implementation changed") if res.get("code_changed") else
+               tr(" · 이전 코드 동일성 미확인", " · original code identity unconfirmed") if res.get("code_changed") is None else "")
             + (tr(f" · 수치 변화: {json.dumps(res['metric_changes'], default=str)[:300]}",
                   f" · changed numbers: {json.dumps(res['metric_changes'], default=str)[:300]}")
                if res.get("metric_changes") else ""))
@@ -1261,17 +1373,19 @@ class FaultSimPage(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, tr("시나리오 저장", "save scenario"), "fault_scenario.json",
                                               "JSON (*.json)")
         if path:
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump({"schema": "twb-fault-scenario/1", "scenario": body}, fh, ensure_ascii=False, indent=1)
+            from ...extensions.faultsim.study import save_scenario
+            try:
+                save_scenario(path, body)
+            except (OSError, ValueError) as exc:
+                error_box(self, tr("저장 실패", "save failed"), str(exc))
 
     def _open_scenario(self):
         path, _ = QFileDialog.getOpenFileName(self, tr("시나리오 열기", "open scenario"), "", "JSON (*.json)")
         if not path:
             return
         try:
-            with open(path, encoding="utf-8") as fh:
-                d = json.load(fh)
-            self.set_scenario(d.get("scenario", d), ask=True)
+            from ...extensions.faultsim.study import load_scenario
+            self.set_scenario(load_scenario(path), ask=True)
         except Exception as exc:  # noqa: BLE001
             error_box(self, tr("열기 실패", "open failed"), str(exc))
 
@@ -1281,9 +1395,11 @@ class FaultSimPage(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, tr("결과 저장", "save result"), "fault_result.json", "JSON (*.json)")
         if path:
             from ...decision import jsonable
-            out = jsonable({k: v for k, v in self.last.items()})
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(out, fh, ensure_ascii=False, default=str)
+            out = jsonable(self.last, arrays=True)
+            try:
+                write_file(path, json.dumps(out, ensure_ascii=False, allow_nan=False))
+            except (OSError, ValueError) as exc:
+                error_box(self, tr("저장 실패", "save failed"), str(exc))
 
     def redraw(self):
         for p in (self.p_wave, self.p_time, self.p_cmp, self.p_camp, self.p_val, self.p_dep):

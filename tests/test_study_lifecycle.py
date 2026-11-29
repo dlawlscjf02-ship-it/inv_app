@@ -1,0 +1,374 @@
+"""Independent project-switch, real Qt worker and historical file acceptance for W3/W4."""
+import copy
+import os
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6")
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QFileDialog
+
+from traction_workbench import api, service
+from traction_workbench.desktop import workspace as ws
+from traction_workbench.desktop.main_window import MainWindow
+from traction_workbench.extensions.faultsim.campaign import load_records
+from traction_workbench.i18n import language, set_language
+from traction_workbench.project import Project, check_project, diff_projects, load_project, stale_sections
+
+
+@pytest.fixture
+def win():
+    import matplotlib
+    matplotlib.use("QtAgg")
+    app = QApplication.instance() or QApplication([])
+    previous_lang = language()
+    set_language("ko")
+    test_mode = app.property("twb_selftest")
+    app.setProperty("twb_selftest", True)  # noninteractive dialogs; the runner below uses the real QThreadPool
+    window = MainWindow()
+    window.runner.synchronous = False
+    window.show()
+    app.processEvents()
+    yield window
+    window.close()
+    app.processEvents()
+    app.setProperty("twb_selftest", test_mode)
+    set_language(previous_lang)
+
+
+def drain(until, timeout=40):
+    end = time.monotonic() + timeout
+    while not until():
+        QApplication.processEvents()
+        if time.monotonic() > end:
+            pytest.fail("Qt worker did not reach the expected event")
+        time.sleep(0.002)
+    QApplication.processEvents()
+
+
+def test_open_study_from_menu_preserves_unsaved_question_on_cancel(win, tmp_path, monkeypatch):
+    from traction_workbench.desktop.pages import study as study_page
+
+    page = win.pages["study"]
+    saved = tmp_path / "previous.twb-study.json"
+    assert page.save_study(saved)
+    page.question.setPlainText("다음 개정에서 방전 한계를 변경하면 어떻게 되는가?")
+    monkeypatch.setattr(study_page, "confirm", lambda *args: False)
+    win.open_case(str(saved))
+    assert page.study.tasks["requirement"]["question"] == page.question.toPlainText()
+    assert "방전 한계" in page.question.toPlainText()
+
+
+def test_project_switch_during_result_delivery_discards_old_run_and_can_save(win, tmp_path):
+    """The historical runner labelled this exact decision as having run on AFTER."""
+    page = win.pages["decision"]
+    case, _ = page._case()
+    ready, release = threading.Event(), threading.Event()
+    callbacks, outcomes = [], []
+    gui_thread = threading.get_ident()
+    prior = win.state.project
+
+    def evaluate(progress, data):
+        assert threading.get_ident() != gui_thread
+        record = service.evaluate_case(data)
+        progress.partial({"record": record})
+        ready.set()
+        assert release.wait(40)
+        return {"record": record}
+
+    win.runner.task_finished.connect(lambda key, outcome: outcomes.append(outcome) if key == "decision" else None)
+    try:
+        win.runner.run("decision", "decision", evaluate, callbacks.append, case, on_partial=callbacks.append)
+        assert ready.wait(40)  # partial already in the GUI queue; switch before it can draw
+        win.show_page("project")
+        win.state.set_project(replace(prior, id="AFTER"))
+        assert win.save_workspace(str(tmp_path / "active.twb-workspace.json"))
+    finally:
+        release.set()
+    drain(lambda: not win.runner.busy())
+    assert outcomes == ["cancelled"] and not callbacks
+    assert not win.usages.get("decision")
+    assert ws.load(tmp_path / "active.twb-workspace.json")["project"]["project"]["id"] == "AFTER"
+    win.show_page("decision")
+    page.run_btn.click()
+    drain(lambda: not win.runner.busy())
+    assert page.result["record"]["project_context"]["project_id"] == "AFTER"
+
+
+def test_cancel_edit_replace_and_close_with_late_messages(win, monkeypatch):
+    from traction_workbench.desktop.pages import decision as page_module
+
+    page = win.pages["decision"]
+    win.show_page("decision")
+    original = page_module._evaluate_task
+    ready, release = threading.Event(), threading.Event()
+    completed = threading.Event()
+    started = []
+
+    def delayed(progress, case, curves):
+        started.append(case)
+        if len(started) == 1:
+            progress(0.01, "old progress")
+            ready.set()
+            try:
+                assert release.wait(40)
+                raise RuntimeError("error from cancelled run")
+            finally:
+                completed.set()
+        return original(progress, case, curves)
+
+    monkeypatch.setattr(page_module, "_evaluate_task", delayed)
+    errors = []
+    win.runner.failed.connect(lambda *args: errors.append(args))
+    try:
+        page.run_btn.click()
+        assert ready.wait(40)
+        win.cancel_current()
+        assert page.run_btn.isEnabled() and not win.page_tasks("decision")
+        page.torque.setValue(120.0)
+        win.run_current()  # replace a still-running task through the visible page's action
+        drain(lambda: page.result is not None and not win.runner.busy())
+        assert page.result["record"]["requirement"]["target_Nm"] == 120.0
+        assert not completed.is_set()
+    finally:
+        release.set()
+    drain(completed.is_set)
+    assert not errors
+
+    # A queued result from an edited form can neither describe the new input nor overwrite the earlier record.
+    ready.clear()
+    late = []
+
+    def evaluated(progress):
+        ready.set()
+        return {"record": {"otherwise": "late"}}
+
+    win.runner.run("decision", "queued result", evaluated, late.append)
+    assert ready.wait(40)
+    page.torque.setValue(125.0)
+    drain(lambda: not win.runner.busy())
+    assert not late and win.input_changes("decision")
+    assert page.result["record"]["requirement"]["target_Nm"] == 120.0
+
+    ready.clear()
+    win.runner.run("decision", "while closing", evaluated, late.append)
+    assert ready.wait(40)
+    win.close()
+    drain(lambda: not win.runner.busy())
+    assert not late and not errors
+
+
+def test_files_really_written_by_7556c79_open_restore_and_replay(win, tmp_path, monkeypatch):
+    # Four unaltered outputs of the GUI and engine from that historical checkout. See verification/capture_legacy_desktop.py.
+    with ZipFile(Path(__file__).parent / "fixtures" / "desktop_7556c79.zip") as archive:
+        for filename in ("legacy.twb-workspace.json", "project.json", "scenario.json", "counterexamples.json"):
+            (tmp_path / filename).write_bytes(archive.read(filename))
+    path = tmp_path / "legacy.twb-workspace.json"
+    assert win.open_workspace(str(path))
+    original = ws.load(path)
+    rebuilt = ws.build(win)
+    for key, saved_page in original["pages"].items():
+        for group, entries in saved_page.items():
+            for field, value in entries.items():
+                assert rebuilt["pages"][key][group][field] == value, (key, group, field)
+    assert not win.workspace_dirty()
+    assert win.state.project.to_dict() == load_project(tmp_path / "project.json").to_dict()
+    assert win.pages["decision"]._case()[0]["requirement"]["target"]["value"] == 123.5
+    cell = win.pages["requirement_set"].table.item(0, 0)
+    assert cell.flags() & Qt.ItemIsEditable and cell.flags() & Qt.ItemIsSelectable
+    assert cell.data(Qt.CheckStateRole) is None
+    page = win.pages["fault_sim"]
+    record = load_records(tmp_path / "counterexamples.json")[0]
+    assert record["code"] == {"version": "0.5.0", "commit": "7556c79", "dirty": False}
+    assert page.counterexamples == [record]
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(tmp_path / "scenario.json"), ""))
+    page._open_scenario()
+    assert page.scenario() == record["scenario"]
+    replay = api.fault_rerun({"record": record}, win.state.project)
+    assert replay["stale_sections"] == [] and replay["reproduced"] and replay["metric_changes"] == {}
+    assert {"TSR-03", "TSR-04"} <= set(replay["still_failing"])
+    assert record["metrics"]["i_phase_peak_A"] == pytest.approx(933.2019273999069)
+    output = tmp_path / "reviewed.twb-workspace.json"
+    assert win.save_workspace(str(output))
+    assert ws.load(output)["pages"]["fault_sim"]["data"]["counterexamples"] == [record]
+
+
+def test_candidate_and_verification_selections_round_trip_without_visiting_the_tab(win, tmp_path):
+    page = win.pages["fault_sim"]
+    for widget in (page.cand_list, page.verif_list):
+        item = next(widget.item(i) for i in range(widget.count()) if widget.item(i).checkState() == Qt.Checked)
+        item.setCheckState(Qt.Unchecked)
+    checked = lambda w: [w.item(i).data(Qt.UserRole) for i in range(w.count()) if w.item(i).checkState() == Qt.Checked]
+    selected = page.candidates(), checked(page.verif_list)
+    win.show_page("project")
+    path = tmp_path / "choices.twb-workspace.json"
+    assert win.save_workspace(str(path))
+    fresh = MainWindow()
+    try:
+        assert fresh.open_workspace(str(path))
+        reopened = fresh.pages["fault_sim"]
+        assert (reopened.candidates(), checked(reopened.verif_list)) == selected
+        assert ws.content(ws.build(fresh)) == ws.content(ws.load(path))
+    finally:
+        fresh.close()
+
+
+def test_sources_are_scoped_and_missing_sections_are_visible_before_a_run(win):
+    base = win.state.project
+    prov = dict(base.sections["module"].provenance, revision="reviewed-again")
+    edited = base.with_section("module", base.data("module"), prov)
+    assert stale_sections(base.usage("module_losses"), edited) == ["module"]
+    assert stale_sections(base.usage("decision"), edited) == []
+    source_change = diff_projects(base, edited)["changed_sections"]["module"]
+    assert source_change["change"] == "provenance" and source_change["paths"][0]["path"] == "provenance.revision"
+    assert api.fault_product(edited).project is edited
+
+    doc = base.to_dict()
+    del doc["sections"]["module"]
+    win.state.set_project(Project.from_dict(doc))
+    scope = win.banners["power"]
+    assert not scope.isHidden() and "합성 예제 입력" in scope.text()
+    assert "합성 예제" not in win.banners["decision"].text()
+    seen = win.note_result("module", win.pages["power"].module_body())
+    assert seen["input_scope"] == "synthetic_example_prefills" and "MODULE" in seen["fallbacks"]
+    assert "MODULE" not in win.note_result("decision", win.state.body()).get("fallbacks", {})
+
+    doc["sections"] = {key: doc["sections"][key] for key in ("drive", "dc_source")}
+    consistency = check_project(Project.from_dict(doc))
+    assert consistency["status"] == "NOT_CHECKED"
+    assert consistency["counts"]["OK"] == 0 and consistency["counts"]["NOT_CHECKED"] > 0
+    assert check_project(base)["status"] == "OK"
+
+
+def test_unrepresentable_fields_survive_resave_and_failed_write_preserves_file(win, tmp_path, monkeypatch):
+    path = tmp_path / "work.twb-workspace.json"
+    doc = ws.build(win)
+    f = doc["pages"]["decision"]["fields"]
+    f["retired_input"] = {"t": "num", "v": 4.5}
+    f["torque"]["v"] = 1e9
+    vdc = f["vdc_kind"]
+    vdc["data"] = "unsupported_port_even_with_same_index"
+    doc["pages"]["retired_page"] = {"data": {"retained_measurement": [0, 1]}}
+    ws.save(doc, path)
+    torque = win.pages["decision"].torque
+    assert win.open_workspace(str(path)) and torque.value() != 1e9
+    default_torque = torque.value()
+    torque.setValue(159)
+    assert win.save_workspace(str(path))
+    after = ws.load(path)
+    assert after["pages"]["retired_page"] == doc["pages"]["retired_page"]
+    saved = after["pages"]["decision"]["fields"]
+    assert saved["retired_input"] == f["retired_input"] and saved["vdc_kind"] == vdc and saved["torque"]["v"] == 159
+    torque.setValue(default_torque)
+    assert ws.build(win)["pages"]["decision"]["fields"]["torque"]["v"] == default_torque
+    original = path.read_bytes()
+    def interrupted(*_):
+        raise OSError("out of space")
+
+    monkeypatch.setattr(os, "replace", interrupted)
+    torque.setValue(160)
+    assert not win.save_workspace(str(path))
+    assert path.read_bytes() == original and not list(path.parent.glob(".work.*"))
+
+
+def test_failed_page_restore_leaves_previous_work_in_place(win):
+    before = ws.build(win)
+    other = copy.deepcopy(before)
+    other["project"]["project"]["id"] = "incomplete-switch"
+    other["pages"]["fault_sim"]["data"]["counterexamples"] = ["broken record"]
+    with pytest.raises(ValueError, match="복원"):
+        ws.apply(win, other)
+    assert ws.content(ws.build(win)) == ws.content(before)
+
+
+def test_linked_envelope_uses_recorded_temperature_and_signed_speed(drive, limits):
+    import numpy as np
+    from traction_workbench.models.components import TemperatureDependence
+    from traction_workbench.scenario import Scenario
+    from traction_workbench.viz.sweeps import envelope
+
+    law = TemperatureDependence(0.00393, (-40.0, 200.0), "known copper coefficient for this fixture")
+    drive = replace(drive, motor=replace(drive.motor, reference_winding_temp_C=20.0, rs_temperature=law))
+    hot = Scenario("reverse at hot winding", -4000.0, 600.0, limits, winding_temp_C=120.0)
+    env = envelope(drive, limits, 600.0, n=3, directions=(1,), condition=hot)
+    assert env["x"][0] == drive.domain.speed_rpm[0] and env["x"][-1] == 0
+    assert env["winding_temp_C"] == 120.0
+    values = env["max"]
+    reference_R = drive.motor.Rs_ohm * (1 + 0.00393 * 100.0)
+    copper = 1.5 * reference_R * (values["id_A"]**2 + values["iq_A"]**2)
+    observed = np.isfinite(values["Pcu_W"])
+    assert observed.any()
+    np.testing.assert_allclose(values["Pcu_W"][observed], copper[observed], rtol=1e-12)
+    with pytest.raises(ValueError, match="selected condition"):
+        envelope(drive, limits, 400.0, n=3, condition=hot)
+
+
+def test_zero_and_absent_latency_budgets_have_distinct_widget_and_file_meaning(win):
+    from traction_workbench.errors import InputValidationError
+    page = win.pages["safety"]
+    chain = api.example("TIMING", win.state.project)
+    page.load_chain({**chain, "fdti_budget_ms": 0, "frti_budget_ms": None})
+    body = page._timing_body()
+    assert body["fdti_budget_ms"] == 0 and body["frti_budget_ms"] is None
+    checks = {r["budget"]: r for r in api.timing(body)["budget_checks"]}
+    assert checks["FDTI"]["allocated_s"] == 0 and checks["FDTI"]["ok"] is False and "FRTI" not in checks
+    stored = ws.build(win)
+    ws.apply(win, stored)
+    assert page._timing_body()["fdti_budget_ms"] == 0
+    # In v0.5.0 the widget encoded missing and zero both as zero; its old request was None.
+    del stored["pages"]["safety"]["fields"]["f_fdti_on"]
+    ws.apply(win, stored)
+    assert page._timing_body()["fdti_budget_ms"] is None
+    for key, value in (("frti_budget_ms", float("nan")), ("fdti_budget_ms", -1),
+                       ("safe_event", chain["events"][0]), ("worst_case_attainable", "false")):
+        with pytest.raises(InputValidationError):
+            api.timing({**chain, key: value})
+
+
+def test_fault_to_safe_lower_bound_refutes_even_when_upper_bound_is_missing():
+    from traction_workbench.errors import InputValidationError
+    from traction_workbench.extensions.timing import TimingChain, TimingItem, analyze_timing
+    chain = TimingChain("known minimum", "test", 0.010, ("fault", "safe"),
+                        (TimingItem("reaction", "fault", "safe", "test", None, min_s=0.011),))
+    assert analyze_timing(chain)["claim"]["status"] == "INFEASIBLE"
+    assert analyze_timing(replace(chain, ftti_s=0.012))["claim"]["status"] == "UNKNOWN"
+    assert analyze_timing(replace(chain, ftti_s=0.012,
+                                  items=(replace(chain.items[0], max_s=0.012),)))["claim"]["status"] == "FEASIBLE"
+    contradictory = TimingItem("system", "fault", "safe", "other owner", 0.009)
+    with pytest.raises(InputValidationError, match="contradictory"):
+        analyze_timing(replace(chain, items=(*chain.items, contradictory)))
+
+
+def test_malformed_project_data_cannot_replace_the_current_workspace(win, tmp_path):
+    from traction_workbench.errors import InputValidationError
+
+    path = tmp_path / "project.json"
+    path.write_text('{"schema":"twb-project/1","sections":{},"sections":{}}')
+    with pytest.raises(InputValidationError, match="duplicate"):
+        load_project(path)
+    original = win.state.project
+    for limits in ([], {"discharge_power_max_W": "1e999"}, {"charge_current_max_A": False}):
+        doc = ws.build(win)
+        doc["project"]["sections"]["dc_source"]["data"]["limits"] = limits
+        with pytest.raises(InputValidationError, match="limits"):
+            ws.apply(win, doc)
+        assert win.state.project is original
+
+
+def test_unrelated_revision_keeps_draft_inputs_and_relying_page_updates(win):
+    power = win.pages["power"]
+    power.r_C.setValue(power.r_C.value() + 9)
+    draft = power.r_C.value()
+    p = win.state.project
+    thermal = p.data("thermal")
+    win.state.set_project(p.with_section("thermal", thermal, {"revision": "review-2"}))
+    assert power.r_C.value() == draft
+    link = p.data("dc_link")
+    win.state.set_project(win.state.project.with_section("dc_link", {**link, "C_uF": link["C_uF"] + 17}))
+    assert power.r_C.value() == link["C_uF"] + 17

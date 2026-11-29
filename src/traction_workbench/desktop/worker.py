@@ -22,6 +22,7 @@ from ..plots.labels import progress_label
 from ..progress import Cancelled
 
 SHOW_EVERY_S = 0.25         # engine steps are shown at most this often (every step still checks for a cancel)
+UI_YIELD_INTERVAL_S = 0.040
 
 
 def describe(levels) -> str:
@@ -76,6 +77,8 @@ class Task(QRunnable):
         self._root = None                   # the engine loops' listener span while the task runs
         self._stage = ""                    # the task's own last message
         self._shown_at = float("-inf")
+        self._last_yield = 0.0
+        self.yield_to_ui = False
         self.setAutoDelete(True)
 
     def cancel(self):
@@ -99,6 +102,11 @@ class Task(QRunnable):
         if self._cancel:
             raise Cancelled()
         now = time.perf_counter()
+        # CPU-bound Python loops can repeatedly reacquire the GIL while Qt is dispatching input and painting.
+        # A short handoff at a safe numerical checkpoint keeps cancel, timers and window controls responsive.
+        if self.yield_to_ui and now - self._last_yield >= UI_YIELD_INTERVAL_S:
+            self._last_yield = now
+            time.sleep(0.001)
         if now - self._shown_at < SHOW_EVERY_S:
             return
         self._shown_at = now
@@ -113,6 +121,8 @@ class Task(QRunnable):
     def run(self):
         t0 = time.perf_counter()
         try:
+            if self._cancel:
+                raise Cancelled()
             with P.listening(self._step) as root:
                 self._root = root
                 res = self.fn(Progress(self), *self.args, **self.kwargs)
@@ -156,6 +166,7 @@ class TaskRunner(QObject):
     failed = Signal(str, str, str)
     task_started = Signal(str, str)          # key, label
     task_finished = Signal(str, str)         # key, outcome
+    cancel_requested = Signal(str)
 
     synchronous = False
 
@@ -165,18 +176,34 @@ class TaskRunner(QObject):
         self.active: dict[str, Task] = {}
         self.labels: dict[str, str] = {}
         self.started_at: dict[str, float] = {}
+        self._closed = False
+        self.accept_hook = None          # (key) -> still matches the request currently shown
         self.result_hook = None          # (key, args, result) -> None: called before the page shows a result
         self.shown_hook = None           # (key) -> None: called after the page has shown it
 
     def run(self, key: str, label: str, fn, on_result, *args, on_error=None, on_partial=None, **kwargs) -> Task:
+        if self._closed:
+            raise RuntimeError("task runner is closed")
         old = self.active.get(key)
         if old is not None:
             old.cancel()
         task = Task(fn, *args, **kwargs)
+        task.yield_to_ui = not self.synchronous
         self.active[key] = task
         self.labels[key] = label
         self.started_at[key] = time.monotonic()
         state = {"outcome": "error"}
+
+        def _current():
+            return not self._closed and self.active.get(key) is task and not task.cancelled
+
+        def _accept():
+            if not _current():
+                return False
+            if self.accept_hook is not None and not self.accept_hook(key):
+                self.cancel(key)
+                return False
+            return True
 
         def _show(res, show):
             if self.result_hook is not None:
@@ -186,23 +213,21 @@ class TaskRunner(QObject):
                 self.shown_hook(key)
 
         def _partial(res):
-            if on_partial is not None and self.active.get(key) is task and not task.cancelled:
+            if on_partial is not None and _accept():
                 _show(res, on_partial)
 
         def _result(res):
             if self.active.get(key) is not task:
                 return
-            if task.cancelled:              # cancelled after it finished computing: the cancel wins
+            if not _accept():               # queued across a cancel, a replacement or an edit
                 state["outcome"] = "cancelled"
                 return
             state["outcome"] = "ok"
             _show(res, on_result)
 
         def _error(msg, tb):
-            if msg == "CANCELLED":
+            if msg == "CANCELLED" or not _accept():
                 state["outcome"] = "cancelled"
-                return
-            if self.active.get(key) is not task:        # a replaced task's late error is not the page's news
                 return
             if on_error is not None:
                 on_error(msg, tb)
@@ -213,11 +238,17 @@ class TaskRunner(QObject):
             if current:
                 del self.active[key]
                 self.started_at.pop(key, None)
+            if self._closed:
+                return
             self.done.emit(label, elapsed, state["outcome"] if current else "replaced")
             if current:
                 self.task_finished.emit(key, state["outcome"])
 
-        task.signals.progress.connect(lambda f, m: self.progress.emit(key, f, f"{label}: {m}" if m else label))
+        def _progress(f, m):
+            if _current():
+                self.progress.emit(key, f, f"{label}: {m}" if m else label)
+
+        task.signals.progress.connect(_progress)
         task.signals.partial.connect(_partial)
         task.signals.result.connect(_result)
         task.signals.error.connect(_error)
@@ -235,11 +266,19 @@ class TaskRunner(QObject):
         t = self.active.get(key)
         if t is None:
             return False
-        t.cancel()
+        if not t.cancelled:
+            t.cancel()
+            self.cancel_requested.emit(key)
         return True
 
     def cancel_all(self):
-        for t in list(self.active.values()):
+        for key in list(self.active):
+            self.cancel(key)
+
+    def close(self):
+        """Discard queued deliveries; running computations stop at their next cooperative checkpoint."""
+        self._closed = True
+        for t in self.active.values():
             t.cancel()
 
     def busy(self) -> bool:

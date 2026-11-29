@@ -46,6 +46,36 @@ def catalog_for_design(scenarios: list, overrides: dict | None) -> tuple[list, l
     return runs, skipped
 
 
+def fault_exposure(res):
+    """Every injected fault and the protection events observed while it was active.
+
+    An event shared by active faults keeps the whole exposure set. Temporal association alone
+    cannot isolate the effect of one injection; the source is the mechanism recorded by the engine.
+    """
+    faults = res.setup_echo.get("faults") or []
+    rows = [{"index": i, "fault": dict(f), "injected": False, "cleared_s": None, "observations": []}
+            for i, f in enumerate(faults)]
+    active = set()
+    for j, event in enumerate(res.events):
+        kind = event["kind"]
+        if kind == "fault":
+            i = next((r["index"] for r in rows if not r["injected"] and r["fault"] == event.get("fault")), None)
+            if i is not None:
+                rows[i]["injected"] = True
+                active.add(i)
+        elif kind == "fault_cleared":
+            i = next((i for i in sorted(active) if rows[i]["fault"] == event.get("fault")), None)
+            if i is not None:
+                active.remove(i)
+                rows[i]["cleared_s"] = event["t"]
+        elif kind in ("detection", "actuation", "reaction_blocked", "bridge", "out_of_model"):
+            observation = {"event_index": j, "t_s": event["t"], "kind": kind, "source": event["source"],
+                           "text": event["text"], "active_fault_indices": sorted(active)}
+            for i in active:
+                rows[i]["observations"].append(observation)
+    return rows
+
+
 def _fault_row(run, res, verdicts) -> dict:
     ev = res.events
     faults = [f for f in res.setup_echo.get("faults", [])]
@@ -63,7 +93,7 @@ def _fault_row(run, res, verdicts) -> dict:
             "T_brake_max_Nm": s["T_brake_max_Nm"],
             "failing": sorted(k for k, v in verdicts.items() if v == FAIL),
             "unknown": sorted(k for k, v in verdicts.items() if v == UNKNOWN),
-            "status": res.status}
+            "fault_exposure": fault_exposure(res), "status": res.status}
 
 
 def verification_matrix(product, scenarios: list, overrides: dict | None = None) -> dict:

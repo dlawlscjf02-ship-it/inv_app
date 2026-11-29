@@ -104,6 +104,15 @@ class TimingChain:
         if f <= 0:
             raise InputValidationError("FTTI must be > 0", field="ftti_s")
         object.__setattr__(self, "ftti_s", f)
+        for name in ("fdti_budget_s", "frti_budget_s"):
+            budget = getattr(self, name)
+            if budget is not None:
+                budget = _finite(name, budget)
+                if budget < 0:
+                    raise InputValidationError("a declared time budget must be nonnegative", field=name)
+                object.__setattr__(self, name, budget)
+        if type(self.worst_case_attainable) is not bool:
+            raise InputValidationError("expected a boolean declaration", field="worst_case_attainable")
         pos = {e: i for i, e in enumerate(self.events)}
         for it in self.items:
             for ev in (it.start_event, it.end_event):
@@ -115,6 +124,11 @@ class TimingChain:
             raise InputValidationError("detection event not in the chain", field="detection_event")
         if self.safe_event is not None and self.safe_event not in pos:
             raise InputValidationError("safe event not in the chain", field="safe_event")
+        end = pos[self.safe_event or self.events[-1]]
+        if end == 0:
+            raise InputValidationError("the physical endpoint needs a budgeted path from the fault", field="safe_event")
+        if self.detection_event is not None and pos[self.detection_event] > end:
+            raise InputValidationError("detection occurs after the selected safe endpoint", field="detection_event")
         if self.endpoint_kind not in ("physical_safe_state", "command_issued"):
             raise InputValidationError("endpoint_kind must be 'physical_safe_state' or 'command_issued'",
                                        field="endpoint_kind")
@@ -187,9 +201,12 @@ def analyze_timing(chain: TimingChain) -> dict:
     ub = None
     chosen: list[TimingItem] = []
     if complete:
-        chosen = min(complete, key=lambda p: (sum(it.worst_s for it in p), -len(p), [it.item_id for it in p]))
-        ub = sum(it.worst_s for it in chosen)
-    lb = max((sum(it.best_s for it in p) for p in paths), default=0.0)
+        chosen = min(complete, key=lambda p: (math.fsum(it.worst_s for it in p), -len(p), [it.item_id for it in p]))
+        ub = math.fsum(it.worst_s for it in chosen)
+    lb = max((math.fsum(it.best_s for it in p) for p in paths), default=0.0)
+    # Equivalent decimal sums can round to adjacent floats (e.g. 0.1 + 0.2 vs 0.3).
+    if ub is not None and lb > math.nextafter(ub, math.inf):
+        raise InputValidationError("declared paths give contradictory lower and upper reaction times", field="items")
     if not chosen and paths:
         chosen = max(paths, key=len)
     missing_max = sorted({it.item_id for p in paths for it in p if it.worst_s is None}) if not complete else []
@@ -225,12 +242,12 @@ def analyze_timing(chain: TimingChain) -> dict:
               "no contiguous chain of budget items connects the fault to the safe state (items overlap but never join)"
         claim = Claim("ftti", Status.UNKNOWN, q, scope, reasons=(Reason.MISSING_INPUT,), evidence=tuple(ev),
                       detail=why)
-    elif ub is None:
-        claim = Claim("ftti", Status.UNKNOWN, q, scope, reasons=(Reason.MISSING_INPUT,), evidence=tuple(ev),
-                      detail="maximum latency missing on every contiguous path for: " + ", ".join(missing_max))
     elif lb > chain.ftti_s:
         claim = Claim("ftti", Status.INFEASIBLE, q, scope, reasons=(Reason.CONSTRAINT_VIOLATION,), evidence=tuple(ev),
                       detail=f"even the summed minima {lb * 1e3:.4g} ms exceed the FTTI: every trace is too slow")
+    elif ub is None:
+        claim = Claim("ftti", Status.UNKNOWN, q, scope, reasons=(Reason.MISSING_INPUT,), evidence=tuple(ev),
+                      detail="maximum latency missing on every contiguous path for: " + ", ".join(missing_max))
     elif ub <= chain.ftti_s:
         claim = Claim("ftti", Status.FEASIBLE, q, scope, evidence=tuple(ev),
                       qualifiers=("assumes the declared latencies are correct upper bounds",),

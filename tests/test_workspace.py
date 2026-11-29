@@ -182,7 +182,9 @@ def test_every_page_input_has_a_place_in_the_workspace(app):
     w = _window()
     try:
         pages = WS.pages_with_inputs(w)
-        assert len(pages) == 16
+        assert set(pages) == {"study", "decision", "requirement_set", "explorer", "trajectory", "performance",
+                              "design", "thermal", "power", "efficiency", "pwm_driveline", "oew_hev", "emi",
+                              "machine", "safety", "protection", "fault_sim"}
         for key in pages:
             missing = WS.uncaptured(w.pages[key], WS.input_roots(w, key))
             assert not missing, (key, [type(x).__name__ for x in missing])

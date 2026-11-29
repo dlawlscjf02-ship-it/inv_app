@@ -29,12 +29,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractSpinBox, QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QMainWindow,
+from PySide6.QtWidgets import (QAbstractSpinBox, QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QListWidget, QMainWindow,
                                QPlainTextEdit, QRadioButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
                                QTextEdit, QWidget)
 
 from .. import __version__
 from ..i18n import language, tr
+from ..io import load_json_file, write_file
 from .inputs import input_widgets
 
 SCHEMA = "twb-workspace/1"
@@ -75,11 +76,13 @@ def _is_input(w) -> bool:
         return True
     if isinstance(w, (QPlainTextEdit, QTextEdit)):
         return not w.isReadOnly()
+    if isinstance(w, QListWidget):
+        return bool(w.property("twb_checked_input"))
     return False
 
 
 def _entry(w) -> dict | None:
-    if hasattr(w, "workspace_state"):
+    if hasattr(type(w), "workspace_state"):
         return {"t": "state", "v": w.workspace_state()}
     if isinstance(w, QDoubleSpinBox):
         return {"t": "num", "v": float(w.value())}
@@ -101,6 +104,9 @@ def _entry(w) -> dict | None:
         return {"t": "ptext", "v": w.toPlainText()}
     if isinstance(w, QTableWidget):
         return _table_entry(w)
+    if isinstance(w, QListWidget) and w.property("twb_checked_input"):
+        return {"t": "selected_ids", "v": [w.item(i).data(Qt.UserRole) for i in range(w.count())
+                                           if w.item(i).checkState() == Qt.Checked]}
     if isinstance(w, QLineEdit):
         return {"t": "text", "v": w.text()}
     return None
@@ -118,8 +124,8 @@ def _table_entry(t: QTableWidget) -> dict:
             it = t.item(i, j)
             if it is None:
                 row.append(None)
-            elif it.flags() & Qt.ItemIsUserCheckable:
-                row.append({"s": it.text(), "c": it.checkState() == Qt.Checked})
+            elif it.data(Qt.CheckStateRole) is not None:
+                row.append({"s": it.text(), "c": it.checkState() == Qt.Checked, "checkbox": True})
             else:
                 row.append(it.text())
         rows.append(row)
@@ -139,19 +145,17 @@ def _apply(w, e: dict, path: str) -> list[str]:
             return [f"{path}: {p}" for p in (w.restore_workspace(e.get("v")) or [])]
         if kind == "num" and isinstance(w, QDoubleSpinBox):
             v = float(e["v"])
-            w.setValue(v)
             tol = 0.51 * 10.0 ** (-w.decimals())
-            if abs(w.value() - v) > tol:
-                return [tr(f"{path}: 저장된 값 {v:g}이 입력 범위 [{w.minimum():g}, {w.maximum():g}] 밖 — {w.value():g}로 둠",
-                           f"{path}: saved value {v:g} is outside the field range [{w.minimum():g}, {w.maximum():g}] "
-                           f"- left at {w.value():g}")]
+            if not math.isfinite(v) or not w.minimum()-tol <= v <= w.maximum()+tol:
+                return [tr(f"{path}: 저장된 값 {v:g}이 입력 범위 [{w.minimum():g}, {w.maximum():g}] 밖",
+                           f"{path}: saved value {v:g} is outside the field range [{w.minimum():g}, {w.maximum():g}]")]
+            w.setValue(v)
             return []
         if kind == "int" and isinstance(w, QSpinBox):
-            v = int(e["v"])
+            v = e["v"]
+            if type(v) is not int or not w.minimum() <= v <= w.maximum():
+                return [tr(f"{path}: 저장된 값 {v!r}이 정수 입력 범위 밖", f"{path}: saved value {v!r} outside integer range")]
             w.setValue(v)
-            if w.value() != v:
-                return [tr(f"{path}: 저장된 값 {v}이 입력 범위 밖 — {w.value()}로 둠",
-                           f"{path}: saved value {v} is outside the field range - left at {w.value()}")]
             return []
         if kind == "spintext" and isinstance(w, QAbstractSpinBox):
             w.lineEdit().setText(str(e["v"]))
@@ -171,8 +175,17 @@ def _apply(w, e: dict, path: str) -> list[str]:
             w.setCurrentIndex(i)
             return []
         if kind == "check" and isinstance(w, (QCheckBox, QRadioButton)):
+            if not isinstance(e["v"], bool):
+                raise ValueError("boolean expected")
             if bool(e["v"]) or isinstance(w, QCheckBox):
                 w.setChecked(bool(e["v"]))
+            return []
+        if kind == "selected_ids" and isinstance(w, QListWidget) and w.property("twb_checked_input"):
+            items = {w.item(i).data(Qt.UserRole): w.item(i) for i in range(w.count())}
+            if not isinstance(e["v"], list) or any(key not in items for key in e["v"]):
+                raise ValueError(tr("선택한 항목을 찾을 수 없습니다", "a selected item is unavailable"))
+            for key, item in items.items():
+                item.setCheckState(Qt.Checked if key in e["v"] else Qt.Unchecked)
             return []
         if kind == "ptext" and isinstance(w, (QPlainTextEdit, QTextEdit)):
             w.setPlainText(str(e["v"]))
@@ -194,6 +207,7 @@ def _combo_index(w: QComboBox, e: dict):
             d = _jsonable(w.itemData(k))
             if d is not _NO and d == e["data"]:
                 return k
+        return None                        # the stable choice ID was removed; guessing by position changes the case
     if e.get("text"):
         k = w.findText(e["text"])
         if k >= 0:
@@ -205,6 +219,8 @@ def _combo_index(w: QComboBox, e: dict):
 
 def _apply_table(t: QTableWidget, e: dict, path: str) -> list[str]:
     cols = int(e["cols"])
+    check_columns = {j for j in range(t.columnCount()) if any(
+        t.item(i, j) is not None and t.item(i, j).data(Qt.CheckStateRole) is not None for i in range(t.rowCount()))}
     if cols != t.columnCount():
         if not t.property("twb_dynamic_columns"):
             return [tr(f"{path}: 저장된 표의 열 수 {cols}가 현재 {t.columnCount()}와 다름 — 표를 바꾸지 않음",
@@ -227,8 +243,11 @@ def _apply_table(t: QTableWidget, e: dict, path: str) -> list[str]:
                     problems += _apply(cw, cell["w"], f"{path}[{i + 1},{j + 1}]")
             elif isinstance(cell, dict):
                 it = QTableWidgetItem(str(cell.get("s", "")))
-                it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
-                it.setCheckState(Qt.Checked if cell.get("c") else Qt.Unchecked)
+                # 0.5.0 wrote {s, c:false} for ordinary editable cells because Qt sets the user-checkable
+                # flag even when no checkbox exists. Recover their text editing and selection semantics.
+                if cell.get("checkbox") or cell.get("c") or j in check_columns:
+                    it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable | Qt.ItemIsSelectable)
+                    it.setCheckState(Qt.Checked if cell.get("c") else Qt.Unchecked)
                 t.setItem(i, j, it)
             elif cell is not None:
                 t.setItem(i, j, QTableWidgetItem(str(cell)))
@@ -264,7 +283,7 @@ def _targets(obj, within=None) -> dict:
             if id(val) in seen or _is_page_or_window(val, obj):
                 return
             seen.add(id(val))
-            if hasattr(val, "workspace_state") and val is not obj:
+            if hasattr(type(val), "workspace_state") and val is not obj:
                 if inside(val):
                     out[path] = val
                 return
@@ -319,7 +338,7 @@ def uncaptured(obj, within) -> list:
     reach = set()
     for w in _targets(obj, within).values():
         reach.add(id(w))
-        if hasattr(w, "workspace_state"):
+        if hasattr(type(w), "workspace_state"):
             reach.update(id(x) for x in input_widgets(w))
     return [w for r in within for w in input_widgets(r) if id(w) not in reach and not w.property("twb_not_input")]
 
@@ -338,14 +357,18 @@ def _tab_state(page) -> dict:
     return {k: v.currentIndex() for k, v in vars(page).items() if isinstance(v, QTabWidget)}
 
 
-def page_state(win, key: str) -> dict:
+def page_state(win, key: str, *, comparison=False) -> dict:
     page = win.pages[key]
     st = {"fields": capture_fields(page, input_roots(win, key)), "tabs": _tab_state(page)}
     data = {}
+    short_form = page.workspace_compare_data() if comparison and hasattr(page, "workspace_compare_data") else {}
     for name in getattr(page, "workspace_data", ()):
-        d = _jsonable(copy.deepcopy(getattr(page, name, None)))
-        if d is not _NO:
-            data[name] = d
+        raw = short_form[name] if name in short_form else getattr(page, name, None)
+        d = _jsonable(raw)      # the JSON conversion already copies each container
+        if d is _NO:
+            raise ValueError(tr(f"{key}.{name}: 저장할 수 없는 자료가 있습니다",
+                                f"{key}.{name}: the data cannot be represented in a workspace"))
+        data[name] = d
     if data:
         st["data"] = data
     return st
@@ -353,7 +376,15 @@ def page_state(win, key: str) -> dict:
 
 def restore_page(win, key: str, st: dict) -> list[str]:
     page = win.pages[key]
-    problems = restore_fields(page, st.get("fields") or {}, input_roots(win, key))
+    fields = dict(st.get("fields") or {})
+    if key == "safety":
+        for name in ("f_fdti", "f_frti"):
+            if name in fields and name + "_on" not in fields:
+                # Before explicit budget switches the GUI encoded "not declared" as zero.
+                value = fields[name].get("v")
+                if isinstance(value, (int, float)):
+                    fields[name + "_on"] = {"t": "check", "v": value != 0.0}
+    problems = restore_fields(page, fields, input_roots(win, key))
     for name, value in (st.get("data") or {}).items():
         if name in getattr(page, "workspace_data", ()):
             setattr(page, name, copy.deepcopy(value))
@@ -374,14 +405,21 @@ def pages_with_inputs(win) -> list[str]:
     return [k for k in win.pages if input_roots(win, k)]
 
 
-def build(win) -> dict:
+def build(win, *, comparison=False) -> dict:
     """The workspace of window ``win`` now."""
     st = win.state
+    pages = {k: page_state(win, k, comparison=comparison) for k in pages_with_inputs(win)}
+    # Keep input entries that this reader could not represent. An explicit edit to that field supersedes it.
+    retained = {} if comparison else getattr(win, "_ws_retained", {})
+    for (page, group, key), (original, at_open) in retained.items():
+        fields = pages.setdefault(page, {}).setdefault(group, {})
+        if fields.get(key, _NO) == at_open:
+            fields[key] = copy.deepcopy(original)
     return {"schema": SCHEMA, "software": __version__, "language": language(),
             "saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "project": st.project.to_dict(), "drive_label": st.drive_label, "drive_source": st.drive_source,
             "page": win.current_page(),
-            "pages": {k: page_state(win, k) for k in pages_with_inputs(win)}}
+            "pages": pages}
 
 
 def content(ws: dict | None) -> dict | None:
@@ -392,6 +430,34 @@ def content(ws: dict | None) -> dict | None:
             "pages": {k: {"fields": v.get("fields"), "data": v.get("data")} for k, v in (ws.get("pages") or {}).items()}}
 
 
+def matches_content(win, saved: dict | None) -> bool:
+    """Compare the active work, stopping at the first changed project, form or page document."""
+    if saved is None or win.state.project.to_dict() != saved["project"]:
+        return False
+    pages = pages_with_inputs(win)
+    if set(pages) != set(saved["pages"]):
+        return False
+    current = win.current_page()
+    if current in pages:
+        pages.remove(current)
+        pages.insert(0, current)
+    for key in pages:
+        page = page_state(win, key, comparison=True)
+        before = saved["pages"][key]
+        if page["fields"] != before["fields"] or page.get("data") != before.get("data"):
+            return False
+    return True
+
+
+def acknowledge_save(win, ws: dict) -> None:
+    """Once a user has saved a replacement value, a formerly unsupported value must never reappear."""
+    retained = getattr(win, "_ws_retained", {})
+    for path, (original, _) in list(retained.items()):
+        page, group, key = path
+        if ws["pages"].get(page, {}).get(group, {}).get(key, _NO) != original:
+            del retained[path]
+
+
 def check(ws) -> dict:
     """``ws`` if it is a workspace this app can read (else ``ValueError`` saying why)."""
     if not isinstance(ws, dict) or ws.get("schema") != SCHEMA:
@@ -399,6 +465,13 @@ def check(ws) -> dict:
                                                                          f"required)"))
     if not isinstance(ws.get("pages"), dict) or not isinstance(ws.get("project"), dict):
         raise ValueError(tr("작업 공간에 pages 또는 project가 없습니다", "the workspace has no pages or no project"))
+    for key, page in ws["pages"].items():
+        if not isinstance(page, dict) or any(not isinstance(values, dict) for values in page.values()):
+            raise ValueError(f"pages.{key}: expected field, data and tab objects")
+        if any(not isinstance(e, dict) for e in page.get("fields", {}).values()):
+            raise ValueError(f"pages.{key}.fields: invalid saved entry")
+        if any(type(i) is not int for i in page.get("tabs", {}).values()):
+            raise ValueError(f"pages.{key}.tabs: integer tab index required")
     return ws
 
 
@@ -407,12 +480,37 @@ def apply(win, ws: dict) -> list[str]:
     naming the page and the field."""
     from ..project import Project
     check(ws)
+    project = Project.from_dict(ws["project"])
+    previous = build(win)
+    try:
+        return _apply_workspace(win, ws, project)
+    except Exception as exc:
+        # A failing page-specific decoder must not leave half of a new workspace in the open document.
+        _apply_workspace(win, previous, Project.from_dict(previous["project"]))
+        raise ValueError(tr(f"작업 공간을 복원하지 못했습니다 ({exc})", f"could not restore the workspace ({exc})")) from exc
+
+
+def _apply_workspace(win, ws, project) -> list[str]:
     st = win.state
-    st.set_project(Project.from_dict(ws["project"]))             # validated; pages reload their product inputs
+    win.runner.cancel_all()                 # two workspace files can hold the same project
+    win._ws_retained = {}
+    fresh = (getattr(win, "_ws_baseline", None) or {}).get("pages", {})
+    for key, defaults in fresh.items():
+        saved = ws["pages"].get(key, {})
+        # Legacy files predate some fields and page-local data. Clear the previous document's values before
+        # reloading the new project's product inputs. The saved fields override these defaults below.
+        missing = {g: {k: v for k, v in (defaults.get(g) or {}).items() if k not in (saved.get(g) or {})}
+                   for g in ("fields", "data")}
+        if any(missing.values()):
+            restore_page(win, key, missing)
+    st.set_project(project, reload_inputs=True)
     if ws.get("drive_label"):
         st.drive_label = ws["drive_label"]
     if ws.get("drive_source"):
         st.drive_source = ws["drive_source"]
+    for key, page in win.pages.items():
+        if key not in ws["pages"] and hasattr(page, "reset_for_workspace"):
+            page.reset_for_workspace()
     problems = []
     labels = {k: lab() for k, lab, _cls in _pages_table()}
     for key, pst in ws["pages"].items():
@@ -425,6 +523,13 @@ def apply(win, ws: dict) -> list[str]:
     if ws.get("software") and ws["software"] != __version__:
         problems.insert(0, tr(f"다른 버전({ws['software']})에서 저장한 작업 공간 — 위 항목 외에는 그대로 복원됨",
                               f"saved by another version ({ws['software']}) - restored except the items listed"))
+    for page, saved in ws["pages"].items():
+        restored = page_state(win, page) if page in win.pages else {}
+        for group, values in saved.items():
+            for key, original in values.items():
+                value = restored.get(group, {}).get(key, _NO)
+                if value != original:
+                    win._ws_retained[(page, group, key)] = (copy.deepcopy(original), value)
     return problems
 
 
@@ -434,17 +539,11 @@ def _pages_table():
 
 
 def save(ws: dict, path) -> Path:
-    p = Path(path)
-    p.write_text(json.dumps(ws, indent=1, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
-    return p
+    return write_file(path, json.dumps(ws, indent=1, ensure_ascii=False, allow_nan=False) + "\n")
 
 
 def load(path) -> dict:
-    try:
-        ws = json.loads(Path(path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ValueError(tr(f"작업 공간 파일이 올바른 JSON이 아닙니다: {exc}", f"the workspace file is not valid JSON: {exc}"))
-    return check(ws)
+    return check(load_json_file(path))
 
 
 def recovery_path() -> Path:

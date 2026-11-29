@@ -160,7 +160,7 @@ class ProjectPage(QWidget):
             return
         try:
             p = load_project(path)
-            self.win.state.set_project(p)
+            self.win.state.set_project(p, reload_inputs=True)
         except Exception as exc:  # noqa: BLE001
             error_box(self, tr("프로젝트 오류", "project error"), str(exc))
 

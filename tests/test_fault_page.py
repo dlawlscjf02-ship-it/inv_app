@@ -372,3 +372,28 @@ def test_the_safety_case_tab_reviews_verifies_and_saves_the_report(win, tmp_path
     ed.revert()
     for i in range(page.verif_list.count()):
         page.verif_list.item(i).setCheckState(Qt.Checked)
+
+
+def test_loaded_table_request_preserves_engineering_precision_and_named_faults_in_workspace(win):
+    from traction_workbench.desktop import workspace
+    from traction_workbench.extensions.faultsim.study import scenario
+    page = win.pages["fault_sim"]
+    original = workspace.build(win)
+    sc = scenario("sw_short")
+    sc.pop("torque_Nm", None)
+    sc.update(request={"kind": "table", "table_ms": [[0, 30], [7, 20], [14, -5]]},
+              speed_rpm=5123.47619, Voc_V=599.125, winding_temp_C=73.25)
+    sc["faults"][0]["label"] = "switch-A"
+    try:
+        page.set_scenario(sc)
+        assert page.preset.currentData() == "custom"
+        assert page.scenario()["speed_rpm"] == sc["speed_rpm"] and page.precision_note.text()
+        saved = workspace.build(win)
+        page.set_scenario(scenario("step_ok"))
+        assert workspace.apply(win, saved) == []
+        restored = page.scenario()
+        assert {k: restored[k] for k in sc} == sc
+        page.speed.setValue(4500)
+        assert page.scenario()["speed_rpm"] == 4500
+    finally:
+        workspace.apply(win, original)

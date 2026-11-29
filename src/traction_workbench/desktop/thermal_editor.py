@@ -352,7 +352,7 @@ class NodeEditor(QWidget):
 class ThermalModelEditor(QWidget):
     changed = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, initial=None):
         super().__init__(parent)
         self.tabs = QTabWidget()
         self.tabs.setTabsClosable(True)
@@ -404,7 +404,7 @@ class ThermalModelEditor(QWidget):
             w.toggled.connect(self.changed)
         self.coolant_spec: dict | None = None
         self.reset_source = None          # () -> spec of the active project (set by the thermal page)
-        self.load(api.EXAMPLE_THERMAL)
+        self.load(api.EXAMPLE_THERMAL if initial is None else initial)
 
     def _close_tab(self, i):
         if self.tabs.count() > 1:

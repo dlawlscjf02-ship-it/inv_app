@@ -13,20 +13,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .resources import data_roots
+
 INF = float("inf")
 
 
 def examples_dir() -> Path | None:
-    """The shipped ``examples`` folder (case files, drives, datasheets): the PyInstaller bundle or the source tree."""
-    import sys
-    cands = []
-    frozen = getattr(sys, "_MEIPASS", None)
-    if frozen:
-        cands.append(Path(frozen) / "examples")
-    cands.append(Path(__file__).resolve().parents[2] / "examples")
-    for c in cands:
-        if c.is_dir():
-            return c
+    """The shipped cases, drives and datasheets."""
+    for root in data_roots():
+        candidate = root / "examples"
+        if candidate.is_dir():
+            return candidate
     return None
 
 

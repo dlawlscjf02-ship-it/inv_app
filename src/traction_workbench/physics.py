@@ -371,7 +371,7 @@ class ConstraintResult:
     @property
     def state(self) -> str:
         s = self.slack
-        if s is None or not math.isfinite(s):
+        if s is None or not math.isfinite(s) or not math.isfinite(self.tolerance) or self.tolerance < 0:
             return NOT_EVALUATED
         if s < -self.tolerance:
             return VIOLATED
@@ -565,7 +565,8 @@ class OperatingPoint:
         return None
 
     def all_satisfied(self, groups: tuple[str, ...] | None = None) -> bool:
-        return all(c.ok for c in self.constraints if groups is None or c.group in groups)
+        observed = [c for c in self.constraints if groups is None or c.group in groups]
+        return bool(observed) and all(c.ok for c in observed)
 
     def max_normalized_violation(self, groups: tuple[str, ...] | None = None) -> float:
         vals = [c.normalized_violation() for c in self.constraints if groups is None or c.group in groups]

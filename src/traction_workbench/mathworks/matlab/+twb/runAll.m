@@ -7,12 +7,12 @@ function report = runAll(pkgDir, varargin)
 %   Every stage reports PASS / FAIL / ERROR / NOT_RUN on its own; a stage that did not run is NOT_RUN, never PASS.
 %   The report names the package it consumed (semantic fingerprint and the SHA-256 of every file) so that the
 %   Workbench links it only to that package (a report for another revision is not current evidence).
-opt = struct('Harness', 'auto');
+opt = struct('Harness', 'auto', 'ResultsDir', fullfile(pkgDir, 'results'));
 for k = 1:2:numel(varargin)
     opt.(varargin{k}) = varargin{k + 1};
 end
 env = twb.preflight();
-resultsDir = fullfile(pkgDir, 'results');
+resultsDir = opt.ResultsDir;
 if exist(resultsDir, 'dir') ~= 7
     mkdir(resultsDir);
 end

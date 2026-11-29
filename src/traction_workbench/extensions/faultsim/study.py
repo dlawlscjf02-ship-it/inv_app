@@ -13,6 +13,8 @@ import hashlib
 import json
 
 from ... import progress
+from ...errors import InputValidationError
+from ...files import load_json_file, write_file
 from .campaign import code_identity, project_identity, run_one
 from .safety import FAIL, NA, PASS, UNKNOWN
 
@@ -22,8 +24,8 @@ CANDIDATES = ("policy", "none", "asc_low", "asc_high", "six_switch_off", "torque
 SCENARIOS = [
     {"key": "normal_hs", "category": "normal operation",
      "title": {"ko": "정상 운전 · 12,000 rpm 150 N·m", "en": "normal · 12,000 rpm 150 N·m"},
-     "hint": {"ko": "고장 없음: 오검출·반응 없이 모든 요구 PASS (정상 결과 보존)",
-              "en": "no fault: no false detection or reaction, every requirement passes"},
+     "hint": {"ko": "고장 없는 정상 대조군 · 오검출, 보호 반응, 토크와 부품 한계 확인",
+              "en": "fault-free control: check false detections, reactions, torque and component limits"},
      "scenario": {"speed_rpm": 12000, "torque_Nm": 150, "horizon_ms": 60}},
     {"key": "step_ok", "category": "normal transient",
      "title": {"ko": "정상 과도 · 토크 스텝 0→200 N·m", "en": "normal transient · torque step 0→200 N·m"},
@@ -236,19 +238,52 @@ def scenario(key: str) -> dict:
     for s in SCENARIOS:
         if s["key"] == key:
             return copy.deepcopy(s["scenario"])
-    raise KeyError(key)
+    raise InputValidationError(f"unknown example scenario {key!r}", field="example")
+
+
+def scenario_request(body):
+    """Resolve an optional catalog starting point and apply the caller's explicit scenario fields."""
+    updates = dict(body)
+    key = updates.pop("example", None)
+    base = scenario(key) if key is not None else {}
+    if "request" in updates:
+        base.pop("torque_Nm", None)
+    if "torque_Nm" in updates:
+        base.pop("request", None)
+    if updates.get("request") is not None and updates.get("torque_Nm") is not None:
+        raise InputValidationError("supply a request profile or a constant torque", field="request")
+    return {**base, **updates}
 
 
 def scenario_digest(sc: dict) -> str:
     return hashlib.sha256(json.dumps(sc, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
+def save_scenario(path, sc):
+    write_file(path, json.dumps({"schema": "twb-fault-scenario/1", "scenario": sc}, ensure_ascii=False,
+                                indent=1, allow_nan=False))
+
+
+def load_scenario(path):
+    data = load_json_file(path)
+    if not isinstance(data, dict):
+        raise InputValidationError("expected a scenario object", field="file")
+    if "schema" in data and data["schema"] != "twb-fault-scenario/1":
+        raise InputValidationError("unsupported fault scenario schema", field="schema")
+    sc = data.get("scenario") if "schema" in data or "scenario" in data else data
+    if not isinstance(sc, dict):
+        raise InputValidationError("expected a scenario object", field="scenario")
+    return sc
+
+
 def explain(product, sc: dict) -> dict:
     """One scenario: trace, events, verdicts, timing chain, model information and identities."""
+    from .verification import fault_exposure
     r = run_one(product, sc, keep_trace=True)
     res, ev, setup, info = r["result"], r["evaluation"], r["setup"], r["info"]
     return {"scenario": copy.deepcopy(sc), "scenario_digest": scenario_digest(sc), "trace": res.trace,
-            "events": res.events, "status": res.status, "stop_reason": res.stop_reason, "summary": res.summary,
+            "events": res.events, "fault_exposure": fault_exposure(res),
+            "status": res.status, "stop_reason": res.stop_reason, "summary": res.summary,
             "evaluation": ev, "info": info, "verdicts": r["verdicts"], "metrics": r["metrics"],
             "mechanisms": [{"id": m.mech_id, "kind": m.kind, "path": m.path, "reaction": m.reaction,
                             "resources": list(m.resources), "text": m.text} for m in setup.mechanisms],
@@ -280,8 +315,7 @@ def precision_notes(setup) -> list:
 def independence(project) -> dict:
     """Static dependency analysis of the architecture: per resource, which sensors, mechanisms and paths need it
     (a common cause), and per FSR whether a single resource removes every allocated mechanism or every path."""
-    from .configure import FAULT_SIM_EXAMPLE
-    return independence_data(project.data("fault_sim") if project.has("fault_sim") else FAULT_SIM_EXAMPLE)
+    return independence_data(project.data("fault_sim"))
 
 
 def independence_data(data: dict) -> dict:
@@ -339,9 +373,10 @@ def compare(product, sc: dict, candidates=CANDIDATES) -> dict:
     with progress.span(len(candidates), "reaction candidates") as sp:
         for c in candidates:
             s2 = copy.deepcopy(sc)
-            if c == "none":
-                s2["protection"] = False
-            elif c != "policy":
+            s2["protection"] = c != "none"
+            if c in ("none", "policy"):
+                s2.pop("reaction_override", None)
+            else:
                 s2["reaction_override"] = c
             r = run_one(product, s2, keep_trace=True)
             res = r["result"]
@@ -358,9 +393,15 @@ def compare(product, sc: dict, candidates=CANDIDATES) -> dict:
                          "trace": {k: res.trace[k] for k in ("t", "T_shaft", "T_request", "i_a", "i_b", "i_c",
                                                             "v_dc", "i_bat")}})
             sp.step(c)
-    ok = [r["candidate"] for r in rows if r["overall"] == PASS and r["candidate"] not in ("none",)]
+    eligible = [r for r in rows if r["candidate"] != "none"]
+    ok = [r["candidate"] for r in eligible if r["overall"] == PASS]
+    if ok:
+        statement = "candidates that meet every applicable requirement here: " + ", ".join(ok)
+    elif eligible and all(r["overall"] == FAIL for r in eligible):
+        statement = "each tested reaction has a counterexample: no executable safe reaction among " + ", ".join(
+            r["candidate"] for r in eligible)
+    else:
+        statement = "no tested reaction has sufficient passing evidence for this scenario"
     return {"scenario": copy.deepcopy(sc), "rows": rows, "passing_candidates": ok,
-            "statement": ("candidates that meet every requirement here: " + ", ".join(ok)) if ok else
-            "no candidate meets every requirement in this scenario: no executable safe reaction among "
-            + ", ".join(c for c in candidates if c not in ("none",)),
+            "statement": statement,
             "project": project_identity(product.project), "code": code_identity()}

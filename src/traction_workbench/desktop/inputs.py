@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import re
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractSpinBox, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QLabel,
-                               QLayout, QLineEdit, QPlainTextEdit, QRadioButton, QSpinBox, QTableWidget, QTextEdit,
+                               QLayout, QLineEdit, QListWidget, QPlainTextEdit, QRadioButton, QSpinBox, QTableWidget, QTextEdit,
                                QWidget)
 
 from ..i18n import tr
@@ -31,6 +32,8 @@ def input_widgets(root: QWidget) -> list[QWidget]:
         elif isinstance(w, (QAbstractSpinBox, QComboBox, QCheckBox, QRadioButton, QTableWidget)):
             out.append(w)
         elif isinstance(w, (QPlainTextEdit, QTextEdit)) and not w.isReadOnly():
+            out.append(w)
+        elif isinstance(w, QListWidget) and w.property("twb_checked_input"):
             out.append(w)
     return out
 
@@ -54,9 +57,19 @@ def _value(w: QWidget) -> tuple:
     if isinstance(w, (QPlainTextEdit, QTextEdit)):
         t = w.toPlainText()
         return t, (t if len(t) <= 40 else t[:39] + "…").replace("\n", " ⏎ ")
+    if isinstance(w, QListWidget):
+        items = tuple(w.item(i).data(Qt.UserRole) for i in range(w.count()) if w.item(i).checkState() == Qt.Checked)
+        return items, ", ".join(map(str, items))
     if isinstance(w, QTableWidget):
-        cells = tuple(tuple((w.item(i, j).text() if w.item(i, j) else "") for j in range(w.columnCount()))
-                      for i in range(w.rowCount()))
+        def cell(i, j):
+            item = w.item(i, j)
+            if item is None:
+                return ""
+            if item.data(Qt.CheckStateRole) is not None:
+                return item.text(), item.checkState().value
+            return item.text()
+
+        cells = tuple(tuple(cell(i, j) for j in range(w.columnCount())) for i in range(w.rowCount()))
         return cells, tr(f"{w.rowCount()}행", f"{w.rowCount()} rows")
     return None, ""
 
@@ -181,6 +194,8 @@ def connect_changes(root: QWidget, slot) -> None:
             (w.valueChanged if hasattr(w, "valueChanged") else w.editingFinished).connect(lambda *_: slot())
         elif isinstance(w, QComboBox):
             w.currentIndexChanged.connect(lambda *_: slot())
+            if w.isEditable():
+                w.editTextChanged.connect(lambda *_: slot())
         elif isinstance(w, (QCheckBox, QRadioButton)):
             w.toggled.connect(lambda *_: slot())
         elif isinstance(w, QLineEdit):
@@ -191,3 +206,5 @@ def connect_changes(root: QWidget, slot) -> None:
             w.itemChanged.connect(lambda *_: slot())
             w.model().rowsInserted.connect(lambda *_: slot())
             w.model().rowsRemoved.connect(lambda *_: slot())
+        elif isinstance(w, QListWidget):
+            w.itemChanged.connect(lambda *_: slot())

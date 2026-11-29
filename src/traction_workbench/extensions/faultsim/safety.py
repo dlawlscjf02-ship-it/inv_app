@@ -67,6 +67,32 @@ VERIFICATION_METHODS = ("simulation", "analysis", "review", "HIL", "bench test",
 LATENT_KINDS = ("mechanism_disabled", "path_lost", "contactor_stuck")
 PASS, FAIL, UNKNOWN, NA = "PASS", "FAIL", "UNKNOWN", "NOT_APPLICABLE"
 ORDER = {FAIL: 3, UNKNOWN: 2, PASS: 1, NA: 0}
+BRIDGE_STATES = {"pwm": 0, "asc_low": 1, "asc_high": 2, "six_switch_off": 3, "off": 4}
+WINDOW_FIELDS = {"origin", "start_s", "end_s", "tolerance_s"}
+CRITERION_FIELDS = {
+    "bound": WINDOW_FIELDS | {"quantity", "min", "max"},
+    "torque_window": WINDOW_FIELDS | {"side", "abs_Nm", "rel", "delay_s", "response_tau_s",
+                                      "reduction_allowed", "impulse_Nms"},
+    "safe_state": {"origin", "within_s", "hold_s", "conditions"}, "timing": set(), "no_false_reaction": set(),
+}
+
+
+def _finite(v, field):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise InputValidationError(f"expected a finite number (got {v!r})", field=field)
+
+
+def _limits(c, field):
+    if c.get("quantity") not in QUANTITIES:
+        raise InputValidationError(f"quantity must be one of {list(QUANTITIES)}", field=field)
+    lo, hi = c.get("min"), c.get("max")
+    if lo is None and hi is None:
+        raise InputValidationError("a physical bound needs max and/or min", field=field)
+    for key in ("min", "max"):
+        if c.get(key) is not None:
+            _finite(c[key], f"{field}.{key}")
+    if lo is not None and hi is not None and lo > hi:
+        raise InputValidationError("minimum exceeds maximum", field=field)
 
 
 @dataclass(frozen=True)
@@ -82,6 +108,12 @@ class SafetyGoal:
 
     def __post_init__(self):
         _positive_time(self.ftti_s, f"safety_goals.{self.sg_id}.ftti_ms", "the FTTI")
+        if self.vehicle and self.vehicle.get("max_delta_v_mps") is not None:
+            v = self.vehicle["max_delta_v_mps"]
+            field = f"safety_goals.{self.sg_id}.vehicle.max_delta_v_mps"
+            _finite(v, field)
+            if v < 0:
+                raise InputValidationError("expected a nonnegative speed change", field=field)
 
 
 def _positive_time(v, field: str, what: str) -> None:
@@ -131,19 +163,42 @@ class TSR:
                     key = k[:-2] + "_ms" if k.endswith("_s") else k        # the name in the data
                     raise InputValidationError(f"{key} must be a finite number >= 0 (got {shown})",
                                                field=f"tsr.{self.tsr_id}.criterion.{key}")
-        if c["type"] == "bound" and c.get("quantity") not in QUANTITIES:
-            raise InputValidationError(f"bound quantity must be one of {list(QUANTITIES)}",
-                                       field=f"tsr.{self.tsr_id}.quantity")
-        if c["type"] == "bound" and c.get("max") is None and c.get("min") is None:
-            raise InputValidationError("a bound needs max and/or min", field=f"tsr.{self.tsr_id}")
+        field = f"tsr.{self.tsr_id}.criterion"
+        extra = c.keys() - CRITERION_FIELDS[c["type"]] - {"type"}
+        if extra:
+            raise InputValidationError("unsupported criterion field or unit: " + ", ".join(sorted(extra)), field=field)
+        if c["type"] in ("bound", "torque_window"):
+            if c.get("origin", "t0") not in ("t0", "fault", "detection"):
+                raise InputValidationError("origin must be t0, fault or detection", field=f"{field}.origin")
+            if c.get("end_s") is not None and c["end_s"] < (c.get("start_s") or 0.0):
+                raise InputValidationError("window end precedes its start", field=f"{field}.end_ms")
+        if c["type"] == "bound":
+            _limits(c, field)
         if c["type"] == "torque_window":
+            if "reduction_allowed" in c and not isinstance(c["reduction_allowed"], bool):
+                raise InputValidationError("expected true or false", field=f"{field}.reduction_allowed")
             if c.get("side", "both") not in ("accel", "decel", "both"):
                 raise InputValidationError("side must be accel, decel or both", field=f"tsr.{self.tsr_id}.side")
             if c.get("abs_Nm") is None:
                 raise InputValidationError("a torque window needs abs_Nm", field=f"tsr.{self.tsr_id}.abs_Nm")
         if c["type"] == "safe_state":
-            if not c.get("conditions"):
+            if not isinstance(c.get("conditions"), (list, tuple)) or not c["conditions"]:
                 raise InputValidationError("a safe state needs its conditions", field=f"tsr.{self.tsr_id}.conditions")
+            for i, cond in enumerate(c["conditions"]):
+                where = f"{field}.conditions.{i}"
+                if not isinstance(cond, dict):
+                    raise InputValidationError("expected a physical condition", field=where)
+                allowed = {"quantity", "values"} if cond.get("quantity") == "bridge_in" else {"quantity", "max", "min"}
+                if cond.keys() - allowed:
+                    raise InputValidationError("unsupported condition field or unit", field=where)
+                if cond.get("quantity") == "bridge_in":
+                    values = cond.get("values")
+                    if not isinstance(values, (list, tuple)) or not values or any(
+                        not isinstance(v, str) or v not in BRIDGE_STATES for v in values
+                    ):
+                        raise InputValidationError(f"select a bridge state from {list(BRIDGE_STATES)}", field=where)
+                else:
+                    _limits(cond, where)
             if c.get("origin", "detection") not in ("detection", "fault"):
                 raise InputValidationError("safe-state origin must be detection or fault",
                                            field=f"tsr.{self.tsr_id}.origin")
@@ -168,11 +223,13 @@ class RequirementSet:
         for x in self.tsrs:
             if x.fsr not in f:
                 raise InputValidationError(f"TSR {x.tsr_id} names an undeclared FSR {x.fsr}", field="tsr.fsr")
-        t = {x.tsr_id for x in self.tsrs}
+        t = {x.tsr_id: x for x in self.tsrs}
         for x in self.fsrs:
-            if x.safe_state is not None and x.safe_state not in t:
-                raise InputValidationError(f"FSR {x.fsr_id} names an undeclared safe-state TSR {x.safe_state}",
-                                           field="fsr.safe_state")
+            if x.safe_state is not None:
+                target = t.get(x.safe_state)
+                if target is None or target.criterion["type"] != "safe_state" or target.fsr != x.fsr_id:
+                    raise InputValidationError(f"FSR {x.fsr_id} needs its own physical safe-state TSR ({x.safe_state})",
+                                               field="fsr.safe_state")
 
     def goal(self, i):
         return next(x for x in self.goals if x.sg_id == i)
@@ -193,12 +250,22 @@ def _tuple(v) -> tuple:
 
 
 def requirements_from_dict(d: dict) -> RequirementSet:
-    ms = lambda v: None if v in (None, "") else float(v) * 1e-3          # noqa: E731
-    goals = tuple(SafetyGoal(str(g["id"]), str(g.get("text", "")), str(g.get("asil", "")), ms(g.get("ftti_ms")),
+    def ms(v, field):
+        if v is None or v == "":
+            return None
+        try:
+            if isinstance(v, bool):
+                raise ValueError
+            return float(v) * 1e-3
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise InputValidationError("expected a time in milliseconds", field=field) from exc
+
+    goals = tuple(SafetyGoal(str(g["id"]), str(g.get("text", "")), str(g.get("asil", "")), ms(g.get("ftti_ms"), "ftti_ms"),
                              str(g.get("hazard", "")), g.get("vehicle"), str(g.get("safe_state", "")),
                              str(g.get("situation", ""))) for g in d.get("safety_goals") or [])
     fsrs = tuple(FSR(str(f["id"]), _tuple(f.get("sg")), str(f.get("text", "")), _tuple(f.get("mechanisms")),
-                     ms(f.get("fdti_budget_ms")), ms(f.get("frti_budget_ms")), f.get("safe_state") or None,
+                     ms(f.get("fdti_budget_ms"), "fdti_budget_ms"), ms(f.get("frti_budget_ms"), "frti_budget_ms"),
+                     f.get("safe_state") or None,
                      str(f.get("asil", "")), str(f.get("warning", "")), _tuple(f.get("allocation")),
                      _tuple(f.get("verification")))
                  for f in d.get("fsr") or [])
@@ -207,7 +274,9 @@ def requirements_from_dict(d: dict) -> RequirementSet:
         c = dict(t.get("criterion") or {})
         for k in list(c):
             if k.endswith("_ms"):                     # criterion times in ms in the data, s inside
-                c[k[:-3] + "_s"] = None if c[k] is None else float(c[k]) * 1e-3
+                if k[:-3] + "_s" in c:
+                    raise InputValidationError("time given in both ms and s", field=f"tsr.{t['id']}.criterion.{k}")
+                c[k[:-3] + "_s"] = ms(c[k], f"tsr.{t['id']}.criterion.{k}")
                 del c[k]
         tsrs.append(TSR(str(t["id"]), str(t["fsr"]), str(t.get("text", "")), c, str(t.get("level", "inverter")),
                         str(t.get("asil", "")), str(t.get("allocation", "")), _tuple(t.get("verification")),
@@ -257,7 +326,7 @@ def _intervals(t, g):
 
 
 def _lagged(t, r, tau):
-    if not tau or tau <= 0:
+    if not len(t) or not tau or tau <= 0:
         return np.array(r, dtype=float)
     y = np.empty(len(r))
     y[0] = r[0]
@@ -268,12 +337,37 @@ def _lagged(t, r, tau):
 
 
 def _sampling_allowance(x):
-    """Bound on how far a smooth signal can exceed its samples between two samples: max |second difference| / 8
-    (exact for a parabola; kinks sit on samples because events are located)."""
+    """Sample-curvature estimate, max |second difference| / 8 (uniformly sampled quadratic).
+    This numerical screening allowance is not a continuous-time bound for arbitrary waveforms."""
     if len(x) < 3:
         return 0.0
     d2 = np.abs(np.diff(np.asarray(x, dtype=float), 2))
     return float(np.max(d2)) / 8.0 if d2.size else 0.0
+
+
+def quantity_signal(name, read, speed_sign):
+    """Quantity on the safety judge's port and sign convention, shared with plots."""
+    if name == "v_dc":
+        return read("v_dc")
+    if name == "i_phase_abs":
+        return np.maximum.reduce([np.abs(read(k)) for k in ("i_a", "i_b", "i_c")])
+    if name == "i_bat_charge":
+        return -read("i_bat")
+    if name == "torque":
+        return read("T_shaft")
+    if name == "torque_abs":
+        return np.abs(read("T_shaft"))
+    if name == "speed":
+        return read("speed_rpm")
+    if name == "i_d":
+        return read("i_d")
+    if name == "torque_brake":
+        return -speed_sign * read("T_shaft")
+    raise InputValidationError(f"unknown quantity {name}", field="criterion.quantity")
+
+
+class _Unobserved(ValueError):
+    """The result lacks a usable observation for this criterion."""
 
 
 class Evaluator:
@@ -282,15 +376,35 @@ class Evaluator:
     def __init__(self, result, reqs: RequirementSet, setup, model_allowance: dict | None = None):
         self.r, self.q, self.s = result, reqs, setup
         tr = result.trace
-        self.t = np.asarray(tr["t"], dtype=float)
+        try:
+            self.t = np.asarray(tr.get("t", []), dtype=float)
+        except (TypeError, ValueError):
+            self.t = np.empty(0)
+        self.clock_shape = self.t.shape
+        if self.t.ndim != 1 or not np.all(np.isfinite(self.t)) or np.any(np.diff(self.t) <= 0):
+            self.t = np.empty(0)
+        self.exit_s = next((e["t"] for e in result.events if e["kind"] == "out_of_model"), None)
+        if self.exit_s is not None:
+            # At this event the requested post-event state is outside the physical model.
+            # A left-limit sample recorded at the same timestamp cannot prove a closed endpoint.
+            self.t = self.t[:self.t.searchsorted(self.exit_s)]
         self.tr = tr
         self.valid_end = float(self.t[-1]) if len(self.t) else 0.0
         self.completed = result.status == "completed"
         self.allow = dict(model_allowance or {})
-        faults = [f for f in result.setup_echo.get("faults", [])]
-        prim = [f for f in faults if f["kind"] not in LATENT_KINDS and f["t_s"] <= self.valid_end + 1e-12]
-        self.t_F = min((f["t_s"] for f in prim), default=None)
-        self.has_fault = bool(prim)
+        for name, value in self.allow.items():
+            _finite(value, f"model_allowance.{name}")
+            if value < 0:
+                raise InputValidationError("allowance must be nonnegative", field=f"model_allowance.{name}")
+        faults = result.setup_echo.get("faults") or []
+        injected = [(e["source"], e["t"]) for e in result.events if e["kind"] == "fault"]
+        if not injected and "pwm_model" not in result.setup_echo:
+            # Isolated evaluator fixtures may supply injected faults directly. A plant
+            # scenario schedule alone cannot prove injection if the run stopped early.
+            injected = [(f["kind"], f["t_s"]) for f in faults if f["t_s"] <= self.valid_end]
+        self.t_F = min((t for kind, t in injected if kind not in LATENT_KINDS), default=None)
+        self.has_fault = self.t_F is not None
+        self.any_injected = bool(injected)
         self.detections = [e for e in result.events if e["kind"] == "detection"]
         self.actuations = [e for e in result.events if e["kind"] == "actuation"]
         self.bridge_changes = [e for e in result.events if e["kind"] == "bridge"]
@@ -298,25 +412,17 @@ class Evaluator:
         self.h = float(setup.h_max_s)
 
     # -- signals -----------------------------------------------------------------------------------------------
+    def _signal(self, key):
+        try:
+            values = np.asarray(self.tr[key], dtype=float)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise _Unobserved(f"missing or unreadable observations for {key}") from exc
+        if values.shape != self.clock_shape:
+            raise _Unobserved(f"observations for {key} do not align with the time samples")
+        return values[:self.t.size]
+
     def quantity(self, name):
-        tr = self.tr
-        if name == "v_dc":
-            return np.asarray(tr["v_dc"])
-        if name == "i_phase_abs":
-            return np.max(np.abs(np.vstack([tr["i_a"], tr["i_b"], tr["i_c"]])), axis=0)
-        if name == "i_bat_charge":
-            return -np.asarray(tr["i_bat"])
-        if name == "torque":
-            return np.asarray(tr["T_shaft"])
-        if name == "torque_abs":
-            return np.abs(np.asarray(tr["T_shaft"]))
-        if name == "speed":
-            return np.asarray(tr["speed_rpm"])
-        if name == "i_d":
-            return np.asarray(tr["i_d"])
-        if name == "torque_brake":
-            return -self.speed_sign * np.asarray(tr["T_shaft"])
-        raise InputValidationError(f"unknown quantity {name}", field="criterion.quantity")
+        return quantity_signal(name, self._signal, self.speed_sign)
 
     def window(self, c):
         """The dynamic allowed window on the samples: bands around every request value of the last ``delay_s``
@@ -339,7 +445,7 @@ class Evaluator:
         else:
             r_lo = r_hi = rd = r
         lag = _lagged(t, rd, c.get("response_tau_s"))
-        a, rel = float(c.get("abs_Nm", 0.0)), float(c.get("rel", 0.0))
+        a, rel = float(c["abs_Nm"]), float(c.get("rel") or 0.0)
         w_lo = np.maximum(a, rel * np.abs(r_lo))
         w_hi = np.maximum(a, rel * np.abs(r_hi))
         w_l = np.maximum(a, rel * np.abs(lag))
@@ -351,7 +457,7 @@ class Evaluator:
         return lo, hi
 
     def origin(self, c, fsr: FSR | None = None):
-        o = c.get("origin", "t0")
+        o = c.get("origin", "detection" if c["type"] == "safe_state" else "t0")
         if o == "t0":
             return 0.0
         if o == "fault":
@@ -362,20 +468,17 @@ class Evaluator:
 
     def t_D(self, fsr: FSR | None):
         t0 = self.t_F if self.t_F is not None else 0.0
-        allowed = set(fsr.mechanisms) if fsr is not None and fsr.mechanisms else None
+        allowed = set(fsr.mechanisms) if fsr is not None else None
         for e in self.detections:
             if e["t"] >= t0 - 1e-12 and (allowed is None or e["source"] in allowed):
                 return e["t"]
         return None
 
-    def t_R(self, after):
+    def t_R(self, after, fsr):
         for e in self.actuations:
-            if after is not None and e["t"] >= after - 1e-12:
+            if after is not None and e["source"] in fsr.mechanisms and e["t"] >= after - 1e-12:
                 return e["t"]
         return None
-
-    def _mask(self, a, b):
-        return (self.t >= a - 1e-15) & (self.t <= b + 1e-15)
 
     def _scope(self):
         s = self.s
@@ -387,10 +490,19 @@ class Evaluator:
                         f"{s.pwm_model} PWM, faults: {faults}"}
 
     def _end_note(self, b):
+        if self.exit_s is not None and b >= self.exit_s:
+            return f"the simulation left the model at {self.exit_s * 1e3:.4g} ms ({self.r.stop_reason})"
         if not self.completed and self.valid_end < b - 1e-12:
             return f"the simulation left the model at {self.valid_end * 1e3:.4g} ms ({self.r.stop_reason})"
         if self.valid_end < b - 1e-12:
             return f"the horizon ends at {self.valid_end * 1e3:.4g} ms"
+        return None
+
+    def _time_problem(self):
+        if not self.t.size:
+            return "no finite, strictly increasing trace clock"
+        if self.r.status not in ("completed", "stopped_out_of_model"):
+            return f"unusable simulation status {self.r.status}"
         return None
 
     # -- criteria ----------------------------------------------------------------------------------------------
@@ -401,15 +513,26 @@ class Evaluator:
         base = {"id": tsr.tsr_id, "fsr": tsr.fsr, "sg": list(fsr.sg), "text": tsr.text, "level": tsr.level,
                 "type": typ, "criterion": c, "scope": self._scope(), "asil": tsr.asil, "allocation": tsr.allocation,
                 "verification": list(tsr.verification), "rationale": tsr.rationale}
-        if typ == "torque_window":
-            return {**base, **self._torque_window(c)}
-        if typ == "bound":
-            return {**base, **self._bound(c)}
-        if typ == "safe_state":
-            return {**base, **self._safe_state(c, fsr)}
-        if typ == "no_false_reaction":
-            return {**base, **self._no_false_reaction()}
-        return {**base, **self._timing(fsr)}
+        try:
+            problem = self._time_problem()
+            if problem:
+                raise _Unobserved(problem)
+            if typ in ("bound", "torque_window"):
+                a, b = self._span(c, fsr)
+                if a is None:
+                    v = NA if self.completed else UNKNOWN
+                    return {**base, "verdict": v, "reason": "ORIGIN_NOT_OBSERVED",
+                            "detail": f"the {c['origin']} defining this window was not observed"}
+                out = self._bound(c, a, b) if typ == "bound" else self._torque_window(c, a, b)
+            elif typ == "safe_state":
+                out = self._safe_state(c, fsr)
+            elif typ == "no_false_reaction":
+                out = self._no_false_reaction()
+            else:
+                out = self._timing(fsr)
+        except _Unobserved as exc:
+            out = {"verdict": UNKNOWN, "reason": "WINDOW_NOT_OBSERVED", "detail": str(exc)}
+        return {**base, **out}
 
     def _span(self, c, fsr=None):
         o = self.origin(c, fsr)
@@ -420,36 +543,85 @@ class Evaluator:
         b = o + float(e) if e is not None else self.s.horizon_s
         return a, b
 
-    def _torque_window(self, c):
-        a, b = self._span(c)
-        if a is None:
-            a, b = 0.0, self.s.horizon_s
+    def _observations(self, a, b, *series):
+        """Contiguous finite portions of a requested analog window. An interval with no actual
+        sample is unobserved. Interpolate its boundaries only from adjacent accepted samples."""
+        t = self.t
+        first = t.searchsorted(math.nextafter(a, -math.inf))
+        stop = t.searchsorted(math.nextafter(b, math.inf), side="right")
+        if first >= stop:
+            raise _Unobserved(f"no samples in the evaluation window [{a:g}, {b:g}] s")
+        left = first - 1 if first and t[first] > a else first
+        right = stop + 1 if stop < t.size and t[stop - 1] < b else stop
+        tt = t[left:right]
+        raw = [x[left:right] for x in series]
+        valid = np.logical_and.reduce([np.isfinite(x) for x in raw])
+        indices = np.flatnonzero(valid)
+        note = self._end_note(b)
+        cuts = (np.diff(indices) != 1) | (np.diff(tt[indices]) > self.h + 1e-12)
+        portions = []
+        for segment in np.split(indices, np.flatnonzero(cuts) + 1):
+            if not segment.size:
+                continue
+            ts = tt[segment]
+            inside = (ts >= math.nextafter(a, -math.inf)) & (ts <= math.nextafter(b, math.inf))
+            times = ts[inside]
+            if not times.size:
+                continue
+            if ts[0] < a < times[0]:
+                times = np.r_[a, times]
+            if times[-1] < b < ts[-1]:
+                times = np.r_[times, b]
+            portions.append((times, [np.interp(times, ts, x[segment]) for x in raw]))
+        if not portions:
+            raise _Unobserved("the evaluation window has no usable observations")
+        if (len(portions) != 1 or portions[0][0][0] > a + 1e-12 or portions[-1][0][-1] < b - 1e-12):
+            note = note or "part of the requested window or signal is unobserved"
+        return portions, note
+
+    def _judge_observations(self, judge, c, a, b, *series):
+        portions, end = self._observations(a, b, *series)
+        results = [judge(c, a, b, tt, *signals, end) for tt, signals in portions]
+        # No timing, impulse or interpolation spans a missing sample. A counterexample
+        # independently sustained within any observed portion still establishes FAIL.
+        return max(results, key=lambda x: ORDER[x["verdict"]])
+
+    def _torque_window(self, c, a, b):
         lo, hi = self.window(c)
-        T = np.asarray(self.tr["T_shaft"])
+        T = self.quantity("torque")
         side = c.get("side", "both")
         acc = (T - hi) if self.speed_sign > 0 else (lo - T)
         dec = (lo - T) if self.speed_sign > 0 else (T - hi)
         g = acc if side == "accel" else dec if side == "decel" else np.maximum(acc, dec)
-        m = self._mask(a, b)
-        tt, gg = self.t[m], g[m]
+        return self._judge_observations(self._torque_segment, c, a, b, g, T)
+
+    def _torque_segment(self, c, a, b, tt, gg, torque, end):
         tol = float(c.get("tolerance_s") or 0.0)
         imp_lim = c.get("impulse_Nms")
+        allowance = _sampling_allowance(torque) + float(self.allow.get("torque_Nm", 0.0))
         ivs = _intervals(tt, gg)
-        worst = None
         fail_iv = None
-        for (ta, tb, i, j, closed) in ivs:
+
+        def excursion(interval, excess):
+            ta, tb, i, j, closed = interval
             dur = tb - ta
-            imp = float(_trapezoid(np.maximum(gg[i:j + 1], 0.0), tt[i:j + 1])) if j > i else 0.0
-            exc = float(np.max(gg[i:j + 1]))
-            item = {"start_s": ta, "end_s": tb, "duration_s": dur, "max_excess_Nm": exc, "impulse_Nms": imp,
+            imp = float(_trapezoid(excess[i:j + 1], tt[i:j + 1]))
+            imp += 0.5 * ((tt[i] - ta) * excess[i] + (tb - tt[j]) * excess[j])
+            return {"start_s": ta, "end_s": tb, "duration_s": dur,
+                    "max_excess_Nm": float(np.max(excess[i:j + 1])), "impulse_Nms": imp,
                     "closed": closed}
-            if worst is None or dur > worst["duration_s"]:
-                worst = item
-            over = dur > tol + 2 * self.h or (imp_lim is not None and imp > float(imp_lim))
-            if over and fail_iv is None:
+
+        items = [excursion(iv, gg) for iv in ivs]
+        worst = max(items, key=lambda x: x["duration_s"], default=None)
+        lower = gg - allowance
+        for iv in _intervals(tt, lower):
+            item = excursion(iv, lower)
+            if tol == 0 or item["duration_s"] > tol + 2 * self.h or (
+                    imp_lim is not None and item["impulse_Nms"] > imp_lim):
                 fail_iv = item
-        allowance = _sampling_allowance(T[m]) + float(self.allow.get("torque_Nm", 0.0))
-        ev = {"window_s": [a, b], "excursions": len(ivs), "worst": worst, "sample_allowance_Nm": allowance,
+                break
+        ev = {"window_s": [a, b], "observed_s": [float(tt[0]), float(tt[-1])],
+              "excursions": len(ivs), "worst": worst, "sample_allowance_Nm": allowance,
               "max_excess_Nm": float(np.max(gg)) if gg.size else None}
         if fail_iv is not None:
             fail_iv["t_hazard_s"] = fail_iv["start_s"] + tol
@@ -457,7 +629,6 @@ class Evaluator:
                     "detail": f"torque outside the allowed window for {fail_iv['duration_s'] * 1e3:.3g} ms from "
                               f"{fail_iv['start_s'] * 1e3:.4g} ms (tolerated {tol * 1e3:g} ms; max excess "
                               f"{fail_iv['max_excess_Nm']:.1f} N*m, impulse {fail_iv['impulse_Nms']:.3g} N*m*s)"}
-        end = self._end_note(b)
         # an excursion still open at the end of the valid trace, or margins inside the allowance, stay undecided
         open_iv = [iv for iv in ivs if not iv[4]]
         near = gg.size and float(np.max(gg)) > -allowance
@@ -465,8 +636,10 @@ class Evaluator:
             why = end or "an excursion is still open at the end of the trace"
             return {"verdict": UNKNOWN, "evidence": ev, "reason": "WINDOW_NOT_OBSERVED",
                     "detail": f"no violation on the observed part, but {why} (window to {b * 1e3:.4g} ms)"}
-        if near and ivs:
-            pass
+        if worst and (tol == 0 or worst["duration_s"] + 2 * self.h > tol or
+                      (imp_lim is not None and any(item["impulse_Nms"] > imp_lim for item in items))):
+            return {"verdict": UNKNOWN, "evidence": ev, "reason": "WITHIN_NUMERICAL_ALLOWANCE",
+                    "detail": "excursion duration exceeds tolerance inside the timing resolution"}
         if near and not ivs and float(np.max(gg)) > -allowance:
             return {"verdict": UNKNOWN, "evidence": ev, "reason": "WITHIN_NUMERICAL_ALLOWANCE",
                     "detail": f"the torque comes within {-float(np.max(gg)):.3g} N*m of the window edge, inside the "
@@ -475,33 +648,33 @@ class Evaluator:
                 "detail": (f"{len(ivs)} excursion(s), longest {worst['duration_s'] * 1e3:.3g} ms <= tolerated "
                            f"{tol * 1e3:g} ms" if ivs else "the torque stays inside the allowed window")}
 
-    def _bound(self, c):
-        a, b = self._span(c)
-        if a is None:
-            a, b = 0.0, self.s.horizon_s
+    def _bound(self, c, a, b):
+        return self._judge_observations(self._bound_segment, c, a, b, self.quantity(c["quantity"]))
+
+    def _bound_segment(self, c, a, b, tt, yy, end):
         q = c["quantity"]
-        y = self.quantity(q)
-        m = self._mask(a, b)
-        tt, yy = self.t[m], y[m]
         tol = float(c.get("tolerance_s") or 0.0)
         allowance = _sampling_allowance(yy) + float(self.allow.get(q, 0.0))
         unit = QUANTITIES[q]
         res = []
         for lim_key, sign in (("max", 1.0), ("min", -1.0)):
             lim = c.get(lim_key)
-            if lim is None or not yy.size:
+            if lim is None:
                 continue
             g = sign * (yy - float(lim))
             ivs = _intervals(tt, g)
             k = int(np.argmax(g))
             peak = {"value": float(yy[k]), "t_s": float(tt[k]), "limit": float(lim), "kind": lim_key}
-            bad = [iv for iv in ivs if iv[1] - iv[0] > tol + (2 * self.h if tol > 0 else -1)]
+            bad = [iv for iv in _intervals(tt, g - allowance) if tol == 0 or iv[1] - iv[0] > tol + 2 * self.h]
             res.append((lim_key, float(lim), g, ivs, bad, peak))
-        ev = {"window_s": [a, b], "sample_allowance": allowance, "unit": unit,
+        ev = {"window_s": [a, b], "observed_s": [float(tt[0]), float(tt[-1])],
+              "sample_allowance": allowance, "unit": unit,
               "extremes": [r[5] for r in res]}
         for lim_key, lim, g, ivs, bad, peak in res:
-            if bad and float(np.max(g)) > allowance:
+            if bad:
                 iv = bad[0]
+                k = iv[2] + int(np.argmax(g[iv[2]:iv[3] + 1]))
+                peak = {"value": float(yy[k]), "t_s": float(tt[k]), "limit": lim, "kind": lim_key}
                 return {"verdict": FAIL, "t_violation_s": iv[0], "evidence": ev,
                         "counter": {"start_s": iv[0], "end_s": iv[1], "peak": peak},
                         "detail": f"{quantity_label(q)} {'above' if lim_key == 'max' else 'below'} "
@@ -509,75 +682,114 @@ class Evaluator:
                                   f"{iv[0] * 1e3:.4g} ms (extreme {peak['value']:.4g} {unit} at "
                                   f"{peak['t_s'] * 1e3:.4g} ms)"}
         for lim_key, lim, g, ivs, bad, peak in res:
+            if ivs and tol > 0 and all(iv[4] and iv[1] - iv[0] + 2 * self.h <= tol for iv in ivs):
+                continue
             if float(np.max(g)) > -allowance:
                 return {"verdict": UNKNOWN, "evidence": ev, "reason": "WITHIN_NUMERICAL_ALLOWANCE",
                         "detail": f"{quantity_label(q)} extreme {peak['value']:.5g} {unit} is within the "
                                   f"sample / model allowance "
                                   f"{allowance:.3g} {unit} of the limit {lim:g} {unit}"}
-        end = self._end_note(b)
         if end:
             return {"verdict": UNKNOWN, "evidence": ev, "reason": "WINDOW_NOT_OBSERVED",
                     "detail": f"inside the bound on the observed part, but {end} (window to {b * 1e3:.4g} ms)"}
         ext = "; ".join(f"{p['kind']} {p['value']:.5g} {unit} (limit {p['limit']:g})" for p in ev["extremes"])
         return {"verdict": PASS, "evidence": ev, "detail": f"inside the bound: {ext}"}
 
-    def safe_condition(self, c):
-        """Boolean array: the safe-state conditions hold at each sample."""
+    def _safe_observations(self, c):
+        """Observed truth and validity of the conjunction, aligned to the trajectory clock."""
         ok = np.ones(len(self.t), dtype=bool)
+        known_as_false = np.zeros(len(self.t), dtype=bool)
         for cond in c.get("conditions") or []:
             q = cond["quantity"]
-            if q == "bridge_in":
-                allowed = {"asc_low": 1, "asc_high": 2, "six_switch_off": 3, "off": 4, "pwm": 0}
-                codes = [allowed[v] for v in cond["values"]]
-                ok &= np.isin(np.asarray(self.tr["bridge"]).astype(int), codes)
+            try:
+                if q == "bridge_in":
+                    # A plant trace needs the effective channel. Standalone observations
+                    # can supply their measured switch state directly as 'bridge'.
+                    simulated = "leg_cmds" in self.tr or "pwm_model" in self.r.setup_echo
+                    key = "bridge_actual" if "bridge_actual" in self.tr or simulated else "bridge"
+                    y = self._signal(key)
+                else:
+                    y = self.quantity(q)
+            except _Unobserved:
+                ok[:] = False
                 continue
-            y = self.quantity(q)
+            if q == "bridge_in":
+                codes = {BRIDGE_STATES[v] for v in cond["values"]}
+                if codes & {3, 4}:
+                    codes.update((3, 4))  # gates off and six-switch-off denote all transistors off
+                matches = np.isin(y, list(codes))
+                ok &= matches
+                known_as_false |= np.isin(y, [-1, *BRIDGE_STATES.values()]) & ~matches
+                continue
+            allowance = self.allow.get(q, 0.0)
+            valid = np.isfinite(y)
+            ok &= valid
             if cond.get("max") is not None:
-                ok &= y <= float(cond["max"])
+                margin = float(cond["max"]) - y
+                ok &= margin >= 0 if not allowance else margin > allowance
+                known_as_false |= valid & (margin < -allowance)
             if cond.get("min") is not None:
-                ok &= y >= float(cond["min"])
-        return ok
+                margin = y - float(cond["min"])
+                ok &= margin >= 0 if not allowance else margin > allowance
+                known_as_false |= valid & (margin < -allowance)
+        return ok, ok | known_as_false
 
-    def t_S(self, c, after):
-        """First instant >= after from which the safe condition holds for hold_s (None if not in the trace)."""
+    def _safe_run(self, c, after):
+        """First confirmed hold, or the start of a hold still open at the end of valid observations."""
         hold = float(c.get("hold_s") or 0.0)
-        ok = self.safe_condition(c)
-        t = self.t
-        n = len(t)
-        i = int(np.searchsorted(t, after - 1e-15))
-        while i < n:
-            if ok[i]:
-                j = i
-                while j + 1 < n and ok[j + 1]:
-                    j += 1
-                if t[j] - t[i] >= hold - 1e-12 or (j == n - 1 and False):
-                    return float(t[i]), float(t[j]), True
-                if j == n - 1:
-                    return float(t[i]), float(t[j]), False      # holding at the end, hold not yet observed
-                i = j + 1
-            else:
-                i += 1
-        return None, None, False
+        ok, known = self._safe_observations(c)
+        start = int(np.searchsorted(self.t, math.nextafter(after, -math.inf)))
+        t, ok, known = self.t[start:], ok[start:], known[start:]
+        if not t.size:
+            raise _Unobserved(f"no observations at or after {after:g} s")
+        gap = np.r_[False, np.diff(t) > self.h + 1e-12]
+        interrupted = np.flatnonzero(~known | gap)
+        observed_to = None
+        if t[0] <= after + 1e-12 and known[0]:
+            last = int(interrupted[0]) - 1 if interrupted.size else len(t) - 1
+            observed_to = float(t[last])
+        idx = np.flatnonzero(ok & known)
+        cuts = (np.diff(idx) != 1) | gap[idx[1:]]
+        partial = None
+        for segment in np.split(idx, np.flatnonzero(cuts) + 1):
+            if not segment.size:
+                continue
+            i, j = int(segment[0]), int(segment[-1])
+            if t[j] >= math.nextafter(t[i] + hold, -math.inf):
+                # A valid witnessed hold remains useful after a gap. An earlier unresolved
+                # hold affects a missed deadline, so retain that candidate as well.
+                return float(t[i]), float(t[j]), True, observed_to, partial
+            if partial is None and (j == len(t) - 1 or gap[j + 1] or not known[j + 1]):
+                partial = (float(t[i]), float(t[j]))
+        first, last = partial if partial is not None else (None, None)
+        return first, last, False, observed_to, partial
 
     def _safe_state(self, c, fsr):
         o = self.origin(c, fsr)
         if o is None:
+            if not self.completed:
+                return {"verdict": UNKNOWN, "reason": "ORIGIN_NOT_OBSERVED",
+                        "detail": "the run ended before the trigger could be established"}
             if not self.has_fault:
                 return {"verdict": NA, "detail": "no fault in this scenario: no safe state is demanded"}
             return {"verdict": NA, "reason": "NOT_TRIGGERED",
                     "detail": "no detection by an allocated mechanism: no safe state was demanded (whether one "
                               "was needed is judged by the FSR's timing and hazard requirements)"}
-        within = float(c.get("within_s") or math.inf)
+        within = c.get("within_s")
         hold = float(c.get("hold_s") or 0.0)
-        tS, t_last, held = self.t_S(c, o)
-        ev = {"origin_s": o, "within_s": within, "hold_s": hold, "t_safe_s": tS}
-        if tS is not None and held and tS - o <= within + 1e-12:
+        tS, t_last, held, observed_to, partial = self._safe_run(c, o)
+        deadline = math.inf if within is None else o + within
+        timely = tS is not None and tS <= math.nextafter(deadline, math.inf)
+        ev = {"origin_s": o, "within_s": within, "hold_s": hold, "t_safe_s": tS,
+              "last_safe_sample_s": t_last, "observed_to_s": observed_to}
+        if held and timely:
+            limit = f"deadline {within * 1e3:g} ms" if within is not None else "no deadline specified"
             return {"verdict": PASS, "evidence": ev, "t_safe_s": tS,
                     "detail": f"safe condition from {tS * 1e3:.4g} ms ({(tS - o) * 1e3:.3g} ms after the origin, "
-                              f"<= {within * 1e3:g} ms) and held {hold * 1e3:g} ms"}
-        deadline = o + within
-        observed_to = self.valid_end
-        if tS is not None and not held and tS - o <= within + 1e-12:
+                              f"{limit}) and held {hold * 1e3:g} ms"}
+        if partial is not None and partial[0] <= math.nextafter(deadline, math.inf):
+            tS = partial[0]
+            ev.update(t_safe_s=tS, last_safe_sample_s=partial[1])
             return {"verdict": UNKNOWN, "evidence": ev, "reason": "HOLD_NOT_OBSERVED", "t_safe_s": tS,
                     "detail": f"safe condition reached at {tS * 1e3:.4g} ms but the trace ends before the "
                               f"{hold * 1e3:g} ms hold is observed" + (f" ({self.r.stop_reason})"
@@ -585,18 +797,24 @@ class Evaluator:
         # no start inside [origin, deadline] can still hold: every run of the condition that began there was seen to
         # break before its hold (``t_S`` skips those), and none is still running at the end of the trace - decided
         # as soon as the deadline is observed, whatever the hold time
-        if observed_to + 1e-12 >= deadline:
+        if observed_to is not None and observed_to >= math.nextafter(deadline, -math.inf):
+            if tS is not None and any(k["quantity"] != "bridge_in" for k in c["conditions"]):
+                i = self.t.searchsorted(tS)
+                if i and self.t[i - 1] < deadline < tS:
+                    return {"verdict": UNKNOWN, "reason": "WITHIN_NUMERICAL_ALLOWANCE", "evidence": ev,
+                            "detail": "the deadline falls between the last unsafe and first safe samples"}
             first = tS if tS is not None else None
             return {"verdict": FAIL, "evidence": ev, "t_violation_s": deadline,
                     "counter": {"deadline_s": deadline, "first_safe_s": first},
                     "detail": f"the safe condition is not reached and held within {within * 1e3:g} ms of the origin "
-                              f"at {o * 1e3:.4g} ms" + (f" (first reached {first * 1e3:.4g} ms)" if first else
+                              f"at {o * 1e3:.4g} ms" + (f" (first reached {first * 1e3:.4g} ms)" if first is not None else
                                                         f" (not reached by {observed_to * 1e3:.4g} ms)")}
         return {"verdict": UNKNOWN, "evidence": ev, "reason": "WINDOW_NOT_OBSERVED",
-                "detail": f"not reached on the observed part; {self._end_note(deadline + hold) or 'window open'}"}
+                "detail": ("observation at the origin is missing" if observed_to is None else
+                           f"not reached on the continuously observed part through {observed_to * 1e3:.4g} ms")}
 
     def _no_false_reaction(self):
-        if self.has_fault:
+        if self.any_injected:
             return {"verdict": NA, "detail": "a fault is injected: this availability requirement applies to "
                                              "fault-free scenarios"}
         if self.detections or self.actuations:
@@ -604,6 +822,8 @@ class Evaluator:
             return {"verdict": FAIL, "t_violation_s": e["t"], "counter": e,
                     "detail": f"false detection without a fault: {e['source']} at {e['t'] * 1e3:.4g} ms - {e['text']}"}
         end = self._end_note(self.s.horizon_s)
+        if self.t[0] > 1e-12 or np.any(np.diff(self.t) > self.h + 1e-12):
+            end = "the event observation has a gap"
         if end:
             return {"verdict": UNKNOWN, "reason": "WINDOW_NOT_OBSERVED", "detail": f"no reaction, but {end}"}
         return {"verdict": PASS, "detail": "no detection and no reaction over the horizon (this trajectory)"}
@@ -638,10 +858,7 @@ class Evaluator:
             v = tl.get("FHTI")
             if v is None:
                 lo = tl.get("FHTI_min")
-                if tl["need"] and tl.get("undetected"):
-                    verdicts.append(FAIL)
-                    out.append(f"not handled: {tl['why']}")
-                elif lo is not None and lo > F + 2 * self.h:
+                if lo is not None and lo > F + 2 * self.h:
                     verdicts.append(FAIL)
                     out.append(f"FHTI >= {lo * 1e3:.4g} ms > FTTI {F * 1e3:g} ms (safe condition not reached and "
                                f"held by the end of the observed trace)")
@@ -659,35 +876,53 @@ class Evaluator:
         """t_F, t_V, t_D, t_R, t_S and FDTI / FRTI / FHTI of one FSR on this trajectory."""
         tl = {"t_F": self.t_F, "t_V": None, "t_D": None, "t_R": None, "t_S": None, "FDTI": None, "FRTI": None,
               "FHTI": None, "need": False, "why": "", "undetected": False}
+        problem = self._time_problem()
+        if problem:
+            tl.update(need=True, why=problem)
+            return tl
         if self.t_F is None:
             tl["why"] = "no primary fault in this scenario"
             return tl
         hz = [t for t in self.q.tsrs if t.fsr == fsr.fsr_id and t.criterion["type"] in ("torque_window", "bound")]
         tv = []
+        unobserved = False
         for t in hz:
             r = self.eval_tsr(t)
-            if r.get("t_violation_s") is not None:
+            unobserved |= r["verdict"] == UNKNOWN
+            if r.get("t_violation_s") is not None and r["t_violation_s"] >= self.t_F:
                 tv.append(r["t_violation_s"])
+            elif r.get("counter", {}).get("end_s", -math.inf) >= self.t_F:
+                tv.append(self.t_F)           # a violation already present at injection
         tl["t_V"] = min(tv) if tv else None
         tD = self.t_D(fsr)
         tl["t_D"] = tD
-        tl["need"] = tl["t_V"] is not None or tD is not None
+        tl["need"] = tl["t_V"] is not None or tD is not None or unobserved
         if tD is None:
             if tl["t_V"] is not None:
                 tl["undetected"] = True
+                tl["FDTI_min"] = tl["FHTI_min"] = self.valid_end - self.t_F
                 tl["why"] = (f"a hazard-related requirement is violated from {tl['t_V'] * 1e3:.4g} ms and no "
                              f"allocated mechanism ({', '.join(fsr.mechanisms) or 'any'}) detected the fault")
+            elif unobserved:
+                tl["why"] = "coverage of the hazard window is incomplete and no allocated detection is observed"
             else:
                 tl["why"] = "no violation and no detection: the fault needs no handling by this FSR here"
             return tl
         tl["FDTI"] = max(0.0, tD - self.t_F)            # a detection at the fault instant (rounding) is 0
-        tl["t_R"] = self.t_R(tD)
+        tl["t_R"] = self.t_R(tD, fsr)
         if fsr.safe_state is None:
             tl["why"] = "no safe-state requirement declared for this FSR (FRTI needs a physical safe condition)"
             return tl
         c = self.q.tsr(fsr.safe_state).criterion
-        tS, _last, held = self.t_S(c, tD)
-        if tS is not None and held:
+        try:
+            tS, _last, held, observed_to, partial = self._safe_run(c, tD)
+        except _Unobserved as exc:
+            tl["why"] = str(exc)
+            return tl
+        if observed_to is None:
+            tl["why"] = "the physical observation at detection is missing"
+            return tl
+        if tS is not None and held and tS <= observed_to and partial is None:
             tl["t_S"] = tS
             tl["FRTI"] = max(0.0, tS - tD)
             tl["FHTI"] = max(0.0, tS - self.t_F)
@@ -695,7 +930,9 @@ class Evaluator:
         else:
             # not measured, but bounded below: t_S is at least the start of a run still holding at the end of the
             # observed trace, or the end itself when the condition is false there
-            lo = tS if tS is not None else self.valid_end
+            lo = min(tS, observed_to) if tS is not None else observed_to
+            if partial is not None:
+                lo = min(lo, partial[0])
             tl["FRTI_min"] = max(0.0, lo - tD)
             tl["FHTI_min"] = max(0.0, lo - self.t_F)
             tl["why"] = ("safe condition not reached and held in the trace" + (f" ({self.r.stop_reason})"
@@ -713,7 +950,7 @@ class Evaluator:
         for f in self.q.fsrs:
             items = by_fsr.get(f.fsr_id, [])
             tl = self.fsr_timeline(f)
-            v = _worst(*[r["verdict"] for r in items]) if items else NA
+            v = _worst(*[r["verdict"] for r in items]) if items else UNKNOWN
             fsr.append({"id": f.fsr_id, "sg": list(f.sg), "text": f.text, "mechanisms": list(f.mechanisms),
                         "verdict": v, "timeline": tl, "tsr": [r["id"] for r in items], "safe_state": f.safe_state,
                         "budgets": {"FDTI_s": f.fdti_budget_s, "FRTI_s": f.frti_budget_s}, "asil": f.asil,
@@ -722,7 +959,7 @@ class Evaluator:
         sg = []
         for g in self.q.goals:
             fs = [x for x in fsr if g.sg_id in x["sg"]]
-            v = _worst(*[x["verdict"] for x in fs]) if fs else NA
+            v = _worst(*[x["verdict"] for x in fs]) if fs else UNKNOWN
             ind = self.vehicle_indicator(g)
             sg.append({"id": g.sg_id, "text": g.text, "asil": g.asil, "ftti_s": g.ftti_s, "hazard": g.hazard,
                        "safe_state": g.safe_state, "situation": g.situation,
@@ -740,7 +977,7 @@ class Evaluator:
                     "t_F": "injection of the first primary fault",
                     "t_V": "first violation onset of a hazard-related TSR of the FSR",
                     "t_D": "first detection by a mechanism allocated to the FSR at or after t_F",
-                    "t_R": "first reaction actuation at or after t_D",
+                    "t_R": "first reaction actuation from an allocated mechanism at or after t_D",
                     "t_S": "first instant from which the FSR's safe condition holds for its hold time",
                     "FDTI": "t_D - t_F", "FRTI": "t_S - t_D", "FHTI": "t_S - t_F"},
                 "sample_step_s": self.h}
@@ -751,19 +988,29 @@ class Evaluator:
             return {"status": "NOT_EVALUATED",
                     "detail": "no vehicle equivalent declared" if not veh else "not a torque hazard"}
         m_eq, ratio, r = veh["m_eq_kg"], veh["ratio"], veh["wheel_radius_m"]
-        err = np.asarray(self.tr["T_shaft"]) - np.asarray(self.tr["T_request"])
-        acc = err * ratio / (r * m_eq) * self.speed_sign
-        a = acc if g.hazard == "accel" else -acc
-        dv = float(_trapezoid(np.maximum(a, 0.0), self.t)) if len(self.t) > 1 else 0.0
-        out = {"status": "INDICATOR", "max_accel_error_mps2": float(np.max(a)) if a.size else 0.0,
+        try:
+            problem = self._time_problem()
+            if problem:
+                raise _Unobserved(problem)
+            err = self.quantity("torque") - self._signal("T_request")
+            portions, partial = self._observations(0, self.s.horizon_s, err)
+        except _Unobserved as exc:
+            return {"status": "NOT_EVALUATED", "detail": str(exc)}
+        scale = ratio * self.speed_sign / (r * m_eq) * (1.0 if g.hazard == "accel" else -1.0)
+        accel = [(t, values[0] * scale) for t, values in portions]
+        dv = sum(float(_trapezoid(np.maximum(a, 0.0), t)) for t, a in accel)
+        out = {"status": "INDICATOR", "max_accel_error_mps2": max(float(np.max(a)) for _, a in accel),
                "delta_v_mps": dv, "basis": veh.get("basis", ""),
+               "observed_intervals_s": [[float(t[0]), float(t[-1])] for t, _ in accel],
                "detail": "rigid-driveline equivalent (no shaft compliance, tyre slip or vehicle dynamics): an "
                          "indicator, not a vehicle-level verdict"}
         crit = g.vehicle or {}
         if crit.get("max_delta_v_mps") is not None:
             lim = float(crit["max_delta_v_mps"])
             out["criterion"] = f"delta v <= {lim:g} m/s (declared)"
-            out["indicator_verdict"] = PASS if dv <= lim else FAIL
+            out["indicator_verdict"] = FAIL if dv > lim else UNKNOWN if partial else PASS
+        if partial:
+            out["detail"] += f". Partial integration: {partial}"
         return out
 
 

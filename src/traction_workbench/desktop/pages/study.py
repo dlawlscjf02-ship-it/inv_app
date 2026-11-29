@@ -1,0 +1,941 @@
+"""Project-centred decision studies. Numerical work and durable records are shared with the CLI."""
+
+from __future__ import annotations
+
+import json
+from html import escape
+from pathlib import Path
+
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ...errors import InputValidationError
+from ...i18n import tr
+from ...io import write_file
+from ...studies.review import (
+    ACTIONS,
+    LABELS,
+    STATUS,
+    at_path,
+    choices_for,
+    csv_report,
+    display,
+    evidence_text,
+    html_report,
+    view,
+)
+from ...studies.workbook import (
+    DEPENDENCIES,
+    QUESTIONS,
+    SUFFIX,
+    Study,
+    apply_correlated_source,
+    example_input,
+    execute,
+    experiment_from_requirement,
+    fingerprint,
+)
+from ..widgets import PlotPanel, combo, confirm, primary_button
+from . import study_conditions as editors
+
+ENGLISH = {
+    "requirement": "Requirement fit",
+    "experiment": "Design comparison",
+    "protection": "Fault response",
+    "correlation": "Measurement correlation",
+}
+PROJECT_ORIGIN = {
+    "synthetic": "합성 예제",
+    "mixed": "혼합 자료",
+    "measured": "측정 자료",
+    "supplier": "공급사 자료",
+    "estimated": "추정 자료",
+}
+
+
+def _button(layout, title, callback):
+    btn = QPushButton(title)
+    btn.clicked.connect(lambda _checked=False: callback())
+    layout.addWidget(btn)
+    return btn
+
+
+def _plain(text=""):
+    label = QLabel(text)
+    label.setTextFormat(Qt.PlainText)
+    label.setWordWrap(True)
+    label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    return label
+
+
+def _table(headers):
+    t = QTableWidget(0, len(headers))
+    t.setHorizontalHeaderLabels(headers)
+    t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    t.setSelectionBehavior(QAbstractItemView.SelectRows)
+    t.setSelectionMode(QAbstractItemView.SingleSelection)
+    t.verticalHeader().hide()
+    t.setAlternatingRowColors(True)
+    t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    return t
+
+
+def _rows(table, rows):
+    table.setRowCount(len(rows))
+    for i, values in enumerate(rows):
+        for j, value in enumerate(values):
+            line = display(value)
+            item = QTableWidgetItem(line if len(line) <= 140 else line[:137] + "…")
+            item.setToolTip(line)
+            table.setItem(i, j, item)
+
+
+def _work(progress, kind, task, project):
+    progress(0.01, LABELS[kind], until=0.98)
+    run = execute(kind, task, project)
+    progress(1, tr("계산 완료", "Computed"))
+    return run
+
+
+class StudyPage(QWidget):
+    workspace_data = ("study_workspace",)
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.study = Study(win.state.project)
+        self.kind = "requirement"
+        self.file_path = None
+        self._shown = None
+        self._restoring = False
+        self._generation = 0
+        self.chart = None
+        self._unsaved_notes = {}
+        if win.state.project.origin == "synthetic":
+            self.study.set_task(self.kind, example_input(self.kind), basis="합성 예제 조건")
+        self._saved_study = self._document_signature()
+        main = QVBoxLayout(self)
+        header = QHBoxLayout()
+        self.context = _plain()
+        header.addWidget(self.context, 1)
+        _button(header, tr("연구 열기", "Open study"), self.open_study)
+        _button(header, tr("연구 저장", "Save study"), self.save_study)
+        _button(header, tr("보고서 내보내기", "Export review"), self.export_report)
+        main.addLayout(header)
+        split = QSplitter()
+        main.addWidget(split, 1)
+        left = QWidget()
+        form = QVBoxLayout(left)
+        self.kind_box = combo([(tr(v, ENGLISH[k]), k) for k, v in LABELS.items()])
+        form.addWidget(self.kind_box)
+        self.question = QPlainTextEdit()
+        self.question.setFixedHeight(58)
+        self.question.setTabChangesFocus(True)
+        form.addWidget(_plain(tr("결정할 질문", "Engineering question")))
+        form.addWidget(self.question)
+        self.conditions = _plain()
+        self.conditions.setAlignment(Qt.AlignTop)
+        self.conditions.setMinimumHeight(84)
+        form.addWidget(self.conditions)
+        self.quick = _button(form, "", self.quick_edit)
+        self.secondary = _button(form, "", self.secondary_action)
+        self.edit_points = _button(
+            form,
+            tr("고정 운전점과 목적", "Fixed points and objectives"),
+            lambda: editors.edit_experiment(self),
+        )
+        more = QHBoxLayout()
+        _button(more, tr("예제 조건", "Example"), self.load_example)
+        _button(more, tr("입력 전체", "Edit inputs"), lambda: editors.edit_json(self))
+        form.addLayout(more)
+        self.run_btn = primary_button(tr("현재 조건으로 계산", "Evaluate conditions"))
+        self.run_btn.clicked.connect(self.start)
+        form.addWidget(self.run_btn)
+        self.compare_req = _button(
+            form,
+            tr("같은 요구로 대안 비교", "Compare designs for this requirement"),
+            lambda: self._perform(lambda: self._confirm_transfer(experiment_from_requirement)),
+        )
+        self.to_tool = _button(form, tr("전문 분석 화면 열기", "Open specialist tool"), self.specialist)
+        form.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(left)
+        scroll.setMinimumWidth(270)
+        split.addWidget(scroll)
+        right = QWidget()
+        rv = QVBoxLayout(right)
+        self.headline = _plain()
+        font = QFont(self.headline.font())
+        font.setPointSizeF(15)
+        font.setBold(True)
+        self.headline.setFont(font)
+        rv.addWidget(self.headline)
+        self.key_observation = _plain()
+        self.key_observation.setStyleSheet("font-weight:600; padding: 3px 0")
+        rv.addWidget(self.key_observation)
+        self.next_action = _plain()
+        rv.addWidget(self.next_action)
+        self.tabs = QTabWidget()
+        rv.addWidget(self.tabs, 1)
+        facts = QWidget()
+        fl = QVBoxLayout(facts)
+        self.evidence = _table([tr("근거", "Evidence"), tr("관측값", "Observed value")])
+        fl.addWidget(self.evidence, 3)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        fl.addWidget(self.details, 2)
+        qa = QHBoxLayout()
+        self.query = QLineEdit()
+        self.query.setPlaceholderText(
+            tr(
+                "판정 근거, 설계 대안, 다음 시험 또는 실측 근거",
+                "Rationale, alternatives, next test or measured evidence",
+            )
+        )
+        qa.addWidget(self.query, 1)
+        self.answer_btn = _button(qa, tr("근거 조회", "Ask"), self.ask)
+        self.query.returnPressed.connect(self.ask)
+        fl.addLayout(qa)
+        self.tabs.addTab(facts, tr("판단 근거", "Evidence"))
+        self.graph_page = QWidget()
+        self.graph_layout = QVBoxLayout(self.graph_page)
+        self.graph_metric = QComboBox()
+        self.graph_layout.addWidget(self.graph_metric)
+        self.graph_note = _plain()
+        self.graph_layout.addWidget(self.graph_note)
+        self.tabs.addTab(self.graph_page, tr("운전점·파형", "Points & signals"))
+        hist = QWidget()
+        hl = QVBoxLayout(hist)
+        self.change_filter = QComboBox()
+        hl.addWidget(self.change_filter)
+        self.change_filter.currentIndexChanged.connect(self._show_filtered_history)
+        self.history = _table(
+            [
+                tr("분석", "Study"),
+                tr("판정", "Verdict"),
+                tr("현재 입력 대비", "Currency"),
+            ]
+        )
+        self.history.setMaximumHeight(180)
+        hl.addWidget(self.history)
+        self.impact_text = QTextBrowser()
+        hl.addWidget(self.impact_text)
+        self.restore_btn = _button(
+            hl,
+            tr(
+                "선택한 기록의 조건을 현재 제품에 복원",
+                "Restore selected inputs on current product",
+            ),
+            self.restore_selected,
+        )
+        self.tabs.addTab(hist, tr("이력·변경 영향", "History & impact"))
+        choice = QFrame()
+        cl = QHBoxLayout(choice)
+        cl.setContentsMargins(0, 2, 0, 2)
+        self.target = QComboBox()
+        cl.addWidget(self.target)
+        self.disposition = combo([(v, k) for k, v in ACTIONS.items()])
+        cl.addWidget(self.disposition)
+        self.reason = QLineEdit()
+        self.reason.setPlaceholderText(tr("선택한 이유 또는 추가로 필요한 시험", "Reason or required test"))
+        cl.addWidget(self.reason, 1)
+        self.record_btn = _button(cl, tr("선택 기록", "Record"), self.record_choice)
+        rv.addWidget(choice)
+        self.continue_btn = _button(
+            rv,
+            tr(
+                "채택한 후보를 다음 실험의 기준으로",
+                "Use adopted candidate as next reference",
+            ),
+            self.continue_selected,
+        )
+        split.addWidget(right)
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
+        split.setSizes([315, 780])
+        self.kind_box.currentIndexChanged.connect(self._kind_changed)
+        self.question.textChanged.connect(lambda: self._edit_question(self.question.toPlainText()))
+        self.reason.textChanged.connect(self._note_changed)
+        self.target.currentIndexChanged.connect(self._enable_continue)
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self.graph_metric.currentIndexChanged.connect(self._plot)
+        self.history.cellClicked.connect(self._inspect_history)
+        self.evidence.currentCellChanged.connect(self._inspect_evidence)
+        win.track_inputs("study", self.question)
+        win.state.project_changed.connect(self._project_changed)
+        win.runner.task_finished.connect(self._finished)
+        self.refresh()
+
+    def select_kind(self, kind):
+        i = self.kind_box.findData(kind)
+        if i < 0:
+            raise InputValidationError("지원하지 않는 분석 종류입니다.")
+        self.kind_box.setCurrentIndex(i)
+
+    def ask(self):
+        from ...studies.requirement_study import answer_requirement
+
+        run = self._shown
+        if run and self.study.impact(run):
+            self.details.setPlainText(tr("현재 입력으로 재계산하세요.", "Re-evaluate the current inputs."))
+            return
+        answer = self._perform(lambda: answer_requirement(run["result"] if run else None, self.query.text()))
+        if answer:
+            self.details.setPlainText(
+                answer["text"]
+                + "\n"
+                + " · ".join(answer["citations"])
+                + ("\n" + answer["record_id"] if "record_id" in answer else "")
+            )
+
+    def _kind_changed(self):
+        self.kind = self.kind_box.currentData()
+        self.refresh()
+        self._dirty()
+
+    def _dirty(self):
+        if not self._restoring:
+            self.win.study_edited()
+
+    def _note_changed(self, text):
+        if not self._restoring:
+            self._unsaved_notes[self.kind] = text
+            self._dirty()
+
+    def _edit_question(self, text):
+        t = self.study.tasks.get(self.kind)
+        if t is None:
+            self.study.set_task(self.kind, {}, text)
+        else:
+            t["question"] = text
+        self.input_changed()
+
+    def _project_changed(self):
+        self.study.project = self.win.state.project
+        self.input_changed()
+
+    def input_changed(self):
+        self._generation += 1
+        self.win.runner.cancel("study")
+        self.refresh()
+        self._dirty()
+
+    def set_input(self, kind, body, question=None, sources=None, basis=None):
+        title = question or self.study.tasks.get(kind, {}).get("question") or QUESTIONS[kind]
+        self.study.set_task(kind, body, title, sources, basis)
+        self.select_kind(kind)
+        self.input_changed()
+
+    def load_example(self):
+        if self.kind in self.study.tasks and not confirm(
+            self,
+            tr("조건 교체", "Replace inputs"),
+            tr(
+                "현재 분석의 입력을 합성 예제 조건으로 교체할까요?",
+                "Replace these inputs with synthetic conditions?",
+            ),
+        ):
+            return
+        self.set_input(
+            self.kind,
+            example_input(self.kind),
+            QUESTIONS[self.kind],
+            basis="합성 예제 조건",
+        )
+
+    def _perform(self, fn):
+        try:
+            return fn()
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            self.show_error(str(exc))
+            return None
+
+    def show_error(self, message):
+        self.headline.setText(tr("입력 또는 실행을 확인하세요", "Check the input or execution"))
+        self.next_action.setText(message)
+        self.record_btn.setEnabled(False)
+
+    def quick_edit(self):
+        self._perform(
+            {
+                "requirement": lambda: editors.edit_requirement(self),
+                "experiment": lambda: editors.clone_candidate(self),
+                "protection": self._from_fault_page,
+                "correlation": self._import_observations,
+            }[self.kind]
+        )
+
+    def secondary_action(self):
+        def action():
+            if self.kind == "requirement":
+                editors.draft_from_words(self)
+            elif self.kind == "experiment":
+                self._confirm_transfer(experiment_from_requirement)
+            elif self.kind == "protection":
+                editors.choose_fault(self)
+            else:
+                self._confirm_transfer(apply_correlated_source)
+
+        self._perform(action)
+
+    def _confirm_transfer(self, fn):
+        if "experiment" in self.study.tasks and not confirm(
+            self,
+            tr("설계 실험 갱신", "Update experiment"),
+            tr(
+                "설계 실험의 비교 조건을 선택한 근거에 연결할까요?",
+                "Connect the experiment to this evidence?",
+            ),
+        ):
+            return
+        fn(self.study)
+        self.select_kind("experiment")
+        self.input_changed()
+
+    def _from_fault_page(self):
+        pg = self.win.pages["fault_sim"]
+        self.set_input("protection", {"scenario": pg.scenario(), "candidates": pg.candidates()})
+
+    def _import_observations(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self, tr("관측 CSV 가져오기", "Import observations"), "", "CSV (*.csv)"
+        )
+        if not filename:
+            return
+        self.import_csv(filename)
+
+    def import_csv(self, filename, origin=None, source=None):
+        editors.import_csv(self, filename, origin, source)
+
+    def specialist(self):
+        key = {
+            "requirement": "decision",
+            "experiment": "design",
+            "protection": "fault_sim",
+            "correlation": "project",
+        }[self.kind]
+        if self.kind == "protection" and self.kind in self.study.tasks:
+            sc = self.study.tasks[self.kind]["input"].get("scenario")
+            if sc:
+                self.win.pages[key].set_scenario(sc, ask=True)
+        self.win.show_page(key)
+
+    def start(self):
+        try:
+            kind, task, project = self.study.arguments(self.kind)
+            if not task["question"].strip():
+                raise InputValidationError("결정할 질문을 입력하세요.")
+        except ValueError as exc:
+            self.show_error(str(exc))
+            return
+        doc, generation = self.study, self._generation
+        self.run_btn.setEnabled(False)
+        self.record_btn.setEnabled(False)
+        self.headline.setText(tr("계산 중", "Computing"))
+        self.next_action.setText(
+            tr(
+                "다른 분석 화면으로 이동할 수 있습니다. Esc로 중지합니다.",
+                "Other tools remain available. Press Esc to cancel.",
+            )
+        )
+
+        def accept(run):
+            if self.study is doc and generation == self._generation:
+                self.study.add_run(run, project)
+                self.refresh()
+                self._dirty()
+
+        self.win.runner.run(
+            "study",
+            LABELS[kind],
+            _work,
+            accept,
+            kind,
+            task,
+            project,
+            on_error=lambda msg, tb: self.show_error(msg),
+        )
+
+    def _finished(self, key, outcome):
+        if key == "study":
+            self.run_btn.setEnabled(True)
+            if outcome == "ok" and self._shown is not None:
+                self.record_btn.setEnabled(not self.study.impact(self._shown))
+            if outcome == "cancelled":
+                self.refresh()
+                self.next_action.setText(
+                    tr(
+                        "실행을 취소했습니다. 입력을 확인하고 다시 실행할 수 있습니다.",
+                        "Run cancelled. Review inputs and run again.",
+                    )
+                )
+
+    def refresh(self):
+        self._changes = self.study.impacts_by_run()
+        self._restoring = True
+        task = self.study.tasks.get(self.kind, {})
+        title = task.get("question", QUESTIONS[self.kind])
+        if self.question.toPlainText() != title:
+            with QSignalBlocker(self.question):
+                self.question.setPlainText(title)
+        self.reason.setText(self._unsaved_notes.get(self.kind, ""))
+        self._restoring = False
+        body = task.get("input", {})
+        p = self.study.project
+        needed = set(DEPENDENCIES[self.kind])
+        if self.kind == "protection":
+            needed.discard("driveline")
+        missing = sorted(n for n in needed if not p.has(n))
+        context = f"{PROJECT_ORIGIN.get(p.origin, p.origin)}  ·  {p.label}"
+        if task.get("basis"):
+            context += "   |   " + task["basis"]
+        if missing:
+            context += tr("   |   필요 자료 ", "   |   Required data ") + ", ".join(missing)
+        if self.study.runs:
+            context += tr("   |   저장된 실행 ", "   |   Recorded runs ") + str(len(self.study.runs))
+        self.context.setText(context)
+        try:
+            self.conditions.setText(editors.input_summary(self.kind, body))
+        except (AttributeError, ValueError, TypeError) as exc:
+            self.conditions.setText(tr("입력 구조를 확인하세요", "Check the request structure") + f" ({exc})")
+        actions = {
+            "requirement": (
+                "요구 정의 편집",
+                "고객 원문에서 초안",
+                "Define requirement",
+                "Draft from text",
+            ),
+            "experiment": (
+                "설계 후보 복제",
+                "판정한 요구에서 시작",
+                "Clone candidate",
+                "Use evaluated requirement",
+            ),
+            "protection": (
+                "전문 화면의 조건 가져오기",
+                "고장 시나리오 선택",
+                "Use fault tool inputs",
+                "Choose fault scenario",
+            ),
+            "correlation": (
+                "관측 CSV 가져오기",
+                "보정한 전원을 설계 실험에 적용",
+                "Import observation CSV",
+                "Use fitted source",
+            ),
+        }
+        a, b, c, d = actions[self.kind]
+        self.quick.setText(tr(a, c))
+        self.secondary.setText(tr(b, d))
+        run = self.study.latest(self.kind)
+        self._shown = run
+        self.edit_points.setVisible(self.kind == "experiment")
+        self.compare_req.setVisible(self.kind == "requirement" and run is not None)
+        self.query.setVisible(self.kind == "requirement")
+        self.answer_btn.setVisible(self.kind == "requirement")
+        self.evidence.clearContents()
+        self.evidence.setRowCount(0)
+        self.details.clear()
+        same_kind = getattr(self, "_target_kind", None) == self.kind
+        selected = self.target.currentData() if same_kind else None
+        self._target_kind = self.kind
+        self.target.clear()
+        self.record_btn.setEnabled(False)
+        if run:
+            changes = self._changes[run["id"]]
+            v = view(run)
+            self.headline.setText((tr("이전 결과 · ", "Historical · ") if changes else "") + v["summary"])
+            self.next_action.setText(
+                (tr("재계산 필요 · ", "Re-evaluate · ") + ", ".join(changes[:4])) if changes else v["next"]
+            )
+            _rows(self.evidence, [(r["label"], evidence_text(r)) for r in v["rows"]])
+            for target in choices_for(run):
+                self.target.addItem(LABELS.get(target, target), target)
+            options = self.study.current_choices(run["id"])
+            keep = (
+                selected
+                if self.target.findData(selected) >= 0
+                else next(reversed(options), None)
+                if options
+                else None
+            )
+            if keep is not None:
+                self.target.setCurrentIndex(self.target.findData(keep))
+            result = run["result"]
+            if self.kind == "requirement":
+                cs = result.get("conditions") or []
+                obs = (
+                    tr("축 토크 능력 여유", "Shaft torque margin") + "   " + display(cs[0]["margin_Nm"]) + " N·m"
+                    if len(cs) == 1 and cs[0].get("margin_Nm") is not None
+                    else ""
+                )
+            elif self.kind == "experiment":
+                obs = (
+                    tr("운전점 계산 ", "Point evaluations ")
+                    + str(result["point_evaluations"])
+                    + tr("건 · 선언한 조건 범위", " · declared study conditions")
+                )
+            elif self.kind == "protection":
+                obs = (
+                    tr("실제 상전류 피크", "Actual phase current peak")
+                    + "   "
+                    + display(result["metrics"]["i_phase_peak_A"])
+                    + " A"
+                )
+            else:
+                hold = result["holdout"]
+                obs = (
+                    tr("독립 검증 RMSE", "Holdout RMSE")
+                    + "   "
+                    + display(hold["baseline"]["rmse_V"])
+                    + " → "
+                    + display(hold["calibrated"]["rmse_V"])
+                    + " V"
+                    if "calibrated" in hold
+                    else hold["reason"]
+                )
+            chosen = " · ".join(ACTIONS[c["action"]] + " " + LABELS.get(t, t) for t, c in options.items())
+            self.key_observation.setText("   |   ".join(x for x in (obs, chosen) if x))
+            self.record_btn.setEnabled(not changes and "study" not in self.win.runner.running())
+            if v["rows"]:
+                self.evidence.selectRow(0)
+        else:
+            self.key_observation.clear()
+            self.headline.setText(tr("첫 판정을 준비하세요", "Prepare the first result"))
+            self.next_action.setText(
+                tr(
+                    "왼쪽에서 요구와 단위를 확인한 뒤 계산하세요.",
+                    "Review the conditions and run.",
+                )
+                if body
+                else tr("이 분석의 입력을 선택하세요.", "Choose inputs for this analysis.")
+            )
+        self._enable_continue()
+        self._refresh_history()
+        self._tab_changed()
+
+    def _inspect_evidence(self, row, *_):
+        if self._shown is None or row < 0:
+            return
+        rows = view(self._shown)["rows"]
+        if row >= len(rows):
+            return
+        p = rows[row]["path"]
+        value = at_path(self._shown["result"], p)
+        self.details.setPlainText(" → ".join(map(str, p)) + "\n" + json.dumps(value, ensure_ascii=False, indent=2))
+
+    def _refresh_history(self):
+        self._affected = self.study.impacts_by_input(self._changes)
+        selected = self.change_filter.currentData()
+        with QSignalBlocker(self.change_filter):
+            self.change_filter.clear()
+            self.change_filter.addItem(
+                tr("모든 실행 · 변경 경로로 필터", "All runs · filter by changed input"),
+                None,
+            )
+            for key, ids in self._affected.items():
+                self.change_filter.addItem(f"{key}  ({len(ids)})", key)
+            if selected in self._affected:
+                self.change_filter.setCurrentIndex(self.change_filter.findData(selected))
+        self._show_filtered_history()
+
+    def _show_filtered_history(self):
+        allowed = self._affected.get(self.change_filter.currentData())
+        self._history = [r for r in reversed(self.study.runs) if allowed is None or r["id"] in allowed]
+        _rows(
+            self.history,
+            [
+                (
+                    LABELS[r["kind"]],
+                    STATUS.get(view(r)["status"], view(r)["status"]),
+                    tr("이전 조건", "Historical") if self._changes[r["id"]] else tr("일치", "Current"),
+                )
+                for r in self._history
+            ],
+        )
+        if self._history:
+            idx = next((i for i, r in enumerate(self._history) if r is self._shown), 0)
+            self.history.selectRow(idx)
+            self._inspect_history(idx)
+        else:
+            self.impact_text.clear()
+
+    def _inspect_history(self, index, *_):
+        if index < 0 or index >= len(self._history):
+            return
+        r = self._history[index]
+        changes = self._changes[r["id"]]
+        all_runs = list(reversed(self.study.runs))
+        pos = next(i for i, item in enumerate(all_runs) if item is r)
+        previous = next((p for p in all_runs[pos + 1 :] if p["kind"] == r["kind"]), None)
+
+        def e(x):
+            return escape(display(x))
+
+        parts = [
+            f"<b>{e(r['task']['question'])}</b><p>{e(view(r)['summary'])}</p>",
+            "<p>" + e(", ".join(changes) if changes else tr("현재 입력과 일치", "Current inputs match")) + "</p>",
+        ]
+        if previous:
+            paths = self.study.compare_inputs(previous, r)
+            if paths:
+                parts.append(
+                    "<b>"
+                    + tr("직전 실행에서 바뀐 입력", "Inputs changed since prior run")
+                    + "</b><p>"
+                    + "<br>".join(e(p) for p in paths[:20])
+                    + (" …" if len(paths) > 20 else "")
+                    + "</p>"
+                )
+            prev = {x["label"]: x["value"] for x in view(previous)["rows"]}
+            parts.append("<b>" + tr("직전 실행과 달라진 근거", "Evidence changed since prior run") + "</b>")
+            delta = [
+                f"{e(x['label'])} · {e(prev[x['label']])} → {e(x['value'])}"
+                for x in view(r)["rows"]
+                if x["label"] in prev and prev[x["label"]] != x["value"]
+            ]
+            parts.append("<p>" + ("<br>".join(delta) or tr("같음", "same")) + "</p>")
+        proj = self.study.projects[r["project_ref"]]
+        parts.append("<b>" + tr("입력 자료와 출처", "Inputs and provenance") + "</b>")
+        for n in DEPENDENCIES[r["kind"]]:
+            s = proj["sections"].get(n) or {}
+            parts.append("<p>" + e(n) + " · " + e(s.get("provenance")) + "</p>")
+        for c in self.study.choices:
+            if c["run_id"] == r["id"]:
+                parts.append(f"<p>{e(ACTIONS[c['action']])} · {e(c['target'])} · {e(c['reason'])}</p>")
+        parts.append("<p>SHA-256 · " + e(r["id"]) + "</p>")
+        self.impact_text.setHtml("".join(parts))
+
+    def _enable_continue(self):
+        show = self.kind == "experiment" and self._shown is not None
+        self.continue_btn.setVisible(show)
+        if show:
+            active = self.study.current_choices(self._shown["id"]).get(self.target.currentData(), {})
+            self.continue_btn.setEnabled(active.get("action") == "adopt" and not self._changes[self._shown["id"]])
+
+    def continue_selected(self):
+        def onward():
+            self.study.continue_candidate(self._shown["id"], self.target.currentData())
+            self.input_changed()
+            self.next_action.setText(
+                tr(
+                    "선택한 설계를 기준안으로 복제했습니다. 다음 후보를 추가하고 같은 조건에서 계산하세요.",
+                    "The adopted design is the new reference. Add a candidate and evaluate.",
+                )
+            )
+
+        self._perform(onward)
+
+    def restore_selected(self):
+        i = self.history.currentRow()
+        if not 0 <= i < len(self._history):
+            return
+        if not confirm(
+            self,
+            tr("조건 복원", "Restore conditions"),
+            tr(
+                "선택한 실행의 입력으로 이 분석을 교체할까요? 저장된 실행과 결정은 이력에서 확인할 수 있습니다.",
+                "Restore this analysis's archived inputs? The recorded runs and decisions remain in history.",
+            ),
+        ):
+            return
+        kind = self.study.restore_inputs(self._history[i]["id"])
+        self.select_kind(kind)
+        self.input_changed()
+
+    def record_choice(self):
+        if self._shown and self._perform(
+            lambda: self.study.decide(
+                self._shown["id"],
+                self.disposition.currentData(),
+                self.target.currentData(),
+                self.reason.text(),
+            )
+        ):
+            self.reason.clear()
+            self.refresh()
+            self.tabs.setCurrentIndex(2)
+            self._dirty()
+
+    def _tab_changed(self, *_):
+        if self.tabs.currentWidget() is not self.graph_page:
+            return
+        if self.chart is None:
+            self.chart = PlotPanel(min_height=160)
+            self.graph_layout.addWidget(self.chart, 1)
+            self.chart.clicked.connect(self._inspect_plot)
+        from .study_plot import quantities
+
+        self.graph_metric.blockSignals(True)
+        previous = self.graph_metric.currentData()
+        self.graph_metric.clear()
+        if self._shown:
+            for label, key in quantities(self._shown):
+                self.graph_metric.addItem(label, key)
+            idx = self.graph_metric.findData(previous)
+            if idx >= 0:
+                self.graph_metric.setCurrentIndex(idx)
+        self.graph_metric.blockSignals(False)
+        self._plot()
+
+    def _plot(self, *_):
+        if self.chart is None:
+            return
+        from .study_plot import columns, draw
+
+        if self._shown and self.graph_metric.currentData():
+            run, key = self._shown, self.graph_metric.currentData()
+            self.chart.draw(draw, run, key, name=self.kind, csv=lambda: columns(run, key))
+            self.graph_note.setText(
+                tr(
+                    "점을 선택하면 같은 기록의 입력과 관측값을 확인할 수 있습니다.",
+                    "Select a point to inspect its input and observation.",
+                )
+            )
+        else:
+            self.chart.placeholder(tr("표시할 관측값이 없습니다.", "No observations to display."))
+            self.graph_note.clear()
+
+    def _inspect_plot(self, x, y):
+        from .study_plot import inspect_point
+
+        if self._shown and self.graph_metric.currentData():
+            self.graph_note.setText(inspect_point(self._shown, self.graph_metric.currentData(), x, y))
+
+    def redraw(self):
+        if self.chart:
+            self.chart.redraw()
+
+    def _document_signature(self):
+        return fingerprint(
+            [
+                self.study.project.to_dict(),
+                self.study.tasks,
+                self.study.choices,
+                [r["id"] for r in self.study.runs],
+            ]
+        )
+
+    def save_study(self, path=None):
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                tr("연구 저장", "Save study"),
+                self.file_path or "study" + SUFFIX,
+                "Engineering study (*.twb-study.json)",
+            )
+        if path and self._perform(lambda: self.study.save(path)):
+            self.file_path = str(path)
+            self._saved_study = self._document_signature()
+            self.next_action.setText(tr("연구 저장 완료 · ", "Saved · ") + str(path))
+            return True
+        return False
+
+    def open_study(self, path=None):
+        interactive = path is None
+        if interactive:
+            path, _ = QFileDialog.getOpenFileName(
+                self, tr("연구 열기", "Open study"), "", "Engineering study (*.json)"
+            )
+        if not path:
+            return False
+        new = self._perform(lambda: Study.load(path))
+        if new is None:
+            return False
+        pending = any(self._unsaved_notes.values()) or self._document_signature() != self._saved_study
+        if pending and not confirm(
+            self,
+            tr("연구 열기", "Open study"),
+            tr(
+                "저장하지 않은 입력 또는 선택 이유가 있습니다. 변경을 버리고 선택한 연구를 열까요?",
+                "Discard unsaved study inputs or decision notes and open the selected study?",
+            ),
+        ):
+            return False
+        self.study = new
+        self.file_path = str(path)
+        self._unsaved_notes.clear()
+        self.win.state.set_project(new.project)
+        self.select_kind(new.runs[-1]["kind"] if new.runs else next(iter(new.tasks), "requirement"))
+        self._saved_study = self._document_signature()
+        self.refresh()
+        return True
+
+    def export_report(self, path=None):
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                tr("검토 자료 내보내기", "Export review"),
+                "study.html",
+                "HTML (*.html);;CSV (*.csv)",
+            )
+        if path:
+            render = csv_report if Path(path).suffix.lower() == ".csv" else html_report
+            return self._perform(lambda: write_file(path, render(self.study)))
+
+    @property
+    def study_workspace(self):
+        return {
+            "document": self.study.to_dict(),
+            "kind": self.kind,
+            "notes": dict(self._unsaved_notes),
+        }
+
+    def workspace_compare_data(self):
+        """Mutable study inputs plus identities of immutable, verified project and result snapshots."""
+        return {
+            "study_workspace": {
+                "kind": self.kind,
+                "notes": self._unsaved_notes,
+                "tasks": self.study.tasks,
+                "choices": self.study.choices,
+                "runs": [r["id"] for r in self.study.runs],
+                "projects": sorted(self.study.projects),
+            }
+        }
+
+    @study_workspace.setter
+    def study_workspace(self, data):
+        self._pending_document = data
+
+    def after_workspace_restore(self):
+        data = getattr(self, "_pending_document", None)
+        if data:
+            restored = Study.from_dict(data["document"])
+            restored.project = self.win.state.project
+            self.study = restored
+            self.file_path = None
+            self._unsaved_notes = dict(data.get("notes", {}))
+            self.select_kind(data["kind"])
+            self._pending_document = None
+            self._saved_study = self._document_signature()
+        self.input_changed()
+
+    def reset_for_workspace(self):
+        self.study = Study(self.win.state.project)
+        self.file_path = None
+        self._unsaved_notes.clear()
+        self._saved_study = self._document_signature()
+        self.select_kind("requirement")
+        self.input_changed()

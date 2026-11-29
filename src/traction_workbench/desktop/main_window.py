@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
@@ -13,9 +14,10 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDia
 from .. import __version__
 from ..i18n import language, tr
 from ..io import load_json_file
-from ..project import request_usage, short, stale_sections
+from ..project import ANALYSES, TASK_ANALYSIS, request_usage, short, stale_sections
 from . import theme
 from .pages.decision import DecisionPage
+from .pages.study import StudyPage
 from .pages.design import DesignPage
 from .pages.efficiency import EfficiencyPage
 from .pages.emi import EmiPage
@@ -39,6 +41,7 @@ from .widgets import ElidedLabel, error_box, tidy_inputs
 from .worker import TaskRunner
 
 PAGES = (
+    ("study", lambda: tr("설계 판단 연구", "Engineering study"), StudyPage),
     ("decision", lambda: tr("요구 판정", "Decision"), DecisionPage),
     ("requirement_set", lambda: tr("요구 묶음·후보", "Requirement set"), RequirementSetPage),
     ("explorer", lambda: tr("운전점 탐색", "Operating point"), ExplorerPage),
@@ -63,6 +66,7 @@ PAGES = (
 
 # navigation: pages grouped by the engineering question they answer (the stack keeps the PAGES order)
 NAV_GROUPS = (
+    (lambda: tr("설계 업무", "Engineering studies"), ("study",)),
     (lambda: tr("제품 데이터", "Product data"), ("project", "model")),
     (lambda: tr("요구·구동 성능", "Requirement & drive"), ("decision", "requirement_set", "explorer", "trajectory",
                                                                    "performance", "design")),
@@ -73,6 +77,8 @@ NAV_GROUPS = (
     (lambda: tr("검증", "Verification"), ("verification",)),
 )
 PAGE_INFO = {
+    "study": lambda: tr("같은 조건의 요구·후보·보호 반응을 평가하고 선택과 근거를 저장합니다",
+                        "Evaluate requirements, compare designs and preserve the evidence behind your choice"),
     "project": lambda: tr("한 제품의 제품 데이터(섹션·출처·개정), 일관성 검사, 데이터시트 값 입력·파일 가져오기, MathWorks 이식 "
                           "패키지", "one product's data (sections, provenance, revisions), consistency, datasheet value "
                                    "entry and file import, MathWorks package"),
@@ -121,7 +127,7 @@ PAGE_INFO = {
 
 
 # runner task -> page that shows it (safety-page analyses run inline and report through ``note_result``)
-TASK_PAGE = {"decision": "decision", "decision-env": "decision", "requirement_set": "requirement_set",
+TASK_PAGE = {"study": "study", "decision": "decision", "decision-env": "decision", "requirement_set": "requirement_set",
              "explorer": "explorer", "trajectory": "trajectory",
              "performance": "performance", "design-sweep": "design", "design-dom": "design", "thermal": "thermal",
              "thermal_cycle": "thermal",
@@ -172,6 +178,14 @@ TASK_LABELS = {
 # tasks whose argument is not a request body: they run on the state's drive and limits
 STATE_TASKS = ("decision-env", "requirement_set", "explorer", "trajectory", "performance", "design-sweep",
                "design-dom")
+# Product inputs copied into editors by apply_project. Per-run dependencies remain in project.ANALYSES.
+PAGE_INPUT_SECTIONS = {
+    "decision": {"drive"}, "thermal": {"thermal"}, "safety": {"safety", "dc_link"}, "protection": {"dc_link"},
+    "power": {"module", "controller", "dc_link", "dc_source"},
+    "oew_hev": {"controller", "module"}, "emi": {"controller", "dc_link", "emi_setup", "module"},
+    "pwm_driveline": {"controller", "module", "driveline"},
+    "efficiency": {"module", "controller", "driveline", "alternatives"},
+}
 LIMIT_PAIRS = (("discharge_power_max_W", "discharge_power_max"), ("charge_power_max_W", "charge_power_max"),
                ("discharge_current_max_A", "discharge_current_max"), ("charge_current_max_A", "charge_current_max"))
 
@@ -207,6 +221,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = QSettings("TractionWorkbench", "TractionWorkbench")
         self.state = state or AppState()
+        self._display_project = self.state.project
         self.runner = TaskRunner(self)
         self.setWindowTitle(f"Traction Workbench {__version__}")
         self.resize(1480, 920)
@@ -231,12 +246,14 @@ class MainWindow(QMainWindow):
         # snapshot of the result on screen; ``_changed`` holds the tasks whose inputs differ from their shown result
         self._input_roots: dict[str, list] = {}
         self._inputs_started: dict = {}
+        self._projects_started: dict = {}
         self._inputs_before_show: dict = {}
         self._inputs_shown: dict = {}
         self._changed: dict[str, list] = {}
         self._check_pending = False
         self.runner.result_hook = self._on_result
         self.runner.shown_hook = self._on_shown
+        self.runner.accept_hook = self._matches_request
         for key, label, cls in PAGES:
             page = cls(self)
             self.pages[key] = page
@@ -271,10 +288,11 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence(Qt.Key_Escape), self).activated.connect(self.cancel_current)
         self.runner.task_started.connect(self._task_started_key)
         self.runner.task_finished.connect(self._task_finished_key)
+        self.runner.cancel_requested.connect(self._cancel_requested)
         self.state.drive_changed.connect(self._update_badges)
         self.state.project_changed.connect(self._project_changed)
         self._update_badges()
-        self.show_page("decision")
+        self.show_page("study")
         for key in self.pages:
             self._refresh_run_action(key)
         self._restore_session()
@@ -339,7 +357,7 @@ class MainWindow(QMainWindow):
 
     def page_tasks(self, key: str) -> list[str]:
         """Running tasks whose result this page shows."""
-        return [k for k in self.runner.running() if TASK_PAGE.get(k) == key]
+        return [k for k in self.runner.running() if TASK_PAGE.get(k) == key and not self.runner.active[k].cancelled]
 
     def run_targets(self, key: str) -> list:
         """The page's run buttons on the tab it shows (the first is what Ctrl+Enter and the page bar run)."""
@@ -419,6 +437,8 @@ class MainWindow(QMainWindow):
     def _task_started_key(self, key: str, label: str):
         self._progress_msg = (key, f"{label} …")
         self._elapsed_timer.start()
+        analysis = TASK_ANALYSIS.get(key, key)
+        self._projects_started[key] = (self.state.project, self.state.body(), self.state.example_inputs(analysis))
         if key in self._input_roots:
             self._inputs_started[key] = self._snapshot(key)
         page = TASK_PAGE.get(key)
@@ -428,6 +448,7 @@ class MainWindow(QMainWindow):
     def _task_finished_key(self, key: str, outcome: str):
         """Every task end (result, error or cancel) gives the page its run buttons back and tells it the outcome."""
         self._inputs_started.pop(key, None)
+        self._projects_started.pop(key, None)
         self._inputs_before_show.pop(key, None)
         page = TASK_PAGE.get(key)
         if not page:
@@ -441,6 +462,19 @@ class MainWindow(QMainWindow):
         if hook is not None:
             hook(key, outcome)
         self._refresh_run_action(page)
+
+    def _cancel_requested(self, key: str):
+        page = TASK_PAGE.get(key)
+        if page and not self.page_tasks(page):
+            for button in self.pages[page].findChildren(QPushButton):
+                if button.objectName() == "Primary" and not button.isEnabled():
+                    button.setEnabled(True)
+            self._refresh_run_action(page)
+
+    def _matches_request(self, key: str) -> bool:
+        """A queued value cannot be rendered using a newer form (several views read values while drawing)."""
+        start = self._inputs_started.get(key)
+        return start is None or start == self._snapshot(key)
 
     # ------------------------------------------------------------------ inputs behind the shown results
     def track_inputs(self, keys, *roots) -> None:
@@ -469,9 +503,13 @@ class MainWindow(QMainWindow):
         # edits made while the task ran keep the start snapshot (the result is already older than the inputs);
         # otherwise what the page set while showing the result (e.g. a synced field) belongs to the result
         self._inputs_shown[key] = start if (start is not None and before is not None and before != start) else after
+        if key in self._inputs_started:
+            self._inputs_started[key] = after   # fields filled by rendering a partial result belong to that run
         self._check_inputs(TASK_PAGE.get(key))
 
     def _schedule_input_check(self):
+        if hasattr(self, "_ws_timer"):
+            self._ws_timer.start()
         if self._check_pending:
             return
         self._check_pending = True
@@ -480,6 +518,9 @@ class MainWindow(QMainWindow):
 
     def _check_all_inputs(self):
         self._check_pending = False
+        for key in list(self._inputs_started):
+            if not self._matches_request(key):
+                self.runner.cancel(key)
         for page in {TASK_PAGE.get(k) for k in self._inputs_shown}:
             self._check_inputs(page)
 
@@ -675,29 +716,35 @@ class MainWindow(QMainWindow):
 
     # ----------------------------------------------------------------- project identity of results (R2)
     def _on_result(self, key, args, res):
+        if key == "decision-env":
+            return   # the envelope inherits the displayed decision's case and provenance in DecisionPage
         if key in self._input_roots:
             self._inputs_before_show[key] = self._snapshot(key)
+        project, state_body, examples = self._projects_started[key]
         if key in STATE_TASKS or not args or not isinstance(args[0], dict):
-            body = self.state.body()
+            body = state_body
         elif key == "decision":
             body = _case_body(args[0])
         else:
             body = args[0]
-        self.note_result(key, body, res, from_runner=True)
+        self.note_result(key, body, res, from_runner=True, project=project, examples=examples)
 
-    def note_result(self, key: str, body: dict, res=None, from_runner: bool = False) -> dict | None:
+    def note_result(self, key: str, body: dict, res=None, from_runner: bool = False, *, project=None,
+                    examples=None) -> dict | None:
         """Record what a result ran on (project identity for its sections, per component project data or a local
         edit) on the result and in the page banner.  A page that computes inline calls this after showing the
         result, which also records the inputs it was computed from."""
         if not from_runner and key in self._input_roots:
             self._inputs_shown[key] = self._snapshot(key)
             self._check_inputs(TASK_PAGE.get(key))
-        use = request_usage(self.state.project, key, body)
+        project = project or self.state.project
+        use = request_usage(project, key, body)
         if use.get("analysis") is None:
             return None
-        use["project_label"] = self.state.project.label
-        for name, why in self.state.fallbacks.items():
-            use.setdefault("fallbacks", {})[name] = why
+        use["project_label"] = project.label
+        examples = self.state.example_inputs(use["analysis"]) if examples is None else examples
+        if examples:
+            use.update(fallbacks=dict(examples), input_scope="synthetic_example_prefills")
         if isinstance(res, dict):
             res["project_usage"] = use
             if isinstance(res.get("record"), dict):
@@ -718,17 +765,36 @@ class MainWindow(QMainWindow):
         ban = self.banners.get(page)
         uses = self.usages.get(page) or {}
         changed = self._changed.get(page) or {}
-        if ban is None or not (uses or changed):
+        if ban is None:
+            return
+        defaults = {}
+        for task, page_key in TASK_PAGE.items():
+            if page_key == page:
+                defaults.update(self.state.example_inputs(TASK_ANALYSIS.get(task, task)))
+        if not (uses or changed or defaults):
+            ban.hide()
             return
         stale, local, parts = [], [], []
+        example_results = []
         for task, use in uses.items():
             st = stale_sections(use, self.state.project)
             if st:
                 stale.append(f"{self.task_label(task)} ({', '.join(section_label(s) for s in st)})")
             if use.get("local_edits"):
                 local.append(f"{self.task_label(task)}: {', '.join(section_label(s) for s in use['local_edits'])}")
+            if use.get("fallbacks"):
+                example_results.append(self.task_label(task))
             parts.append(self.task_label(task))
         lines = []
+        if defaults:
+            needed = "; ".join(escape(reason) for reason in dict.fromkeys(defaults.values()))
+            lines.append(tr(f"<b>합성 예제 입력</b> · 프로젝트에 필요한 자료가 없어 일부 입력을 예제로 채웠습니다. "
+                            f"제품 검토를 위해 해당 자료를 프로젝트에 넣으세요. {needed}",
+                            f"<b>Synthetic example inputs</b> · some inputs were filled from an example. "
+                            f"Supply the missing data for a product study. {needed}"))
+        if example_results:
+            labels = ", ".join(map(escape, example_results))
+            lines.append(tr(f"예제 입력을 사용한 탐색 결과 · {labels}", f"Exploratory results with example inputs · {labels}"))
         if changed:
             items = []
             for task, diffs in changed.items():
@@ -748,11 +814,11 @@ class MainWindow(QMainWindow):
                             f"({'; '.join(local)})",
                             f"product data of project {first['project_label']} + <b>local edits on this page</b> "
                             f"({'; '.join(local)})"))
-        elif first and not changed:
+        elif first and not changed and not example_results:
             lines.append(tr(f"결과({', '.join(parts)})는 프로젝트 {first['project_label']}의 제품 데이터로 계산됨",
                             f"results ({', '.join(parts)}) computed from the product data of project "
                             f"{first['project_label']}"))
-        state = "stale" if stale else "inputs" if changed else "local" if local else "info"
+        state = "stale" if stale else "inputs" if changed else "local" if local or defaults or example_results else "info"
         ban.setProperty("state", state)
         ban.style().unpolish(ban)
         ban.style().polish(ban)
@@ -760,11 +826,21 @@ class MainWindow(QMainWindow):
         ban.show()
 
     def _project_changed(self):
-        for page in self.pages.values():
+        previous, current = self._display_project, self.state.project
+        self._display_project = current
+        changed = {name for name in previous.sections.keys() | current.sections.keys()
+                   if previous.sections.get(name) != current.sections.get(name)}
+        for key, (project, _, _) in list(self._projects_started.items()):
+            analysis = TASK_ANALYSIS.get(key, key)
+            if self.state.reload_all_inputs or analysis not in ANALYSES or stale_sections(project.usage(analysis), current):
+                self.runner.cancel(key)
+        for key, page in self.pages.items():
             fn = getattr(page, "apply_project", None)
+            if key in PAGE_INPUT_SECTIONS and not self.state.reload_all_inputs and not (changed & PAGE_INPUT_SECTIONS[key]):
+                continue
             if fn is not None:
-                fn(self.state.project)
-        for key in self.usages:
+                fn(current)
+        for key in self.pages:
             self._refresh_banner(key)
         self._update_badges()
 
@@ -804,6 +880,10 @@ class MainWindow(QMainWindow):
             case = load_json_file(path)
         except Exception as exc:  # noqa: BLE001
             error_box(self, tr("case 파일 오류", "case file error"), str(exc))
+            return
+        if isinstance(case, dict) and case.get("schema") == "twb-engineering-study/1":
+            if self.pages["study"].open_study(path):
+                self.show_page("study")
             return
         page: DecisionPage = self.pages["decision"]
         self.show_page("decision")
@@ -887,16 +967,13 @@ class MainWindow(QMainWindow):
         self._ws_path: str | None = None
         self._ws_saved = None                   # content of the file as last saved or opened
         self._ws_baseline = WS.content(WS.build(self))      # a fresh window: nothing to keep
+        self._ws_baseline_compare = WS.content(WS.build(self, comparison=True))
         self._ws_autosaved = None
         self._ws_discard = False
         self._ws_timer = QTimer(self)
         self._ws_timer.setSingleShot(True)
         self._ws_timer.setInterval(400)
         self._ws_timer.timeout.connect(self._refresh_title)
-        for key in WS.pages_with_inputs(self):
-            from .inputs import connect_changes
-            for r in WS.input_roots(self, key):
-                connect_changes(r, self._ws_timer.start)
         self.state.project_changed.connect(self._ws_timer.start)
         if self._session_kept():
             self._autosave_timer = QTimer(self)
@@ -911,24 +988,33 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"Traction Workbench {__version__} — {name}[*]")
         self.setWindowModified(self.workspace_dirty())
 
+    def study_edited(self):
+        """The study keeps its records outside standard input widgets."""
+        if hasattr(self, "_ws_timer"):
+            self._ws_timer.start()
+
     def workspace_dirty(self) -> bool:
         """Inputs, page data or project differ from the workspace file (or, without a file, from a fresh window)."""
         from . import workspace as WS
-        ref = self._ws_saved if self._ws_path else self._ws_baseline
-        return WS.content(WS.build(self)) != ref
+        ref = self._ws_saved if self._ws_path else self._ws_baseline_compare
+        try:
+            return not WS.matches_content(self, ref)
+        except ValueError:
+            return True             # unsavable local data is still unsaved work
 
     def save_workspace(self, path: str | None = None) -> bool:
         from . import workspace as WS
         path = path or self._ws_path
         if not path:
             return self.save_workspace_as()
-        ws = WS.build(self)
         try:
+            ws = WS.build(self)
             WS.save(ws, path)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             error_box(self, tr("작업 공간 저장 실패", "workspace not saved"), str(exc))
             return False
-        self._ws_path, self._ws_saved = str(path), WS.content(ws)
+        WS.acknowledge_save(self, ws)
+        self._ws_path, self._ws_saved = str(path), WS.content(WS.build(self, comparison=True))
         self._refresh_title()
         self.statusBar().showMessage(tr(f"작업 공간 저장: {path}", f"workspace saved: {path}"), 6000)
         return True
@@ -948,8 +1034,6 @@ class MainWindow(QMainWindow):
     def open_workspace(self, path: str | None = None) -> bool:
         from PySide6.QtWidgets import QFileDialog
         from . import workspace as WS
-        if not self._confirm_discard():
-            return False
         if not path:
             path, _ = QFileDialog.getOpenFileName(self, tr("작업 공간 열기", "open workspace"), "",
                                                   tr("작업 공간", "workspace") + f" (*{WS.SUFFIX});;JSON (*.json)")
@@ -957,11 +1041,14 @@ class MainWindow(QMainWindow):
                 return False
         try:
             ws = WS.load(path)
+            if not self._confirm_discard():
+                return False
             problems = WS.apply(self, ws)
         except (OSError, ValueError) as exc:
             error_box(self, tr("작업 공간 열기 실패", "workspace not opened"), str(exc))
             return False
-        self._ws_path, self._ws_saved = str(path), WS.content(ws)
+        self._ws_path, self._ws_saved = str(path), WS.content(WS.build(self, comparison=True))
+        self._ws_discard = False
         self._refresh_title()
         self._report_restore(problems, path)
         return True
@@ -985,56 +1072,61 @@ class MainWindow(QMainWindow):
                                    "Everything else is restored. These saved values could not be used and were left "
                                    "unchanged:\n\n") + text)
 
-    def _confirm_discard(self) -> bool:
+    def _confirm_discard(self, closing: bool = False) -> bool:
         """Before the work on screen is replaced or the window closes: a workspace file with unsaved changes is
         saved, discarded or kept open (cancel).  Work without a file is kept for recovery instead of asking."""
-        if not self._session_kept() or not self._ws_path or not self.workspace_dirty():
+        self._ws_discard = False
+        if not self._session_kept() or (closing and not self._ws_path) or not self.workspace_dirty():
             return True
         from pathlib import Path
+        name = Path(self._ws_path).name if self._ws_path else tr("새 작업 공간", "new workspace")
         a = ask(self, tr("저장하지 않은 변경", "unsaved changes"),
-                tr(f"작업 공간 '{Path(self._ws_path).name}'에 저장하지 않은 변경이 있습니다.",
-                   f"The workspace '{Path(self._ws_path).name}' has unsaved changes."),
+                tr(f"작업 공간 '{name}'에 저장하지 않은 변경이 있습니다.",
+                   f"The workspace '{name}' has unsaved changes."),
                 [("save", tr("저장", "Save")), ("discard", tr("저장하지 않음", "Don't save")),
                  ("cancel", tr("취소", "Cancel"))])
         if a == "save":
             return self.save_workspace()
         if a == "discard":
-            self._ws_discard = True
+            self._ws_discard = closing
             return True
         return False
 
     def confirm_close(self) -> bool:
-        return self._confirm_discard()
+        return self._confirm_discard(closing=True)
 
     def _autosave(self) -> None:
         """Every minute: the work of this session, for recovery after a crash (only when it changed)."""
         from . import workspace as WS
-        ws = WS.build(self)
-        c = WS.content(ws)
-        if c == self._ws_autosaved or c == self._ws_baseline:
-            return
         try:
-            WS.save(ws, WS.recovery_path())
+            c = WS.content(WS.build(self, comparison=True))
+            if c == self._ws_autosaved or c == self._ws_baseline_compare or (self._ws_path and c == self._ws_saved):
+                return
+            WS.save(WS.build(self), WS.recovery_path())
             self._ws_autosaved = c
-        except OSError:
-            pass
+        except (OSError, ValueError) as exc:
+            self.statusBar().showMessage(tr(f"자동 복구 사본 저장 실패 · {exc}", f"Recovery copy could not be saved · {exc}"))
 
-    def _write_recovery(self) -> None:
+    def _write_recovery(self) -> bool:
         """At the end: keep the session for recovery unless it holds nothing new (fresh, saved, or discarded)."""
         if not self._session_kept():
-            return
+            return True
         from . import workspace as WS
         try:
             p = WS.recovery_path()
-            ws = WS.build(self)
-            c = WS.content(ws)
-            if self._ws_discard or c == self._ws_baseline or (self._ws_path and c == self._ws_saved):
+            c = WS.content(WS.build(self, comparison=True))
+            if self._ws_discard or c == self._ws_baseline_compare or (self._ws_path and c == self._ws_saved):
                 if p.exists():
                     p.unlink()
-                return
-            WS.save(ws, p)
-        except OSError:
-            pass
+                return True
+            WS.save(WS.build(self), p)
+            return True
+        except (OSError, ValueError) as exc:
+            return ask(self, tr("자동 복구 저장 실패", "Recovery copy could not be saved"),
+                       tr(f"복구 사본을 저장할 수 없습니다. 창을 유지하면 다른 위치에 저장할 수 있습니다.\n{exc}",
+                          f"Recovery failed. Keep the window open to save your work elsewhere.\n{exc}"),
+                       [("keep", tr("창 유지", "Keep open")), ("close", tr("복구 사본 없이 종료", "Close without recovery"))]
+                       ) == "close"
 
     def offer_recovery(self) -> None:
         """At start: the last session's work, when it was not saved, is offered back (declined: kept aside)."""
@@ -1076,7 +1168,9 @@ class MainWindow(QMainWindow):
         if not self.confirm_close():
             ev.ignore()
             return
-        self._write_recovery()
+        if not self._write_recovery():
+            ev.ignore()
+            return
         self._save_session()
-        self.runner.cancel_all()
+        self.runner.close()
         super().closeEvent(ev)

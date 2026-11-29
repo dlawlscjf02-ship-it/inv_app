@@ -64,6 +64,22 @@ def claim_cell(name: str) -> Cell:
 # plotting
 # ---------------------------------------------------------------------------
 
+class _PlotCanvas(FigureCanvasQTAgg):
+    """Lay out the latest figure on first display, including Qt's resize-triggered redraws."""
+
+    def draw_idle(self):
+        if self.isVisible():
+            super().draw_idle()
+        else:
+            self._deferred = True
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, "_deferred", False):
+            self._deferred = False
+            self.draw_idle()
+
+
 class PlotPanel(QWidget):
     """Matplotlib canvas + navigation toolbar + PNG/SVG/PDF/CSV export + hover readout line."""
 
@@ -72,7 +88,7 @@ class PlotPanel(QWidget):
     def __init__(self, parent=None, hint: str | None = None, min_height: int = 360):
         super().__init__(parent)
         self.figure = Figure(layout="constrained")
-        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas = _PlotCanvas(self.figure)
         self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.canvas.setMinimumHeight(min_height)
         self.toolbar = NavigationToolbar2QT(self.canvas, self)

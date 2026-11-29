@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -34,27 +33,19 @@ from .models import (
     VoltageModel,
 )
 from .scenario import DcSourceLimits, Scenario
+from .resources import data_roots
 
 SPEC_DIRNAME = "traction_workbench_spec_v1"
 
 
-def _candidates() -> list[Path]:
-    env = os.environ.get("TWB_SPEC_DIR")
-    if env:
-        return [Path(env)]
-    out = []
-    frozen = getattr(sys, "_MEIPASS", None)             # PyInstaller bundle
-    if frozen:
-        out.append(Path(frozen) / "reference" / SPEC_DIRNAME)
-    out.append(Path(__file__).resolve().parents[2] / "reference" / SPEC_DIRNAME)   # source tree / editable install
-    return out
-
-
 def spec_dir() -> Path:
-    tried = _candidates()
-    for p in tried:
+    env = os.environ.get("TWB_SPEC_DIR")
+    candidates = [Path(env)] if env else (root / "reference" / SPEC_DIRNAME for root in data_roots())
+    tried = []
+    for p in candidates:
         if (p / "manifest.json").is_file():
             return p
+        tried.append(p)
     raise FileNotFoundError(
         f"reference package not found (tried {', '.join(str(p) for p in tried)}); "
         f"set TWB_SPEC_DIR to the traction_workbench_spec_v1 directory")

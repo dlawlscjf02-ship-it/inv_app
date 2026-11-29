@@ -1,12 +1,19 @@
 # Traction Workbench
 
-**Traction Engineering Feasibility & System Analysis Workbench** — 단일 3상 2-level 인버터 + PMSM/IPMSM의
-정상상태 기본파 모델로 고객 요구를 판정하고, 그 근거를 그래프와 재현 가능한 **Engineering Decision Record**로 남기는
-**독립 실행형 데스크톱 애플리케이션**입니다 (Windows `.exe`, 서버·네트워크·Python 설치 불필요).
+**Traction Workbench**는 전동화 시스템 PL과 해석 담당자가 고객 요구를 수용할지, 어떤 설계와 보호 전략을 시험할지 결정하는 데 쓰는 데스크톱 작업대입니다.
+단일 3상 2레벨 인버터와 PMSM/IPMSM을 대상으로 축 토크, DC 전원, 손실·온도, 고장 시 실제 응답을 계산합니다.
+한 결정에 사용한 입력과 근거를 저장해 팀원이 같은 조건에서 다시 검토할 수 있습니다.
 
 > “현재 조건에서 고객 요구를 만족시킬 수 있는가? 무엇이 막고 있으며, 어떤 변경이나 추가 자료가 의사결정을 바꾸는가?”
 
-![요구 판정 화면](docs/screenshots/decision.jpg)
+## 설계 판단 연구
+
+0.6.0의 시작 화면은 한 프로젝트에서 요구 판정, 설계 후보 비교, 보호 전략, 측정 상관을 실행합니다.
+후보와 선택 이유, 수치 근거, 당시 입력과 프로젝트 개정을 함께 저장합니다.
+팀원이 연구 파일을 열면 같은 계산을 반복하고, 바뀐 입력 때문에 다시 검토할 결과를 확인할 수 있습니다.
+[시작 방법과 CLI](docs/ENGINEERING_STUDIES.md) · [실행 증거와 검증 범위](docs/rebuild-evidence/README.md)
+
+![동일 운전 조건에서 두 설계 대안을 비교한 실제 화면](docs/rebuild-evidence/study/alternatives.png)
 
 > [!IMPORTANT]
 > **새 기능: 기능안전(FuSa) 설계 작업대.** 소프트 ASC 같은 반응 전략, JSON 없이 고치는 설계·요구 편집기,

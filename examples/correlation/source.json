@@ -1,0 +1,28 @@
+{
+  "schema": "twb-source-correlation/1",
+  "current_convention": "positive_to_inverter",
+  "voltage_boundary": "inverter_dc_terminal",
+  "ocv_reference": "source_open_circuit",
+  "origin": "synthetic",
+  "source": "SYNTH-SOURCE-01, revision 1",
+  "conditions": "합성 전원 400 V, SOC 50%, 25 °C, 정상상태 전류 평탄 구간",
+  "sensors": "휴지 OCV 기준, 인버터 DC 단자 전압 및 팩→인버터 방향 전류, 공통 센서 설정",
+  "clock": "동일 트리거 기준 초, 전류·전압 채널 동시 기록",
+  "current_clock_offset_s": 0.0,
+  "max_skew_s": 0.001,
+  "slew_A_per_s": 1.0,
+  "baseline_R_ohm": 0.08,
+  "voltage_error_V": 0.025,
+  "current_error_A": 0.05,
+  "acceptance_V": 0.1,
+  "candidate_R_ohm": [
+    0.04,
+    0.08
+  ],
+  "test_levels_A": [
+    -60,
+    0,
+    60
+  ],
+  "csv_text": "run,split,t_i_s,t_v_s,i_dc_A,ocv_V,v_terminal_V\nA,fit,0,0,-80,400,403\nA,fit,1,1,0,400,399.8\nA,fit,2,2,40,400,398.2\nA,fit,3,3,80,400,396.6\nB,holdout,0,0,-60,400,402.21\nB,holdout,1,1,10,400,399.39\nB,holdout,2,2,60,400,397.4\n"
+}

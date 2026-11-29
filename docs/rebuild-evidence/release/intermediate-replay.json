@@ -1,0 +1,75 @@
+{
+  "revision": "fedec80540811c4d171f35f264c4cea59289924d",
+  "purpose": "검토 중간의 재현 가능한 비교 기록. 설치 후 생성한 W1을 같은 설치본에서 재생하면 동등했다. 저장소에서 만든 연구를 wheel로 열었을 때 요구 기록의 식별자만 관측 차이로 보고했다.",
+  "all_tests": {
+    "tests": "1221",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "time": "512.217"
+  },
+  "source_selftest": {
+    "elapsed_s": 360.7219601319998,
+    "passed": 107,
+    "total": 107,
+    "ok": true
+  },
+  "linux_frozen_selftest": {
+    "elapsed_s": 287.75937975399984,
+    "passed": 107,
+    "total": 107,
+    "ok": true
+  },
+  "archive_to_installed_wheel": [
+    {
+      "kind": "requirement",
+      "input_run": "bbbac72279937e57643f71fb8d5ecdaa7e9489978298cc77e715a8b6d98d23d6",
+      "equal_observations": false,
+      "differences": [
+        "explanation.record_id",
+        "record.record_id",
+        "row.record_id"
+      ]
+    },
+    {
+      "kind": "experiment",
+      "input_run": "6319bcf672410414f1f97494bcb7d334565038c87616834c49e7e2a0c98af013",
+      "equal_observations": true,
+      "differences": []
+    },
+    {
+      "kind": "experiment",
+      "input_run": "467ae83a332ad17207c2203494c8ef8acd376ef3e611d3e58b89ae1bec82c227",
+      "equal_observations": true,
+      "differences": []
+    },
+    {
+      "kind": "experiment",
+      "input_run": "47d134614a740bf6655e473e85a65727ea49a8f941f93cdb8cddfd154192e981",
+      "equal_observations": true,
+      "differences": []
+    },
+    {
+      "kind": "protection",
+      "input_run": "46a6c4d3b9ce3efcc42234a762eb66fdd7c37e55bba2a788b614657f42927604",
+      "equal_observations": true,
+      "differences": []
+    },
+    {
+      "kind": "correlation",
+      "input_run": "588bc2699c8e7c6c2e4933be4896e6eb8920f4ee734e738a969e36d032c08871",
+      "equal_observations": true,
+      "differences": []
+    },
+    {
+      "kind": "requirement",
+      "input_run": "bc14b3075d9fe55027d1e0bddb0196ffef85fe1e7f4ccc2ecc997b473e71ec28",
+      "equal_observations": false,
+      "differences": [
+        "explanation.record_id",
+        "record.record_id",
+        "row.record_id"
+      ]
+    }
+  ]
+}

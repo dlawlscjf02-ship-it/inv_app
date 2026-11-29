@@ -1,0 +1,1085 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>설계 판단 기록 · Traction Workbench</title><style>
+*{box-sizing:border-box}body{margin:24px auto;padding:0 20px;max-width:980px;color:#202b33;font:16px/1.55 system-ui,sans-serif}
+h1{border-bottom:3px solid #126066}h2{font-size:1.4em;margin:.3em 0}h3{font-size:1em}.kicker{color:#24656c}
+article{margin:24px 0 40px}table{border-collapse:collapse;width:100%;font-size:90%}th,td{text-align:left;vertical-align:top;
+padding:5px 9px;border-bottom:1px solid #c9d4d8;overflow-wrap:anywhere}th{background:#eef4f4}pre,code{white-space:pre-wrap;
+overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}@media print{h2,th{break-after:avoid}tr{break-inside:avoid}}
+</style><h1>설계 판단 기록</h1><article><p class="kicker">공급 범위·고객 RFQ · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?</h2>
+<p><strong>충족 (PASS)</strong> · 컨버터 통합 시스템 · 요구 1건 · 모델 조건 충족 1건</p>
+<p>현재 입력과 일치</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>CHG-3P · 요구 판정</td><td>모델 조건 충족</td></tr><tr><td>CHG-3P · AC 입력 유효전력 (W, 계통→차량 양수)</td><td>6000</td></tr><tr><td>CHG-3P · 배터리 충전 전력 (W, 충전 양수)</td><td>4000</td></tr><tr><td>CHG-3P · LV 출력 전력 (W)</td><td>1400</td></tr><tr><td>CHG-3P · 제공 포트 간 총 손실 (W)</td><td>600</td></tr><tr><td>CHG-3P · 배터리 단자 전력 (W, 방전 양수)</td><td>-4000</td></tr><tr><td>CHG-3P · 고객 요구</td><td>정차 충전. 평형 3상 AC 선간 400 V RMS, 50 Hz, 역률 0.95, 계통 선전류 한도 16 A RMS. 배터리 단자 400 V에 충전 전류 10 A, LV 14 V에서 부하 1,400 W 동시 공급.</td></tr><tr><td>CHG-3P · 운전 모드</td><td>정차 AC 충전·저전압 동시 공급</td></tr><tr><td>CHG-3P · 시간 범위</td><td>지정 온도의 정적 운전점</td></tr><tr><td>CHG-3P · 요구 지속시간 (s)</td><td>미확정</td></tr><tr><td>CHG-3P · 포트</td><td>[&quot;계통 AC 입력 커넥터의 유효전력과 선전류 RMS&quot;, &quot;OBC와 DC/DC가 공유하는 HV 노드&quot;, &quot;PDU 배터리 가지와 배터리 단자&quot;, &quot;HV→LV DC/DC가 공급하는 LV 단자&quot;]</td></tr><tr><td>CHG-3P · 고객 근거 참조</td><td>DEMO-6IN1-CHARGE/A §1</td></tr><tr><td>CHG-3P · 적용 가정</td><td>[&quot;지정한 AC·DC 포트의 정적 충전 운전점&quot;, &quot;정차 중 견인 분기 비활성. 명시한 LV 부하가 동시에 작동한다.&quot;, &quot;역률은 커넥터의 유효전력/피상전력이다. 3상은 평형 선간 RMS, 단상은 입력 양단 RMS 전압을 적용한다.&quot;, &quot;계통 입력·배터리 충전·LV 출력은 각 부하로 향하는 방향이 양수. 프로젝트 공통 DC 포트는 방전이 양수.&quot;, &quot;고정 효율·도통저항을 적용한 정적 계산. 무부하 고정 소모·온도 응답·절연·안전 인증은 미검증.&quot;, &quot;동시 LV 부하 1400 W / 14 V, HV→LV 효율 0.875.&quot;]</td></tr><tr><td>CHG-3P · 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>CHG-3P · 다음 조치</td><td>[&quot;같은 AC·HV·LV 운전점에서 전력계와 배터리 가지 전압 강하로 정효율과 도통저항을 확인하세요.&quot;]</td></tr><tr><td>CHG-3P · 배터리 충전 전류 (A, 충전 양수)</td><td>10</td></tr><tr><td>CHG-3P · 배터리 단자 전압 (V)</td><td>400</td></tr><tr><td>CHG-3P · 배터리 단자 전류 (A, 방전 양수)</td><td>-10</td></tr><tr><td>CHG-3P · 순 DC 전력 상한 (W)</td><td>-4000</td></tr><tr><td>CHG-3P · 순 DC 전력 하한 (W)</td><td>-4000</td></tr><tr><td>CHG-3P · AC 입력 대비 배터리·LV 출력 효율 (0–1)</td><td>0.9</td></tr><tr><td>CHG-3P · AC 입력 피상전력 (VA)</td><td>6315.789</td></tr><tr><td>CHG-3P · 계통 주파수 (Hz)</td><td>50</td></tr><tr><td>CHG-3P · 무손실 AC 입력 전력 하한 (W)</td><td>5400</td></tr><tr><td>CHG-3P · 무손실 계통 선전류 하한 (A rms)</td><td>8.204451</td></tr><tr><td>CHG-3P · 계통 선전류 (A rms)</td><td>9.116057</td></tr><tr><td>CHG-3P · 계통 상수</td><td>3</td></tr><tr><td>CHG-3P · 계통 역률 (1)</td><td>0.95</td></tr><tr><td>CHG-3P · 계통 선간 전압 (V rms)</td><td>400</td></tr><tr><td>CHG-3P · 공용 HV 버스 전압 (V)</td><td>401</td></tr><tr><td>CHG-3P · LV 컨버터 손실 (W)</td><td>200</td></tr><tr><td>CHG-3P · LV 컨버터 효율 (0–1)</td><td>0.875</td></tr><tr><td>CHG-3P · LV 컨버터 HV측 입력 전력 (W)</td><td>1600</td></tr><tr><td>CHG-3P · LV 출력 단자 전압 (V)</td><td>14</td></tr><tr><td>CHG-3P · LV 출력 단자 전류 (A)</td><td>100</td></tr><tr><td>CHG-3P · OBC AC→HV 변환 효율 (0–1)</td><td>0.935</td></tr><tr><td>CHG-3P · OBC 변환 손실 (W)</td><td>390</td></tr><tr><td>CHG-3P · OBC의 HV측 출력 전류 (A)</td><td>13.99002</td></tr><tr><td>CHG-3P · OBC의 HV측 출력 전력 (W)</td><td>5610</td></tr><tr><td>CHG-3P · PDU 배터리 가지 전류 (A)</td><td>10</td></tr><tr><td>CHG-3P · PDU 경로 손실 (W)</td><td>10</td></tr><tr><td>CHG-3P · PDU 경로의 전압 강하 (V)</td><td>1</td></tr><tr><td>CHG-3P · 포트 전력수지 잔차 (W)</td><td>0</td></tr><tr><td>CHG-3P · DC 충전 전력 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · DC 충전 전력 · 계산·관측 (W)</td><td>4000</td></tr><tr><td>CHG-3P · DC 충전 전력 · 요구 기준 (W)</td><td>100000</td></tr><tr><td>CHG-3P · DC 충전 전력 · 근거</td><td></td></tr><tr><td>CHG-3P · DC 충전 전류 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · DC 충전 전류 · 계산·관측 (A)</td><td>10</td></tr><tr><td>CHG-3P · DC 충전 전류 · 요구 기준 (A)</td><td>200</td></tr><tr><td>CHG-3P · DC 충전 전류 · 근거</td><td></td></tr><tr><td>CHG-3P · PDU 배터리 가지 전류 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · PDU 배터리 가지 전류 · 계산·관측 (A)</td><td>10</td></tr><tr><td>CHG-3P · PDU 배터리 가지 전류 · 요구 기준 (A)</td><td>30</td></tr><tr><td>CHG-3P · PDU 배터리 가지 전류 · 근거</td><td></td></tr><tr><td>CHG-3P · PDU 배터리측 단자 허용 전압 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · PDU 배터리측 단자 허용 전압 · 계산·관측 (V)</td><td>400</td></tr><tr><td>CHG-3P · PDU 배터리측 단자 허용 전압 · 요구 기준 (V)</td><td>[300, 500]</td></tr><tr><td>CHG-3P · PDU 배터리측 단자 허용 전압 · 근거</td><td></td></tr><tr><td>CHG-3P · PDU 배터리 방향 도통 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · PDU 배터리 방향 도통 · 계산·관측</td><td>True</td></tr><tr><td>CHG-3P · PDU 배터리 방향 도통 · 요구 기준</td><td>True</td></tr><tr><td>CHG-3P · PDU 배터리 방향 도통 · 근거</td><td>배터리로 향하는 충전 도통 방향을 부품 회로와 대조하세요.</td></tr><tr><td>CHG-3P · PDU 공용 HV측 단자 허용 전압 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · PDU 공용 HV측 단자 허용 전압 · 계산·관측 (V)</td><td>401</td></tr><tr><td>CHG-3P · PDU 공용 HV측 단자 허용 전압 · 요구 기준 (V)</td><td>[300, 500]</td></tr><tr><td>CHG-3P · PDU 공용 HV측 단자 허용 전압 · 근거</td><td></td></tr><tr><td>CHG-3P · 컨버터 HV 입력 적용 전압 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · 컨버터 HV 입력 적용 전압 · 계산·관측 (V)</td><td>401</td></tr><tr><td>CHG-3P · 컨버터 HV 입력 적용 전압 · 요구 기준 (V)</td><td>[300, 500]</td></tr><tr><td>CHG-3P · 컨버터 HV 입력 적용 전압 · 근거</td><td></td></tr><tr><td>CHG-3P · LV 출력 전압 범위 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · LV 출력 전압 범위 · 계산·관측 (V)</td><td>14</td></tr><tr><td>CHG-3P · LV 출력 전압 범위 · 요구 기준 (V)</td><td>[12, 16]</td></tr><tr><td>CHG-3P · LV 출력 전압 범위 · 근거</td><td></td></tr><tr><td>CHG-3P · LV 컨버터 출력 전력 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · LV 컨버터 출력 전력 · 계산·관측 (W)</td><td>1400</td></tr><tr><td>CHG-3P · LV 컨버터 출력 전력 · 요구 기준 (W)</td><td>2000</td></tr><tr><td>CHG-3P · LV 컨버터 출력 전력 · 근거</td><td></td></tr><tr><td>CHG-3P · LV 컨버터 출력 전류 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · LV 컨버터 출력 전류 · 계산·관측 (A)</td><td>100</td></tr><tr><td>CHG-3P · LV 컨버터 출력 전류 · 요구 기준 (A)</td><td>150</td></tr><tr><td>CHG-3P · LV 컨버터 출력 전류 · 근거</td><td></td></tr><tr><td>CHG-3P · 단방향 HV→LV 정효율 모델 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · 단방향 HV→LV 정효율 모델 · 계산·관측 (1)</td><td>0.875</td></tr><tr><td>CHG-3P · 단방향 HV→LV 정효율 모델 · 요구 기준 (1)</td><td>미확정</td></tr><tr><td>CHG-3P · 단방향 HV→LV 정효율 모델 · 근거</td><td></td></tr><tr><td>CHG-3P · OBC 계통측 허용 RMS 전압 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · OBC 계통측 허용 RMS 전압 · 계산·관측 (V RMS)</td><td>400</td></tr><tr><td>CHG-3P · OBC 계통측 허용 RMS 전압 · 요구 기준 (V RMS)</td><td>[360, 440]</td></tr><tr><td>CHG-3P · OBC 계통측 허용 RMS 전압 · 근거</td><td></td></tr><tr><td>CHG-3P · OBC 허용 계통 주파수 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · OBC 허용 계통 주파수 · 계산·관측 (Hz)</td><td>50</td></tr><tr><td>CHG-3P · OBC 허용 계통 주파수 · 요구 기준 (Hz)</td><td>[47, 63]</td></tr><tr><td>CHG-3P · OBC 허용 계통 주파수 · 근거</td><td></td></tr><tr><td>CHG-3P · OBC 허용 HV 출력 전압 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · OBC 허용 HV 출력 전압 · 계산·관측 (V)</td><td>401</td></tr><tr><td>CHG-3P · OBC 허용 HV 출력 전압 · 요구 기준 (V)</td><td>[300, 500]</td></tr><tr><td>CHG-3P · OBC 허용 HV 출력 전압 · 근거</td><td></td></tr><tr><td>CHG-3P · OBC HV 출력 정격전력 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · OBC HV 출력 정격전력 · 계산·관측 (W)</td><td>5610</td></tr><tr><td>CHG-3P · OBC HV 출력 정격전력 · 요구 기준 (W)</td><td>6600</td></tr><tr><td>CHG-3P · OBC HV 출력 정격전력 · 근거</td><td></td></tr><tr><td>CHG-3P · OBC HV 출력 정격전류 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · OBC HV 출력 정격전류 · 계산·관측 (A)</td><td>13.99002</td></tr><tr><td>CHG-3P · OBC HV 출력 정격전류 · 요구 기준 (A)</td><td>20</td></tr><tr><td>CHG-3P · OBC HV 출력 정격전류 · 근거</td><td></td></tr><tr><td>CHG-3P · 요구 계통의 선전류 상한 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · 요구 계통의 선전류 상한 · 계산·관측 (A RMS)</td><td>9.116057</td></tr><tr><td>CHG-3P · 요구 계통의 선전류 상한 · 요구 기준 (A RMS)</td><td>16</td></tr><tr><td>CHG-3P · 요구 계통의 선전류 상한 · 근거</td><td></td></tr><tr><td>CHG-3P · OBC AC 입력 선전류 정격 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · OBC AC 입력 선전류 정격 · 계산·관측 (A RMS)</td><td>9.116057</td></tr><tr><td>CHG-3P · OBC AC 입력 선전류 정격 · 요구 기준 (A RMS)</td><td>16</td></tr><tr><td>CHG-3P · OBC AC 입력 선전류 정격 · 근거</td><td></td></tr><tr><td>CHG-3P · OBC AC→HV 정효율 모델 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · OBC AC→HV 정효율 모델 · 계산·관측 (1)</td><td>0.935</td></tr><tr><td>CHG-3P · OBC AC→HV 정효율 모델 · 요구 기준 (1)</td><td>미확정</td></tr><tr><td>CHG-3P · OBC AC→HV 정효율 모델 · 근거</td><td></td></tr><tr><td>CHG-3P · AC와 배터리·LV·3개 손실 전력수지 · 판정</td><td>충족</td></tr><tr><td>CHG-3P · AC와 배터리·LV·3개 손실 전력수지 · 계산·관측 (W)</td><td>0</td></tr><tr><td>CHG-3P · AC와 배터리·LV·3개 손실 전력수지 · 요구 기준 (W)</td><td>7.275958e-12</td></tr><tr><td>CHG-3P · AC와 배터리·LV·3개 손실 전력수지 · 근거</td><td></td></tr><tr><td>RFQ 번호</td><td>DEMO-RFQ-6IN1-CHARGE</td></tr><tr><td>고객 요구 개정</td><td>A</td></tr><tr><td>고객</td><td>합성 RFQ 고객</td></tr><tr><td>제안 설계</td><td>합성 6-in-1 정차 충전 기준안</td></tr><tr><td>공급 경계</td><td>컨버터 통합 시스템</td></tr><tr><td>기술 종합</td><td>충족</td></tr><tr><td>제품 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>명시한 공급 부품</td><td>구동 인버터 · 구동 모터 · 감속기 · HV→LV 컨버터 · 탑재 충전기 (OBC) · 전력 분배 장치 (PDU)</td></tr><tr><td>프로젝트 자료 분류</td><td>합성 예시 자료</td></tr></tbody></table><p>같은 AC·HV·LV 운전점에서 전력계와 배터리 가지 전압 강하로 정효율과 도통저항을 확인하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>판단 보류</td><td>합성 6-in-1 정차 충전 기준안</td><td>독립 벤치 시험 후 고객 확약 범위를 검토한다.</td><td>2026-11-29T16:25:30+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>공급 경계</td><td>integrated</td></tr><tr><td>계산에 사용한 자료</td><td>{&quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;revision&quot;: &quot;A&quot;, &quot;modified&quot;: false, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c&quot;, &quot;sections&quot;: {&quot;dc_source&quot;: &quot;66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5&quot;}, &quot;section_sources&quot;: {&quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;}, &quot;origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;dc_source&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}}}</td></tr><tr><td>실물 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;boundary&quot;: &quot;integrated&quot;,
+  &quot;customer&quot;: &quot;합성 RFQ 고객&quot;,
+  &quot;rfq_id&quot;: &quot;DEMO-RFQ-6IN1-CHARGE&quot;,
+  &quot;revision&quot;: &quot;A&quot;,
+  &quot;design&quot;: {
+    &quot;name&quot;: &quot;합성 6-in-1 정차 충전 기준안&quot;,
+    &quot;changes&quot;: {}
+  },
+  &quot;components&quot;: [
+    &quot;traction_inverter&quot;,
+    &quot;motor&quot;,
+    &quot;reducer&quot;,
+    &quot;hv_lv_dcdc&quot;,
+    &quot;obc&quot;,
+    &quot;pdu&quot;
+  ],
+  &quot;obc&quot;: {
+    &quot;ac_inputs&quot;: [
+      {
+        &quot;phases&quot;: 1,
+        &quot;voltage_range_V&quot;: [
+          200,
+          250
+        ],
+        &quot;max_line_current_rms_A&quot;: 32
+      },
+      {
+        &quot;phases&quot;: 3,
+        &quot;voltage_range_V&quot;: [
+          360,
+          440
+        ],
+        &quot;max_line_current_rms_A&quot;: 16
+      }
+    ],
+    &quot;frequency_range_Hz&quot;: [
+      47,
+      63
+    ],
+    &quot;hv_output_range_V&quot;: [
+      300,
+      500
+    ],
+    &quot;max_dc_output_W&quot;: 6600,
+    &quot;max_dc_output_A&quot;: 20,
+    &quot;efficiency&quot;: 0.935,
+    &quot;basis&quot;: &quot;합성 OBC 입력·출력 정격과 AC 유효전력→HV 출력 정효율 가정, DEMO-OBC/A&quot;
+  },
+  &quot;pdu&quot;: {
+    &quot;topology&quot;: &quot;battery_branch&quot;,
+    &quot;charge_allowed&quot;: true,
+    &quot;voltage_range_V&quot;: [
+      300,
+      500
+    ],
+    &quot;max_current_A&quot;: 30,
+    &quot;path_resistance_ohm&quot;: 0.1,
+    &quot;basis&quot;: &quot;합성 충전 도통 방향, 배터리 가지의 왕복 총 도통저항과 단자 정격, DEMO-PDU/A&quot;
+  },
+  &quot;lv_converter&quot;: {
+    &quot;input_range_V&quot;: [
+      300.0,
+      500.0
+    ],
+    &quot;output_range_V&quot;: [
+      12.0,
+      16.0
+    ],
+    &quot;max_output_W&quot;: 2000.0,
+    &quot;max_output_A&quot;: 150.0,
+    &quot;efficiency&quot;: 0.875,
+    &quot;basis&quot;: &quot;합성 HV→LV 정효율·정격, DEMO-DCDC/A&quot;
+  },
+  &quot;lines&quot;: [
+    {
+      &quot;id&quot;: &quot;CHG-3P&quot;,
+      &quot;scope&quot;: &quot;static&quot;,
+      &quot;mode&quot;: &quot;parked_charge&quot;,
+      &quot;evidence_ref&quot;: &quot;DEMO-6IN1-CHARGE/A §1&quot;,
+      &quot;text&quot;: &quot;정차 충전. 평형 3상 AC 선간 400 V RMS, 50 Hz, 역률 0.95, 계통 선전류 한도 16 A RMS. 배터리 단자 400 V에 충전 전류 10 A, LV 14 V에서 부하 1,400 W 동시 공급.&quot;,
+      &quot;charge&quot;: {
+        &quot;grid_phases&quot;: 3,
+        &quot;grid_voltage_basis&quot;: &quot;line_line&quot;,
+        &quot;grid_voltage_rms_V&quot;: 400.0,
+        &quot;grid_frequency_Hz&quot;: 50.0,
+        &quot;grid_power_factor&quot;: 0.95,
+        &quot;grid_max_line_current_rms_A&quot;: 16.0,
+        &quot;battery_terminal_V&quot;: 400.0,
+        &quot;battery_charge_A&quot;: 10.0
+      },
+      &quot;lv_output_V&quot;: 14.0,
+      &quot;lv_output_W&quot;: 1400.0,
+      &quot;next_test&quot;: &quot;같은 AC·HV·LV 운전점에서 전력계와 배터리 가지 전압 강하로 정효율과 도통저항을 확인하세요.&quot;
+    }
+  ]
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;dc_source&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;limits&quot;: {
+        &quot;discharge_power_max_W&quot;: 200000.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;charge_current_max_A&quot;: 200.0
+      },
+      &quot;impedance&quot;: {
+        &quot;R_mohm&quot;: 25.0,
+        &quot;L_uH&quot;: 2.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      }
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;software&quot;: &quot;0.6.0&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;dirty&quot;: false, &quot;python&quot;: &quot;3.12.14&quot;, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;}</pre>
+<p>실행 SHA-256 <code>c4a714f4cf7931ee162cd3f20489ba45ee37eeb463785494b17aa3ac776198bc</code></p></details></article><article><p class="kicker">공급 범위·고객 RFQ · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?</h2>
+<p><strong>충족 (PASS)</strong> · 컨버터 통합 시스템 · 요구 1건 · 모델 조건 충족 1건</p>
+<p>재계산 필요 · sections.drive, sections.driveline, request.input.commercial, request.input.components, request.input.design.changes.lv_max_output_W, request.input.design.name, request.input.lines[0].charge, request.input.lines[0].evidence_ref, request.input.lines[0].id, request.input.lines[0].mode, request.input.lines[0].next_test, request.input.lines[0].text, request.input.lines[0].traction, request.input.lv_converter.basis, request.input.lv_converter.efficiency, request.input.lv_converter.input_range_V[0], request.input.lv_converter.input_range_V[1], request.input.lv_converter.max_output_A, request.input.lv_converter.max_output_W, request.input.obc, request.input.pdu, request.input.rfq_id</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>OP-1 · 요구 판정</td><td>모델 조건 충족</td></tr><tr><td>OP-1 · LV 출력 전력 (W)</td><td>1400</td></tr><tr><td>OP-1 · 요구 출력축 기계출력 (W)</td><td>94247.78</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W, 양수 방전)</td><td>101783.8</td></tr><tr><td>OP-1 · 계산한 제어점의 공급축 토크 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 제공 포트 간 총 손실 (W)</td><td>6136.021</td></tr><tr><td>OP-1 · 고객 요구</td><td>공유 600 V 단자에서 감속기 출력축 900 N·m 및 1,000 rpm과 LV 14 V, 1,400 W 동시 공급.</td></tr><tr><td>OP-1 · 운전 모드</td><td>구동·저전압 동시 공급</td></tr><tr><td>OP-1 · 시간 범위</td><td>지정 온도의 정적 운전점</td></tr><tr><td>OP-1 · 요구 지속시간 (s)</td><td>미확정</td></tr><tr><td>OP-1 · 포트</td><td>[&quot;구동 분기와 LV 컨버터가 공유하는 HV DC 단자&quot;, &quot;인버터 HV DC 단자 평균 전력&quot;, &quot;감속기 출력축&quot;, &quot;HV→LV DC/DC가 공급하는 LV 단자&quot;]</td></tr><tr><td>OP-1 · 고객 근거 참조</td><td>DEMO-RFQ-01 / A</td></tr><tr><td>OP-1 · 적용 가정</td><td>[&quot;지정한 조건의 정상상태 기본파 운전점&quot;, &quot;기어비 9 (모터/출력축), 오일 65 °C, 출력 포트 single-speed gearbox output shaft (differential input).&quot;, &quot;정방향 치합 효율 0.975, 역방향 0.97. 속도·토크의 곱으로 동력 방향을 정하고 모터측 회전 손실을 더합니다.&quot;, &quot;최소전류 제어, 기본파 모터축 토크. 지정한 인버터 단자 전압에서 판정합니다.&quot;, &quot;동시 LV 부하 1400 W / 14 V, HV→LV 효율 0.92.&quot;]</td></tr><tr><td>OP-1 · 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>OP-1 · 다음 조치</td><td>[&quot;시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.&quot;]</td></tr><tr><td>OP-1 · DC 전력 상한에서의 전류 (A, 양수 방전)</td><td>169.6397</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W)</td><td>101783.8</td></tr><tr><td>OP-1 · 순 DC 전력 하한 (W)</td><td>101783.8</td></tr><tr><td>OP-1 · 인버터 DC 단자 전압 (V)</td><td>600</td></tr><tr><td>OP-1 · 공급 경계의 효율 (0–1)</td><td>0.9397151</td></tr><tr><td>OP-1 · 감속기 회전 손실 (W)</td><td>319.0245</td></tr><tr><td>OP-1 · 기어비 (모터/출력축)</td><td>9</td></tr><tr><td>OP-1 · LV 컨버터 손실 (W)</td><td>121.7391</td></tr><tr><td>OP-1 · LV 컨버터 효율 (0–1)</td><td>0.92</td></tr><tr><td>OP-1 · LV 컨버터 HV측 입력 전력 (W)</td><td>1521.739</td></tr><tr><td>OP-1 · LV 출력 단자 전압 (V)</td><td>14</td></tr><tr><td>OP-1 · LV 출력 단자 전류 (A)</td><td>100</td></tr><tr><td>OP-1 · 모터축 기계출력 (W)</td><td>96983.41</td></tr><tr><td>OP-1 · 모터축 속도 (rpm)</td><td>9000</td></tr><tr><td>OP-1 · 모터축 토크 (N·m)</td><td>102.9026</td></tr><tr><td>OP-1 · 감속기 오일 온도 (°C)</td><td>65</td></tr><tr><td>OP-1 · 출력 포트 요구 속도 (rpm)</td><td>1000</td></tr><tr><td>OP-1 · 출력 포트 요구 토크 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 감속기 손실 (W)</td><td>2735.634</td></tr><tr><td>OP-1 · 구동 인버터의 DC 단자 전력 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 상한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 하한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 계산한 제어점의 상 피크 전류 (A)</td><td>206.6215</td></tr><tr><td>OP-1 · 계산한 제어점의 모터축 토크 (N·m)</td><td>102.9026</td></tr><tr><td>OP-1 · 계산한 제어점의 전압 여유 (V)</td><td>5.684342e-14</td></tr><tr><td>OP-1 · 요구 측정 포트 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 요구 측정 포트 · 계산·관측</td><td>single-speed gearbox output shaft (differential input)</td></tr><tr><td>OP-1 · 요구 측정 포트 · 요구 기준</td><td>single-speed gearbox output shaft (differential input)</td></tr><tr><td>OP-1 · 요구 측정 포트 · 근거</td><td></td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 계산·관측 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 요구 기준 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 근거</td><td></td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 계산·관측</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 요구 기준</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 근거</td><td>해당 조건에서 모터축에 필요한 토크와 전원의 계산 근거를 기록했습니다.</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 계산·관측 (N·m)</td><td>900</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 요구 기준 (N·m)</td><td>900</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 근거</td><td>수치 수렴 기준을 통과한 운전점 중 가장 큰 출력축 잔차를 표시했습니다.</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 계산·관측 (V)</td><td>600</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 요구 기준 (V)</td><td>[450, 720]</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 근거</td><td></td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 판정</td><td>충족</td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 계산·관측 (V)</td><td>14</td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 요구 기준 (V)</td><td>[12, 16]</td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 근거</td><td></td></tr><tr><td>OP-1 · LV 컨버터 출력 전력 · 판정</td><td>충족</td></tr><tr><td>OP-1 · LV 컨버터 출력 전력 · 계산·관측 (W)</td><td>1400</td></tr><tr><td>OP-1 · LV 컨버터 출력 전력 · 요구 기준 (W)</td><td>2500</td></tr><tr><td>OP-1 · LV 컨버터 출력 전력 · 근거</td><td></td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 계산·관측 (A)</td><td>100</td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 요구 기준 (A)</td><td>180</td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 근거</td><td></td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 계산·관측 (1)</td><td>0.92</td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 요구 기준 (1)</td><td>미확정</td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 근거</td><td></td></tr><tr><td>OP-1 · DC 방전 전력 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전력 · 계산·관측 (W)</td><td>101783.8</td></tr><tr><td>OP-1 · DC 방전 전력 · 요구 기준 (W)</td><td>200000</td></tr><tr><td>OP-1 · DC 방전 전력 · 근거</td><td></td></tr><tr><td>OP-1 · DC 방전 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전류 · 계산·관측 (A)</td><td>169.6397</td></tr><tr><td>OP-1 · DC 방전 전류 · 요구 기준 (A)</td><td>400</td></tr><tr><td>OP-1 · DC 방전 전류 · 근거</td><td></td></tr><tr><td>RFQ 번호</td><td>DEMO-RFQ-INTEGRATED</td></tr><tr><td>고객 요구 개정</td><td>A</td></tr><tr><td>고객</td><td>합성 RFQ 고객</td></tr><tr><td>제안 설계</td><td>합성 2.5 kW 컨버터 대안</td></tr><tr><td>공급 경계</td><td>컨버터 통합 시스템</td></tr><tr><td>기술 종합</td><td>충족</td></tr><tr><td>제품 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>명시한 공급 부품</td><td>구동 인버터 · 구동 모터 · 감속기 · HV→LV 컨버터</td></tr><tr><td>프로젝트 자료 분류</td><td>합성 예시 자료</td></tr><tr><td>내부 사업 검토 · 매출 목표 상태</td><td>CONDITIONAL_TARGET</td></tr><tr><td>내부 사업 검토 · 사업 자료 분류</td><td>합성 자료</td></tr><tr><td>내부 사업 검토 · 목표 충족 조건</td><td>합성 예제 · 확정 납품 예정액에 미수주분을 전량 수주·납품하는 조건을 더하면 목표에 도달합니다.</td></tr><tr><td>내부 사업 검토 · 기준 기간</td><td>{&quot;start&quot;: &quot;2025-01-01&quot;, &quot;end&quot;: &quot;2025-12-31&quot;}</td></tr><tr><td>내부 사업 검토 · 목표 기간</td><td>{&quot;start&quot;: &quot;2026-01-01&quot;, &quot;end&quot;: &quot;2026-12-31&quot;}</td></tr><tr><td>내부 사업 검토 · 기준 매출 원장 출처</td><td>사내 원장 검증용 식별자</td></tr><tr><td>내부 사업 검토 · 필요한 사업 자료</td><td>[]</td></tr><tr><td>내부 사업 검토 · 사업 가정</td><td>[&quot;기준 실적과 비교 대상은 같은 사업·매출 인식 범위, 같은 통화와 비교 가능한 길이의 기간입니다.&quot;, &quot;확정 금액은 목표 기간에 납품·매출 인식할 근거가 있는 수주분입니다. 과거 기준 매출을 자동 이월하지 않습니다.&quot;, &quot;미수주 시나리오는 RFQ별 잔여 수량과 목표 기간 인도 요청 가능 수량 중 작은 쪽 전량을 제시 단가에 판매하는 조건입니다.&quot;, &quot;각 발주·잔여 RFQ 행의 물량은 서로 겹치지 않고 함께 납품 가능하다는 시나리오입니다. 공용 생산 여력은 별도 확인합니다.&quot;, &quot;예상 주문 확률, 환율 변환, 수주 보장, 앱 도입의 인과 효과는 산정 대상에서 제외합니다.&quot;]</td></tr><tr><td>내부 사업 검토 · 다음 영업 확인</td><td>[&quot;단독 필요 수량과 다른 건을 전량 수주할 때 필요한 수량을 고객 인도 일정·공용 생산 여력과 대조하세요.&quot;]</td></tr><tr><td>내부 사업 검토 · 기준 기간 인식 매출 (KRW)</td><td>100000000</td></tr><tr><td>내부 사업 검토 · 비교 기간 3배 목표 (KRW)</td><td>300000000</td></tr><tr><td>내부 사업 검토 · 목표 기간 확정 납품 예정액 (KRW)</td><td>160000000</td></tr><tr><td>내부 사업 검토 · 확정분 기준 추가 필요액 (KRW)</td><td>140000000</td></tr><tr><td>내부 사업 검토 · 미수주분 전량 수주·납품 시 추가액 (KRW)</td><td>160000000</td></tr><tr><td>내부 사업 검토 · 전량 수주·납품 조건의 합계 (KRW)</td><td>320000000</td></tr><tr><td>내부 사업 검토 · 전량 수주·납품 후 잔여 부족액 (KRW)</td><td>0</td></tr><tr><td>내부 사업 검토 · EX-PO-01 · 확정 납품 예정액 (KRW)</td><td>160000000</td></tr><tr><td>내부 사업 검토 · EX-PO-01 · 원장 출처</td><td>합성 확정 건의 2026년 인도 일정 A</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 미수주 잔량</td><td>200</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 목표 기간 인도 상한 수량</td><td>120</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 가정 단가 (KRW/개)</td><td>1000000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 기간 내 조건부 공급량</td><td>120</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 매출 상한 (KRW)</td><td>120000000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 단독 목표 달성 필요 수량</td><td>140</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 단독 목표 달성 가능 여부</td><td>False</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 수량·단가 출처</td><td>합성 RFQ A 미수주 잔량·해당 연도 인도 상한·제시 단가</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 다른 RFQ 전량 수주 시 필요한 수량</td><td>100</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 미수주 잔량</td><td>100</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 목표 기간 인도 상한 수량</td><td>80</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 가정 단가 (KRW/개)</td><td>500000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 기간 내 조건부 공급량</td><td>80</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 매출 상한 (KRW)</td><td>40000000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 단독 목표 달성 필요 수량</td><td>280</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 단독 목표 달성 가능 여부</td><td>False</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 수량·단가 출처</td><td>합성 RFQ B 미수주 잔량·해당 연도 인도 상한·제시 단가</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 다른 RFQ 전량 수주 시 필요한 수량</td><td>40</td></tr></tbody></table><p>시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>판단 보류</td><td>합성 2.5 kW 컨버터 대안</td><td>독립 벤치 시험 후 고객 확약 범위를 검토한다.</td><td>2026-11-29T16:25:30+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>공급 경계</td><td>integrated</td></tr><tr><td>계산에 사용한 자료</td><td>{&quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;revision&quot;: &quot;A&quot;, &quot;modified&quot;: false, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c&quot;, &quot;sections&quot;: {&quot;drive&quot;: &quot;e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89&quot;, &quot;dc_source&quot;: &quot;66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5&quot;, &quot;driveline&quot;: &quot;1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090&quot;}, &quot;section_sources&quot;: {&quot;drive&quot;: &quot;8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd&quot;, &quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;, &quot;driveline&quot;: &quot;ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98&quot;}, &quot;origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;drive&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;, &quot;revision&quot;: &quot;1.0&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;dc_source&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;driveline&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;synthetic vehicle / reducer example&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}}}</td></tr><tr><td>실물 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;boundary&quot;: &quot;integrated&quot;,
+  &quot;customer&quot;: &quot;합성 RFQ 고객&quot;,
+  &quot;rfq_id&quot;: &quot;DEMO-RFQ-INTEGRATED&quot;,
+  &quot;revision&quot;: &quot;A&quot;,
+  &quot;design&quot;: {
+    &quot;name&quot;: &quot;합성 2.5 kW 컨버터 대안&quot;,
+    &quot;changes&quot;: {
+      &quot;lv_max_output_W&quot;: 2500
+    }
+  },
+  &quot;components&quot;: [
+    &quot;traction_inverter&quot;,
+    &quot;motor&quot;,
+    &quot;reducer&quot;,
+    &quot;hv_lv_dcdc&quot;
+  ],
+  &quot;lv_converter&quot;: {
+    &quot;input_range_V&quot;: [
+      450.0,
+      720.0
+    ],
+    &quot;output_range_V&quot;: [
+      12.0,
+      16.0
+    ],
+    &quot;max_output_W&quot;: 1000.0,
+    &quot;max_output_A&quot;: 180.0,
+    &quot;efficiency&quot;: 0.92,
+    &quot;basis&quot;: &quot;합성 HV→LV 정상상태 정효율 모델&quot;
+  },
+  &quot;lines&quot;: [
+    {
+      &quot;id&quot;: &quot;OP-1&quot;,
+      &quot;scope&quot;: &quot;static&quot;,
+      &quot;evidence_ref&quot;: &quot;DEMO-RFQ-01 / A&quot;,
+      &quot;text&quot;: &quot;공유 600 V 단자에서 감속기 출력축 900 N·m 및 1,000 rpm과 LV 14 V, 1,400 W 동시 공급.&quot;,
+      &quot;mode&quot;: &quot;traction_and_lv&quot;,
+      &quot;traction&quot;: {
+        &quot;dc_terminal_V&quot;: 600.0,
+        &quot;output_speed_rpm&quot;: 1000.0,
+        &quot;output_torque_Nm&quot;: 900.0,
+        &quot;oil_temp_C&quot;: 65.0,
+        &quot;output_port&quot;: &quot;single-speed gearbox output shaft (differential input)&quot;
+      },
+      &quot;lv_output_V&quot;: 14.0,
+      &quot;lv_output_W&quot;: 1400.0
+    }
+  ],
+  &quot;commercial&quot;: {
+    &quot;schema&quot;: &quot;twb-rfq-revenue/1&quot;,
+    &quot;origin&quot;: &quot;synthetic&quot;,
+    &quot;currency&quot;: &quot;KRW&quot;,
+    &quot;amount_scale&quot;: 1000000,
+    &quot;baseline&quot;: {
+      &quot;start&quot;: &quot;2025-01-01&quot;,
+      &quot;end&quot;: &quot;2025-12-31&quot;,
+      &quot;revenue&quot;: &quot;100&quot;,
+      &quot;source&quot;: &quot;사내 원장 검증용 식별자&quot;
+    },
+    &quot;target&quot;: {
+      &quot;start&quot;: &quot;2026-01-01&quot;,
+      &quot;end&quot;: &quot;2026-12-31&quot;
+    },
+    &quot;confirmed&quot;: [
+      {
+        &quot;amount&quot;: &quot;160&quot;,
+        &quot;id&quot;: &quot;EX-PO-01&quot;,
+        &quot;source&quot;: &quot;합성 확정 건의 2026년 인도 일정 A&quot;
+      }
+    ],
+    &quot;open&quot;: [
+      {
+        &quot;calloff_units&quot;: 120,
+        &quot;id&quot;: &quot;EX-RFQ-A&quot;,
+        &quot;open_units&quot;: 200,
+        &quot;source&quot;: &quot;합성 RFQ A 미수주 잔량·해당 연도 인도 상한·제시 단가&quot;,
+        &quot;unit_price&quot;: &quot;1000000&quot;
+      },
+      {
+        &quot;calloff_units&quot;: 80,
+        &quot;id&quot;: &quot;EX-RFQ-B&quot;,
+        &quot;open_units&quot;: 100,
+        &quot;source&quot;: &quot;합성 RFQ B 미수주 잔량·해당 연도 인도 상한·제시 단가&quot;,
+        &quot;unit_price&quot;: &quot;500000&quot;
+      }
+    ]
+  }
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;drive&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    }
+  },
+  &quot;dc_source&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;limits&quot;: {
+        &quot;discharge_power_max_W&quot;: 200000.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;charge_current_max_A&quot;: 200.0
+      },
+      &quot;impedance&quot;: {
+        &quot;R_mohm&quot;: 25.0,
+        &quot;L_uH&quot;: 2.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      }
+    }
+  },
+  &quot;driveline&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;synthetic vehicle / reducer example&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;rom&quot;: {
+        &quot;Jm_kgm2&quot;: 0.04,
+        &quot;J_out_kgm2&quot;: 200.0,
+        &quot;k_out_Nm_per_rad&quot;: 12000.0,
+        &quot;c_out_Nms_per_rad&quot;: 30.0,
+        &quot;ratio&quot;: 9.0,
+        &quot;wheel_radius_m&quot;: 0.33,
+        &quot;contact&quot;: &quot;maintained&quot;,
+        &quot;backlash_out_rad&quot;: null,
+        &quot;basis&quot;: &quot;synthetic two-inertia ROM (1800 kg, r 0.33 m, two half-shafts) - replace with an FRF-identified / validated torsional model&quot;
+      },
+      &quot;reducer&quot;: {
+        &quot;ratio&quot;: 9.0,
+        &quot;output_boundary&quot;: &quot;single-speed gearbox output shaft (differential input)&quot;,
+        &quot;speed_rpm&quot;: [
+          0.0,
+          16000.0
+        ],
+        &quot;torque_Nm&quot;: [
+          0.0,
+          400.0
+        ],
+        &quot;oil_temp_C&quot;: [
+          20.0,
+          120.0
+        ],
+        &quot;eta_forward&quot;: 0.975,
+        &quot;eta_reverse&quot;: 0.97,
+        &quot;drag_coeffs&quot;: [
+          0.15,
+          0.0002,
+          0.0
+        ],
+        &quot;basis&quot;: &quot;synthetic example (declare supplier map / directional test data)&quot;
+      }
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;software&quot;: &quot;0.6.0&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;dirty&quot;: false, &quot;python&quot;: &quot;3.12.14&quot;, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;}</pre>
+<p>실행 SHA-256 <code>d8b2757814339c0f9223df58623f6633a01d7ebd1b7000e64d728b9aee584bf8</code></p></details></article><article><p class="kicker">공급 범위·고객 RFQ · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?</h2>
+<p><strong>위반 (FAIL)</strong> · 컨버터 통합 시스템 · 요구 1건 · 요구 위반 1건</p>
+<p>재계산 필요 · sections.drive, sections.driveline, request.input.commercial, request.input.components, request.input.design.name, request.input.lines[0].charge, request.input.lines[0].evidence_ref, request.input.lines[0].id, request.input.lines[0].mode, request.input.lines[0].next_test, request.input.lines[0].text, request.input.lines[0].traction, request.input.lv_converter.basis, request.input.lv_converter.efficiency, request.input.lv_converter.input_range_V[0], request.input.lv_converter.input_range_V[1], request.input.lv_converter.max_output_A, request.input.lv_converter.max_output_W, request.input.obc, request.input.pdu, request.input.rfq_id</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>OP-1 · LV 컨버터 출력 전력</td><td>요구 위반</td></tr><tr><td>OP-1 · LV 컨버터 출력 전력 · 계산·확인값 (W)</td><td>1400</td></tr><tr><td>OP-1 · LV 컨버터 출력 전력 · 상한 ≤ (W)</td><td>1000</td></tr><tr><td>OP-1 · 요구 판정</td><td>요구 위반</td></tr><tr><td>OP-1 · LV 출력 전력 (W)</td><td>1400</td></tr><tr><td>OP-1 · 요구 출력축 기계출력 (W)</td><td>94247.78</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W, 양수 방전)</td><td>101783.8</td></tr><tr><td>OP-1 · 계산한 제어점의 공급축 토크 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 제공 포트 간 총 손실 (W)</td><td>6136.021</td></tr><tr><td>OP-1 · 고객 요구</td><td>공유 600 V 단자에서 감속기 출력축 900 N·m 및 1,000 rpm과 LV 14 V, 1,400 W 동시 공급.</td></tr><tr><td>OP-1 · 운전 모드</td><td>구동·저전압 동시 공급</td></tr><tr><td>OP-1 · 시간 범위</td><td>지정 온도의 정적 운전점</td></tr><tr><td>OP-1 · 요구 지속시간 (s)</td><td>미확정</td></tr><tr><td>OP-1 · 포트</td><td>[&quot;구동 분기와 LV 컨버터가 공유하는 HV DC 단자&quot;, &quot;인버터 HV DC 단자 평균 전력&quot;, &quot;감속기 출력축&quot;, &quot;HV→LV DC/DC가 공급하는 LV 단자&quot;]</td></tr><tr><td>OP-1 · 고객 근거 참조</td><td>DEMO-RFQ-01 / A</td></tr><tr><td>OP-1 · 적용 가정</td><td>[&quot;지정한 조건의 정상상태 기본파 운전점&quot;, &quot;기어비 9 (모터/출력축), 오일 65 °C, 출력 포트 single-speed gearbox output shaft (differential input).&quot;, &quot;정방향 치합 효율 0.975, 역방향 0.97. 속도·토크의 곱으로 동력 방향을 정하고 모터측 회전 손실을 더합니다.&quot;, &quot;최소전류 제어, 기본파 모터축 토크. 지정한 인버터 단자 전압에서 판정합니다.&quot;, &quot;동시 LV 부하 1400 W / 14 V, HV→LV 효율 0.92.&quot;]</td></tr><tr><td>OP-1 · 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>OP-1 · 다음 조치</td><td>[&quot;위반한 한계 또는 부품 구성을 바꾸고 같은 고객 조건에서 다시 평가하세요.&quot;]</td></tr><tr><td>OP-1 · DC 전력 상한에서의 전류 (A, 양수 방전)</td><td>169.6397</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W)</td><td>101783.8</td></tr><tr><td>OP-1 · 순 DC 전력 하한 (W)</td><td>101783.8</td></tr><tr><td>OP-1 · 인버터 DC 단자 전압 (V)</td><td>600</td></tr><tr><td>OP-1 · 공급 경계의 효율 (0–1)</td><td>0.9397151</td></tr><tr><td>OP-1 · 감속기 회전 손실 (W)</td><td>319.0245</td></tr><tr><td>OP-1 · 기어비 (모터/출력축)</td><td>9</td></tr><tr><td>OP-1 · LV 컨버터 손실 (W)</td><td>121.7391</td></tr><tr><td>OP-1 · LV 컨버터 효율 (0–1)</td><td>0.92</td></tr><tr><td>OP-1 · LV 컨버터 HV측 입력 전력 (W)</td><td>1521.739</td></tr><tr><td>OP-1 · LV 출력 단자 전압 (V)</td><td>14</td></tr><tr><td>OP-1 · LV 출력 단자 전류 (A)</td><td>100</td></tr><tr><td>OP-1 · 모터축 기계출력 (W)</td><td>96983.41</td></tr><tr><td>OP-1 · 모터축 속도 (rpm)</td><td>9000</td></tr><tr><td>OP-1 · 모터축 토크 (N·m)</td><td>102.9026</td></tr><tr><td>OP-1 · 감속기 오일 온도 (°C)</td><td>65</td></tr><tr><td>OP-1 · 출력 포트 요구 속도 (rpm)</td><td>1000</td></tr><tr><td>OP-1 · 출력 포트 요구 토크 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 감속기 손실 (W)</td><td>2735.634</td></tr><tr><td>OP-1 · 구동 인버터의 DC 단자 전력 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 상한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 하한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 계산한 제어점의 상 피크 전류 (A)</td><td>206.6215</td></tr><tr><td>OP-1 · 계산한 제어점의 모터축 토크 (N·m)</td><td>102.9026</td></tr><tr><td>OP-1 · 계산한 제어점의 전압 여유 (V)</td><td>5.684342e-14</td></tr><tr><td>OP-1 · 요구 측정 포트 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 요구 측정 포트 · 계산·관측</td><td>single-speed gearbox output shaft (differential input)</td></tr><tr><td>OP-1 · 요구 측정 포트 · 요구 기준</td><td>single-speed gearbox output shaft (differential input)</td></tr><tr><td>OP-1 · 요구 측정 포트 · 근거</td><td></td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 계산·관측 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 요구 기준 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 근거</td><td></td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 계산·관측</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 요구 기준</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 근거</td><td>해당 조건에서 모터축에 필요한 토크와 전원의 계산 근거를 기록했습니다.</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 계산·관측 (N·m)</td><td>900</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 요구 기준 (N·m)</td><td>900</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 근거</td><td>수치 수렴 기준을 통과한 운전점 중 가장 큰 출력축 잔차를 표시했습니다.</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 계산·관측 (V)</td><td>600</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 요구 기준 (V)</td><td>[450, 720]</td></tr><tr><td>OP-1 · 컨버터 HV 입력 적용 전압 · 근거</td><td></td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 판정</td><td>충족</td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 계산·관측 (V)</td><td>14</td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 요구 기준 (V)</td><td>[12, 16]</td></tr><tr><td>OP-1 · LV 출력 전압 범위 · 근거</td><td></td></tr><tr><td>OP-1 · LV 컨버터 출력 전력 · 근거</td><td></td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 계산·관측 (A)</td><td>100</td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 요구 기준 (A)</td><td>180</td></tr><tr><td>OP-1 · LV 컨버터 출력 전류 · 근거</td><td></td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 계산·관측 (1)</td><td>0.92</td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 요구 기준 (1)</td><td>미확정</td></tr><tr><td>OP-1 · 단방향 HV→LV 정효율 모델 · 근거</td><td></td></tr><tr><td>OP-1 · DC 방전 전력 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전력 · 계산·관측 (W)</td><td>101783.8</td></tr><tr><td>OP-1 · DC 방전 전력 · 요구 기준 (W)</td><td>200000</td></tr><tr><td>OP-1 · DC 방전 전력 · 근거</td><td></td></tr><tr><td>OP-1 · DC 방전 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전류 · 계산·관측 (A)</td><td>169.6397</td></tr><tr><td>OP-1 · DC 방전 전류 · 요구 기준 (A)</td><td>400</td></tr><tr><td>OP-1 · DC 방전 전류 · 근거</td><td></td></tr><tr><td>RFQ 번호</td><td>DEMO-RFQ-INTEGRATED</td></tr><tr><td>고객 요구 개정</td><td>A</td></tr><tr><td>고객</td><td>합성 RFQ 고객</td></tr><tr><td>제안 설계</td><td>합성 1 kW 컨버터 기준안</td></tr><tr><td>공급 경계</td><td>컨버터 통합 시스템</td></tr><tr><td>기술 종합</td><td>위반</td></tr><tr><td>제품 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>명시한 공급 부품</td><td>구동 인버터 · 구동 모터 · 감속기 · HV→LV 컨버터</td></tr><tr><td>프로젝트 자료 분류</td><td>합성 예시 자료</td></tr><tr><td>내부 사업 검토 · 매출 목표 상태</td><td>CONDITIONAL_TARGET</td></tr><tr><td>내부 사업 검토 · 사업 자료 분류</td><td>합성 자료</td></tr><tr><td>내부 사업 검토 · 목표 충족 조건</td><td>합성 예제 · 확정 납품 예정액에 미수주분을 전량 수주·납품하는 조건을 더하면 목표에 도달합니다.</td></tr><tr><td>내부 사업 검토 · 기준 기간</td><td>{&quot;start&quot;: &quot;2025-01-01&quot;, &quot;end&quot;: &quot;2025-12-31&quot;}</td></tr><tr><td>내부 사업 검토 · 목표 기간</td><td>{&quot;start&quot;: &quot;2026-01-01&quot;, &quot;end&quot;: &quot;2026-12-31&quot;}</td></tr><tr><td>내부 사업 검토 · 기준 매출 원장 출처</td><td>사내 원장 검증용 식별자</td></tr><tr><td>내부 사업 검토 · 필요한 사업 자료</td><td>[]</td></tr><tr><td>내부 사업 검토 · 사업 가정</td><td>[&quot;기준 실적과 비교 대상은 같은 사업·매출 인식 범위, 같은 통화와 비교 가능한 길이의 기간입니다.&quot;, &quot;확정 금액은 목표 기간에 납품·매출 인식할 근거가 있는 수주분입니다. 과거 기준 매출을 자동 이월하지 않습니다.&quot;, &quot;미수주 시나리오는 RFQ별 잔여 수량과 목표 기간 인도 요청 가능 수량 중 작은 쪽 전량을 제시 단가에 판매하는 조건입니다.&quot;, &quot;각 발주·잔여 RFQ 행의 물량은 서로 겹치지 않고 함께 납품 가능하다는 시나리오입니다. 공용 생산 여력은 별도 확인합니다.&quot;, &quot;예상 주문 확률, 환율 변환, 수주 보장, 앱 도입의 인과 효과는 산정 대상에서 제외합니다.&quot;]</td></tr><tr><td>내부 사업 검토 · 다음 영업 확인</td><td>[&quot;단독 필요 수량과 다른 건을 전량 수주할 때 필요한 수량을 고객 인도 일정·공용 생산 여력과 대조하세요.&quot;]</td></tr><tr><td>내부 사업 검토 · 기준 기간 인식 매출 (KRW)</td><td>100000000</td></tr><tr><td>내부 사업 검토 · 비교 기간 3배 목표 (KRW)</td><td>300000000</td></tr><tr><td>내부 사업 검토 · 목표 기간 확정 납품 예정액 (KRW)</td><td>160000000</td></tr><tr><td>내부 사업 검토 · 확정분 기준 추가 필요액 (KRW)</td><td>140000000</td></tr><tr><td>내부 사업 검토 · 미수주분 전량 수주·납품 시 추가액 (KRW)</td><td>160000000</td></tr><tr><td>내부 사업 검토 · 전량 수주·납품 조건의 합계 (KRW)</td><td>320000000</td></tr><tr><td>내부 사업 검토 · 전량 수주·납품 후 잔여 부족액 (KRW)</td><td>0</td></tr><tr><td>내부 사업 검토 · EX-PO-01 · 확정 납품 예정액 (KRW)</td><td>160000000</td></tr><tr><td>내부 사업 검토 · EX-PO-01 · 원장 출처</td><td>합성 확정 건의 2026년 인도 일정 A</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 미수주 잔량</td><td>200</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 목표 기간 인도 상한 수량</td><td>120</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 가정 단가 (KRW/개)</td><td>1000000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 기간 내 조건부 공급량</td><td>120</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 매출 상한 (KRW)</td><td>120000000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 단독 목표 달성 필요 수량</td><td>140</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 단독 목표 달성 가능 여부</td><td>False</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 수량·단가 출처</td><td>합성 RFQ A 미수주 잔량·해당 연도 인도 상한·제시 단가</td></tr><tr><td>내부 사업 검토 · EX-RFQ-A · 다른 RFQ 전량 수주 시 필요한 수량</td><td>100</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 미수주 잔량</td><td>100</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 목표 기간 인도 상한 수량</td><td>80</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 가정 단가 (KRW/개)</td><td>500000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 기간 내 조건부 공급량</td><td>80</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 매출 상한 (KRW)</td><td>40000000</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 단독 목표 달성 필요 수량</td><td>280</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 단독 목표 달성 가능 여부</td><td>False</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 수량·단가 출처</td><td>합성 RFQ B 미수주 잔량·해당 연도 인도 상한·제시 단가</td></tr><tr><td>내부 사업 검토 · EX-RFQ-B · 다른 RFQ 전량 수주 시 필요한 수량</td><td>40</td></tr></tbody></table><p>위반한 한계 또는 부품 구성을 바꾸고 같은 고객 조건에서 다시 평가하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>판단 보류</td><td>합성 1 kW 컨버터 기준안</td><td>독립 벤치 시험 후 고객 확약 범위를 검토한다.</td><td>2026-11-29T16:25:29+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>공급 경계</td><td>integrated</td></tr><tr><td>계산에 사용한 자료</td><td>{&quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;revision&quot;: &quot;A&quot;, &quot;modified&quot;: false, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c&quot;, &quot;sections&quot;: {&quot;drive&quot;: &quot;e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89&quot;, &quot;dc_source&quot;: &quot;66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5&quot;, &quot;driveline&quot;: &quot;1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090&quot;}, &quot;section_sources&quot;: {&quot;drive&quot;: &quot;8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd&quot;, &quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;, &quot;driveline&quot;: &quot;ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98&quot;}, &quot;origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;drive&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;, &quot;revision&quot;: &quot;1.0&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;dc_source&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;driveline&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;synthetic vehicle / reducer example&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}}}</td></tr><tr><td>실물 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;boundary&quot;: &quot;integrated&quot;,
+  &quot;customer&quot;: &quot;합성 RFQ 고객&quot;,
+  &quot;rfq_id&quot;: &quot;DEMO-RFQ-INTEGRATED&quot;,
+  &quot;revision&quot;: &quot;A&quot;,
+  &quot;design&quot;: {
+    &quot;name&quot;: &quot;합성 1 kW 컨버터 기준안&quot;,
+    &quot;changes&quot;: {}
+  },
+  &quot;components&quot;: [
+    &quot;traction_inverter&quot;,
+    &quot;motor&quot;,
+    &quot;reducer&quot;,
+    &quot;hv_lv_dcdc&quot;
+  ],
+  &quot;lv_converter&quot;: {
+    &quot;input_range_V&quot;: [
+      450.0,
+      720.0
+    ],
+    &quot;output_range_V&quot;: [
+      12.0,
+      16.0
+    ],
+    &quot;max_output_W&quot;: 1000.0,
+    &quot;max_output_A&quot;: 180.0,
+    &quot;efficiency&quot;: 0.92,
+    &quot;basis&quot;: &quot;합성 HV→LV 정상상태 정효율 모델&quot;
+  },
+  &quot;lines&quot;: [
+    {
+      &quot;id&quot;: &quot;OP-1&quot;,
+      &quot;scope&quot;: &quot;static&quot;,
+      &quot;evidence_ref&quot;: &quot;DEMO-RFQ-01 / A&quot;,
+      &quot;text&quot;: &quot;공유 600 V 단자에서 감속기 출력축 900 N·m 및 1,000 rpm과 LV 14 V, 1,400 W 동시 공급.&quot;,
+      &quot;mode&quot;: &quot;traction_and_lv&quot;,
+      &quot;traction&quot;: {
+        &quot;dc_terminal_V&quot;: 600.0,
+        &quot;output_speed_rpm&quot;: 1000.0,
+        &quot;output_torque_Nm&quot;: 900.0,
+        &quot;oil_temp_C&quot;: 65.0,
+        &quot;output_port&quot;: &quot;single-speed gearbox output shaft (differential input)&quot;
+      },
+      &quot;lv_output_V&quot;: 14.0,
+      &quot;lv_output_W&quot;: 1400.0
+    }
+  ],
+  &quot;commercial&quot;: {
+    &quot;schema&quot;: &quot;twb-rfq-revenue/1&quot;,
+    &quot;origin&quot;: &quot;synthetic&quot;,
+    &quot;currency&quot;: &quot;KRW&quot;,
+    &quot;amount_scale&quot;: 1000000,
+    &quot;baseline&quot;: {
+      &quot;start&quot;: &quot;2025-01-01&quot;,
+      &quot;end&quot;: &quot;2025-12-31&quot;,
+      &quot;revenue&quot;: &quot;100&quot;,
+      &quot;source&quot;: &quot;사내 원장 검증용 식별자&quot;
+    },
+    &quot;target&quot;: {
+      &quot;start&quot;: &quot;2026-01-01&quot;,
+      &quot;end&quot;: &quot;2026-12-31&quot;
+    },
+    &quot;confirmed&quot;: [
+      {
+        &quot;amount&quot;: &quot;160&quot;,
+        &quot;id&quot;: &quot;EX-PO-01&quot;,
+        &quot;source&quot;: &quot;합성 확정 건의 2026년 인도 일정 A&quot;
+      }
+    ],
+    &quot;open&quot;: [
+      {
+        &quot;calloff_units&quot;: 120,
+        &quot;id&quot;: &quot;EX-RFQ-A&quot;,
+        &quot;open_units&quot;: 200,
+        &quot;source&quot;: &quot;합성 RFQ A 미수주 잔량·해당 연도 인도 상한·제시 단가&quot;,
+        &quot;unit_price&quot;: &quot;1000000&quot;
+      },
+      {
+        &quot;calloff_units&quot;: 80,
+        &quot;id&quot;: &quot;EX-RFQ-B&quot;,
+        &quot;open_units&quot;: 100,
+        &quot;source&quot;: &quot;합성 RFQ B 미수주 잔량·해당 연도 인도 상한·제시 단가&quot;,
+        &quot;unit_price&quot;: &quot;500000&quot;
+      }
+    ]
+  }
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;drive&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    }
+  },
+  &quot;dc_source&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;limits&quot;: {
+        &quot;discharge_power_max_W&quot;: 200000.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;charge_current_max_A&quot;: 200.0
+      },
+      &quot;impedance&quot;: {
+        &quot;R_mohm&quot;: 25.0,
+        &quot;L_uH&quot;: 2.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      }
+    }
+  },
+  &quot;driveline&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;synthetic vehicle / reducer example&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;rom&quot;: {
+        &quot;Jm_kgm2&quot;: 0.04,
+        &quot;J_out_kgm2&quot;: 200.0,
+        &quot;k_out_Nm_per_rad&quot;: 12000.0,
+        &quot;c_out_Nms_per_rad&quot;: 30.0,
+        &quot;ratio&quot;: 9.0,
+        &quot;wheel_radius_m&quot;: 0.33,
+        &quot;contact&quot;: &quot;maintained&quot;,
+        &quot;backlash_out_rad&quot;: null,
+        &quot;basis&quot;: &quot;synthetic two-inertia ROM (1800 kg, r 0.33 m, two half-shafts) - replace with an FRF-identified / validated torsional model&quot;
+      },
+      &quot;reducer&quot;: {
+        &quot;ratio&quot;: 9.0,
+        &quot;output_boundary&quot;: &quot;single-speed gearbox output shaft (differential input)&quot;,
+        &quot;speed_rpm&quot;: [
+          0.0,
+          16000.0
+        ],
+        &quot;torque_Nm&quot;: [
+          0.0,
+          400.0
+        ],
+        &quot;oil_temp_C&quot;: [
+          20.0,
+          120.0
+        ],
+        &quot;eta_forward&quot;: 0.975,
+        &quot;eta_reverse&quot;: 0.97,
+        &quot;drag_coeffs&quot;: [
+          0.15,
+          0.0002,
+          0.0
+        ],
+        &quot;basis&quot;: &quot;synthetic example (declare supplier map / directional test data)&quot;
+      }
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;software&quot;: &quot;0.6.0&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;dirty&quot;: false, &quot;python&quot;: &quot;3.12.14&quot;, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;}</pre>
+<p>실행 SHA-256 <code>4267ea8ed79a3cccf98eb9b6e316f35caf157147cd614a8a06839b2473f6eb4e</code></p></details></article><article><p class="kicker">공급 범위·고객 RFQ · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?</h2>
+<p><strong>충족 (PASS)</strong> · 감속기 포함 e-axle · 요구 1건 · 모델 조건 충족 1건</p>
+<p>재계산 필요 · sections.drive, sections.driveline, request.input.boundary, request.input.components, request.input.design.name, request.input.lines[0].charge, request.input.lines[0].dc_terminal_V, request.input.lines[0].evidence_ref, request.input.lines[0].id, request.input.lines[0].lv_output_V, request.input.lines[0].lv_output_W, request.input.lines[0].mode, request.input.lines[0].next_test, request.input.lines[0].oil_temp_C, request.input.lines[0].output_port, request.input.lines[0].output_speed_rpm, request.input.lines[0].output_torque_Nm, request.input.lines[0].text, request.input.lv_converter, request.input.obc, request.input.pdu, request.input.rfq_id</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>OP-1 · 요구 판정</td><td>모델 조건 충족</td></tr><tr><td>OP-1 · 계산한 제어점의 공급축 토크 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 출력 포트 요구 속도 (rpm)</td><td>1000</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W, 양수 방전)</td><td>100262.1</td></tr><tr><td>OP-1 · 제공 포트 간 총 손실 (W)</td><td>6014.282</td></tr><tr><td>OP-1 · 고객 요구</td><td>감속기 출력축 1,000 rpm에서 900 N·m, 인버터 단자 600 V, 오일 65 °C.</td></tr><tr><td>OP-1 · 운전 모드</td><td>미확정</td></tr><tr><td>OP-1 · 시간 범위</td><td>지정 온도의 정적 운전점</td></tr><tr><td>OP-1 · 요구 지속시간 (s)</td><td>미확정</td></tr><tr><td>OP-1 · 포트</td><td>[&quot;인버터 HV DC 단자 평균 전력&quot;, &quot;감속기 출력축&quot;]</td></tr><tr><td>OP-1 · 고객 근거 참조</td><td>DEMO-RFQ-01 / A</td></tr><tr><td>OP-1 · 적용 가정</td><td>[&quot;지정한 조건의 정상상태 기본파 운전점&quot;, &quot;기어비 9 (모터/출력축), 오일 65 °C, 출력 포트 single-speed gearbox output shaft (differential input).&quot;, &quot;정방향 치합 효율 0.975, 역방향 0.97. 속도·토크의 곱으로 동력 방향을 정하고 모터측 회전 손실을 더합니다.&quot;, &quot;최소전류 제어, 기본파 모터축 토크. 지정한 인버터 단자 전압에서 판정합니다.&quot;]</td></tr><tr><td>OP-1 · 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>OP-1 · 다음 조치</td><td>[&quot;시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.&quot;]</td></tr><tr><td>OP-1 · DC 전력 상한에서의 전류 (A, 양수 방전)</td><td>167.1034</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 순 DC 전력 하한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 인버터 DC 단자 전압 (V)</td><td>600</td></tr><tr><td>OP-1 · 공급 경계의 효율 (0–1)</td><td>0.9400144</td></tr><tr><td>OP-1 · 감속기 회전 손실 (W)</td><td>319.0245</td></tr><tr><td>OP-1 · 기어비 (모터/출력축)</td><td>9</td></tr><tr><td>OP-1 · 모터축 기계출력 (W)</td><td>96983.41</td></tr><tr><td>OP-1 · 모터축 속도 (rpm)</td><td>9000</td></tr><tr><td>OP-1 · 모터축 토크 (N·m)</td><td>102.9026</td></tr><tr><td>OP-1 · 감속기 오일 온도 (°C)</td><td>65</td></tr><tr><td>OP-1 · 요구 출력축 기계출력 (W)</td><td>94247.78</td></tr><tr><td>OP-1 · 출력 포트 요구 토크 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 감속기 손실 (W)</td><td>2735.634</td></tr><tr><td>OP-1 · 구동 인버터의 DC 단자 전력 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 상한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 하한 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · 계산한 제어점의 상 피크 전류 (A)</td><td>206.6215</td></tr><tr><td>OP-1 · 계산한 제어점의 모터축 토크 (N·m)</td><td>102.9026</td></tr><tr><td>OP-1 · 계산한 제어점의 전압 여유 (V)</td><td>5.684342e-14</td></tr><tr><td>OP-1 · 요구 측정 포트 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 요구 측정 포트 · 계산·관측</td><td>single-speed gearbox output shaft (differential input)</td></tr><tr><td>OP-1 · 요구 측정 포트 · 요구 기준</td><td>single-speed gearbox output shaft (differential input)</td></tr><tr><td>OP-1 · 요구 측정 포트 · 근거</td><td></td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 계산·관측 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 요구 기준 (N·m)</td><td>900</td></tr><tr><td>OP-1 · 같은 감속기 모델의 정방향 출력 검산 · 근거</td><td></td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 계산·관측</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 요구 기준</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 근거</td><td>해당 조건에서 모터축에 필요한 토크와 전원의 계산 근거를 기록했습니다.</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 계산·관측 (N·m)</td><td>900</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 요구 기준 (N·m)</td><td>900</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 근거</td><td>수치 수렴 기준을 통과한 운전점 중 가장 큰 출력축 잔차를 표시했습니다.</td></tr><tr><td>OP-1 · DC 방전 전력 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전력 · 계산·관측 (W)</td><td>100262.1</td></tr><tr><td>OP-1 · DC 방전 전력 · 요구 기준 (W)</td><td>200000</td></tr><tr><td>OP-1 · DC 방전 전력 · 근거</td><td></td></tr><tr><td>OP-1 · DC 방전 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전류 · 계산·관측 (A)</td><td>167.1034</td></tr><tr><td>OP-1 · DC 방전 전류 · 요구 기준 (A)</td><td>400</td></tr><tr><td>OP-1 · DC 방전 전류 · 근거</td><td></td></tr><tr><td>RFQ 번호</td><td>DEMO-RFQ-E_AXLE</td></tr><tr><td>고객 요구 개정</td><td>A</td></tr><tr><td>고객</td><td>합성 RFQ 고객</td></tr><tr><td>제안 설계</td><td>합성 기준안</td></tr><tr><td>공급 경계</td><td>감속기 포함 e-axle</td></tr><tr><td>기술 종합</td><td>충족</td></tr><tr><td>제품 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>프로젝트 자료 분류</td><td>합성 예시 자료</td></tr></tbody></table><p>시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>판단 보류</td><td>합성 기준안</td><td>독립 벤치 시험 후 고객 확약 범위를 검토한다.</td><td>2026-11-29T16:25:29+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>공급 경계</td><td>e_axle</td></tr><tr><td>계산에 사용한 자료</td><td>{&quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;revision&quot;: &quot;A&quot;, &quot;modified&quot;: false, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c&quot;, &quot;sections&quot;: {&quot;drive&quot;: &quot;e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89&quot;, &quot;dc_source&quot;: &quot;66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5&quot;, &quot;driveline&quot;: &quot;1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090&quot;}, &quot;section_sources&quot;: {&quot;drive&quot;: &quot;8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd&quot;, &quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;, &quot;driveline&quot;: &quot;ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98&quot;}, &quot;origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;drive&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;, &quot;revision&quot;: &quot;1.0&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;dc_source&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;driveline&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;synthetic vehicle / reducer example&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}}}</td></tr><tr><td>실물 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;boundary&quot;: &quot;e_axle&quot;,
+  &quot;customer&quot;: &quot;합성 RFQ 고객&quot;,
+  &quot;rfq_id&quot;: &quot;DEMO-RFQ-E_AXLE&quot;,
+  &quot;revision&quot;: &quot;A&quot;,
+  &quot;design&quot;: {
+    &quot;name&quot;: &quot;합성 기준안&quot;,
+    &quot;changes&quot;: {}
+  },
+  &quot;lines&quot;: [
+    {
+      &quot;id&quot;: &quot;OP-1&quot;,
+      &quot;scope&quot;: &quot;static&quot;,
+      &quot;evidence_ref&quot;: &quot;DEMO-RFQ-01 / A&quot;,
+      &quot;text&quot;: &quot;감속기 출력축 1,000 rpm에서 900 N·m, 인버터 단자 600 V, 오일 65 °C.&quot;,
+      &quot;dc_terminal_V&quot;: 600.0,
+      &quot;output_speed_rpm&quot;: 1000.0,
+      &quot;output_torque_Nm&quot;: 900.0,
+      &quot;oil_temp_C&quot;: 65.0,
+      &quot;output_port&quot;: &quot;single-speed gearbox output shaft (differential input)&quot;
+    }
+  ]
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;drive&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    }
+  },
+  &quot;dc_source&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;limits&quot;: {
+        &quot;discharge_power_max_W&quot;: 200000.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;charge_current_max_A&quot;: 200.0
+      },
+      &quot;impedance&quot;: {
+        &quot;R_mohm&quot;: 25.0,
+        &quot;L_uH&quot;: 2.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      }
+    }
+  },
+  &quot;driveline&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;synthetic vehicle / reducer example&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;rom&quot;: {
+        &quot;Jm_kgm2&quot;: 0.04,
+        &quot;J_out_kgm2&quot;: 200.0,
+        &quot;k_out_Nm_per_rad&quot;: 12000.0,
+        &quot;c_out_Nms_per_rad&quot;: 30.0,
+        &quot;ratio&quot;: 9.0,
+        &quot;wheel_radius_m&quot;: 0.33,
+        &quot;contact&quot;: &quot;maintained&quot;,
+        &quot;backlash_out_rad&quot;: null,
+        &quot;basis&quot;: &quot;synthetic two-inertia ROM (1800 kg, r 0.33 m, two half-shafts) - replace with an FRF-identified / validated torsional model&quot;
+      },
+      &quot;reducer&quot;: {
+        &quot;ratio&quot;: 9.0,
+        &quot;output_boundary&quot;: &quot;single-speed gearbox output shaft (differential input)&quot;,
+        &quot;speed_rpm&quot;: [
+          0.0,
+          16000.0
+        ],
+        &quot;torque_Nm&quot;: [
+          0.0,
+          400.0
+        ],
+        &quot;oil_temp_C&quot;: [
+          20.0,
+          120.0
+        ],
+        &quot;eta_forward&quot;: 0.975,
+        &quot;eta_reverse&quot;: 0.97,
+        &quot;drag_coeffs&quot;: [
+          0.15,
+          0.0002,
+          0.0
+        ],
+        &quot;basis&quot;: &quot;synthetic example (declare supplier map / directional test data)&quot;
+      }
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;software&quot;: &quot;0.6.0&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;dirty&quot;: false, &quot;python&quot;: &quot;3.12.14&quot;, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;}</pre>
+<p>실행 SHA-256 <code>f826d5e84e59aa15acb38ff2687cb388c1c9e3be13c2ce7ba7315e5d6b237432</code></p></details></article><article><p class="kicker">공급 범위·고객 RFQ · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?</h2>
+<p><strong>충족 (PASS)</strong> · 인버터·모터 시스템 · 요구 1건 · 모델 조건 충족 1건</p>
+<p>재계산 필요 · sections.drive, request.input.boundary, request.input.components, request.input.design.name, request.input.lines[0].charge, request.input.lines[0].dc_terminal_V, request.input.lines[0].evidence_ref, request.input.lines[0].id, request.input.lines[0].lv_output_V, request.input.lines[0].lv_output_W, request.input.lines[0].mode, request.input.lines[0].next_test, request.input.lines[0].output_port, request.input.lines[0].shaft_speed_rpm, request.input.lines[0].shaft_torque_Nm, request.input.lines[0].text, request.input.lv_converter, request.input.obc, request.input.pdu, request.input.rfq_id</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>OP-1 · 요구 판정</td><td>모델 조건 충족</td></tr><tr><td>OP-1 · 계산한 제어점의 공급축 토크 (N·m)</td><td>100</td></tr><tr><td>OP-1 · 모터축 속도 (rpm)</td><td>9000</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W, 양수 방전)</td><td>97461.88</td></tr><tr><td>OP-1 · 제공 포트 간 총 손실 (W)</td><td>3214.098</td></tr><tr><td>OP-1 · 고객 요구</td><td>인버터 600 V 단자에서 모터축 9,000 rpm, 100 N·m.</td></tr><tr><td>OP-1 · 운전 모드</td><td>미확정</td></tr><tr><td>OP-1 · 시간 범위</td><td>지정 온도의 정적 운전점</td></tr><tr><td>OP-1 · 요구 지속시간 (s)</td><td>미확정</td></tr><tr><td>OP-1 · 포트</td><td>[&quot;인버터 HV DC 단자 평균 전력&quot;, &quot;모터 기계축&quot;]</td></tr><tr><td>OP-1 · 고객 근거 참조</td><td>DEMO-RFQ-01 / A</td></tr><tr><td>OP-1 · 적용 가정</td><td>[&quot;지정한 조건의 정상상태 기본파 운전점&quot;, &quot;최소전류 제어, 기본파 모터축 토크. 지정한 인버터 단자 전압에서 판정합니다.&quot;]</td></tr><tr><td>OP-1 · 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>OP-1 · 다음 조치</td><td>[&quot;시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.&quot;]</td></tr><tr><td>OP-1 · DC 전력 상한에서의 전류 (A, 양수 방전)</td><td>162.4365</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W)</td><td>97461.88</td></tr><tr><td>OP-1 · 순 DC 전력 하한 (W)</td><td>97461.88</td></tr><tr><td>OP-1 · 인버터 DC 단자 전압 (V)</td><td>600</td></tr><tr><td>OP-1 · 공급 경계의 효율 (0–1)</td><td>0.967022</td></tr><tr><td>OP-1 · 모터축 기계출력 (W)</td><td>94247.78</td></tr><tr><td>OP-1 · 모터축 토크 (N·m)</td><td>100</td></tr><tr><td>OP-1 · 요구 출력축 기계출력 (W)</td><td>94247.78</td></tr><tr><td>OP-1 · 출력 포트 요구 속도 (rpm)</td><td>9000</td></tr><tr><td>OP-1 · 출력 포트 요구 토크 (N·m)</td><td>100</td></tr><tr><td>OP-1 · 구동 인버터의 DC 단자 전력 (W)</td><td>97461.88</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 상한 (W)</td><td>97461.88</td></tr><tr><td>OP-1 · 구동 분기 DC 전력 하한 (W)</td><td>97461.88</td></tr><tr><td>OP-1 · 계산한 제어점의 상 피크 전류 (A)</td><td>201.4349</td></tr><tr><td>OP-1 · 계산한 제어점의 모터축 토크 (N·m)</td><td>100</td></tr><tr><td>OP-1 · 계산한 제어점의 전압 여유 (V)</td><td>0</td></tr><tr><td>OP-1 · 요구 측정 포트 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 요구 측정 포트 · 계산·관측</td><td>motor_shaft</td></tr><tr><td>OP-1 · 요구 측정 포트 · 요구 기준</td><td>motor_shaft</td></tr><tr><td>OP-1 · 요구 측정 포트 · 근거</td><td></td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 계산·관측</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 요구 기준</td><td>미확정</td></tr><tr><td>OP-1 · W1 모터축 운전점·최소전류 제어·요구 정격 · 근거</td><td>해당 조건에서 모터축에 필요한 토크와 전원의 계산 근거를 기록했습니다.</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 판정</td><td>충족</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 계산·관측 (N·m)</td><td>100</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 요구 기준 (N·m)</td><td>100</td></tr><tr><td>OP-1 · W1 전류·전압 해에서 다시 계산한 공급축 출력 토크 · 근거</td><td>수치 수렴 기준을 통과한 운전점 중 가장 큰 출력축 잔차를 표시했습니다.</td></tr><tr><td>OP-1 · DC 방전 전력 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전력 · 계산·관측 (W)</td><td>97461.88</td></tr><tr><td>OP-1 · DC 방전 전력 · 요구 기준 (W)</td><td>200000</td></tr><tr><td>OP-1 · DC 방전 전력 · 근거</td><td></td></tr><tr><td>OP-1 · DC 방전 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전류 · 계산·관측 (A)</td><td>162.4365</td></tr><tr><td>OP-1 · DC 방전 전류 · 요구 기준 (A)</td><td>400</td></tr><tr><td>OP-1 · DC 방전 전류 · 근거</td><td></td></tr><tr><td>RFQ 번호</td><td>DEMO-RFQ-DRIVE_UNIT</td></tr><tr><td>고객 요구 개정</td><td>A</td></tr><tr><td>고객</td><td>합성 RFQ 고객</td></tr><tr><td>제안 설계</td><td>합성 기준안</td></tr><tr><td>공급 경계</td><td>인버터·모터 시스템</td></tr><tr><td>기술 종합</td><td>충족</td></tr><tr><td>제품 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>프로젝트 자료 분류</td><td>합성 예시 자료</td></tr></tbody></table><p>시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>판단 보류</td><td>합성 기준안</td><td>독립 벤치 시험 후 고객 확약 범위를 검토한다.</td><td>2026-11-29T16:25:28+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>공급 경계</td><td>drive_unit</td></tr><tr><td>계산에 사용한 자료</td><td>{&quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;revision&quot;: &quot;A&quot;, &quot;modified&quot;: false, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c&quot;, &quot;sections&quot;: {&quot;drive&quot;: &quot;e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89&quot;, &quot;dc_source&quot;: &quot;66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5&quot;}, &quot;section_sources&quot;: {&quot;drive&quot;: &quot;8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd&quot;, &quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;}, &quot;origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;drive&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;, &quot;revision&quot;: &quot;1.0&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;dc_source&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}}}</td></tr><tr><td>실물 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;boundary&quot;: &quot;drive_unit&quot;,
+  &quot;customer&quot;: &quot;합성 RFQ 고객&quot;,
+  &quot;rfq_id&quot;: &quot;DEMO-RFQ-DRIVE_UNIT&quot;,
+  &quot;revision&quot;: &quot;A&quot;,
+  &quot;design&quot;: {
+    &quot;name&quot;: &quot;합성 기준안&quot;,
+    &quot;changes&quot;: {}
+  },
+  &quot;lines&quot;: [
+    {
+      &quot;id&quot;: &quot;OP-1&quot;,
+      &quot;scope&quot;: &quot;static&quot;,
+      &quot;evidence_ref&quot;: &quot;DEMO-RFQ-01 / A&quot;,
+      &quot;text&quot;: &quot;인버터 600 V 단자에서 모터축 9,000 rpm, 100 N·m.&quot;,
+      &quot;dc_terminal_V&quot;: 600.0,
+      &quot;shaft_speed_rpm&quot;: 9000.0,
+      &quot;shaft_torque_Nm&quot;: 100.0,
+      &quot;output_port&quot;: &quot;motor_shaft&quot;
+    }
+  ]
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;drive&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    }
+  },
+  &quot;dc_source&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;limits&quot;: {
+        &quot;discharge_power_max_W&quot;: 200000.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;charge_current_max_A&quot;: 200.0
+      },
+      &quot;impedance&quot;: {
+        &quot;R_mohm&quot;: 25.0,
+        &quot;L_uH&quot;: 2.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      }
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;software&quot;: &quot;0.6.0&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;dirty&quot;: false, &quot;python&quot;: &quot;3.12.14&quot;, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;}</pre>
+<p>실행 SHA-256 <code>e9ef2329c232126b2b656d2acb2e56a52269385645a6354adcb71e3969d04a76</code></p></details></article><article><p class="kicker">공급 범위·고객 RFQ · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?</h2>
+<p><strong>충족 (PASS)</strong> · 인버터 단품 · 요구 1건 · 모델 조건 충족 1건</p>
+<p>재계산 필요 · sections.controller, sections.module, request.input.boundary, request.input.components, request.input.design.name, request.input.inverter, request.input.lines[0].charge, request.input.lines[0].dc_terminal_V, request.input.lines[0].electrical_frequency_Hz, request.input.lines[0].evidence_ref, request.input.lines[0].id, request.input.lines[0].junction_temp_C, request.input.lines[0].line_line_voltage_rms_V, request.input.lines[0].lv_output_V, request.input.lines[0].lv_output_W, request.input.lines[0].mode, request.input.lines[0].next_test, request.input.lines[0].phase_current_peak_A, request.input.lines[0].signed_power_factor, request.input.lines[0].text, request.input.lv_converter, request.input.obc, request.input.pdu, request.input.rfq_id</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>OP-1 · 요구 판정</td><td>모델 조건 충족</td></tr><tr><td>OP-1 · AC 유효전력 (W)</td><td>52908.98</td></tr><tr><td>OP-1 · 상전류 피크 (A peak)</td><td>200</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W, 양수 방전)</td><td>53722.7</td></tr><tr><td>OP-1 · 제공 포트 간 총 손실 (W)</td><td>813.7259</td></tr><tr><td>OP-1 · 고객 요구</td><td>600 V DC 단자에서 300 Hz, 선간 기본파 240 V RMS, 상전류 200 A 피크, 역률 0.90.</td></tr><tr><td>OP-1 · 운전 모드</td><td>미확정</td></tr><tr><td>OP-1 · 시간 범위</td><td>지정 온도의 정적 운전점</td></tr><tr><td>OP-1 · 요구 지속시간 (s)</td><td>미확정</td></tr><tr><td>OP-1 · 포트</td><td>[&quot;인버터 HV DC 단자 평균 전력&quot;, &quot;균형 3상 AC 단자 기본파 · 선간 RMS 전압과 상 피크 전류&quot;]</td></tr><tr><td>OP-1 · 고객 근거 참조</td><td>DEMO-RFQ-01 / A</td></tr><tr><td>OP-1 · 적용 가정</td><td>[&quot;지정한 조건의 정상상태 기본파 운전점&quot;, &quot;모터 토크·차축 출력은 이 공급 포트의 인수 항목에 포함되지 않는다.&quot;, &quot;인버터 SYNTH_2L_VSI_REF_V1, 기본파 상 피크 전류 정격 600 A, 전압 여유 0.05. 손실은 선택한 모듈의 소자 곡선과 PWM 조건에서 계산합니다.&quot;, &quot;svpwm, 스위칭 10000 Hz, 고정 Tj 100 °C, 기본파 300 Hz&quot;, &quot;부호 있는 역률 0.9에서 진상과 지상을 모두 계산. DC 양수는 방전. 곡선 종류 typical.&quot;, &quot;HV DC 단자 외부의 드라이버 전원 12 W. 공급 포트 효율과 손실은 HV DC↔AC 기준.&quot;]</td></tr><tr><td>OP-1 · 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>OP-1 · 다음 조치</td><td>[&quot;시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.&quot;]</td></tr><tr><td>OP-1 · 상 피크 명령 전압 (V)</td><td>195.9592</td></tr><tr><td>OP-1 · DC 전력 상한에서의 전류 (A, 양수 방전)</td><td>89.53784</td></tr><tr><td>OP-1 · 순 DC 전력 상한 (W)</td><td>53722.7</td></tr><tr><td>OP-1 · 순 DC 전력 하한 (W)</td><td>53722.7</td></tr><tr><td>OP-1 · 인버터 DC 단자 전압 (V)</td><td>600</td></tr><tr><td>OP-1 · 공급 경계의 효율 (0–1)</td><td>0.9848532</td></tr><tr><td>OP-1 · 전기 기본파 주파수 (Hz)</td><td>300</td></tr><tr><td>OP-1 · 외부 드라이버 보조 전력 (W)</td><td>12</td></tr><tr><td>OP-1 · 인버터 손실 상한 (W)</td><td>813.7259</td></tr><tr><td>OP-1 · 인버터 손실 하한 (W)</td><td>813.7259</td></tr><tr><td>OP-1 · 소자 접합 온도 (°C)</td><td>100</td></tr><tr><td>OP-1 · 기본파 선간 전압 (V rms)</td><td>240</td></tr><tr><td>OP-1 · 상전류 실효값 (A rms)</td><td>141.4214</td></tr><tr><td>OP-1 · 기본파 상전압 피크 (V)</td><td>195.9592</td></tr><tr><td>OP-1 · 부호 있는 역률 (1)</td><td>0.9</td></tr><tr><td>OP-1 · 스위칭 주파수 (Hz)</td><td>10000</td></tr><tr><td>OP-1 · 허용 상 피크 전압 (V)</td><td>329.0897</td></tr><tr><td>OP-1 · 기본파 상 피크 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 기본파 상 피크 전류 · 계산·관측 (A)</td><td>200</td></tr><tr><td>OP-1 · 기본파 상 피크 전류 · 요구 기준 (A)</td><td>600</td></tr><tr><td>OP-1 · 기본파 상 피크 전류 · 근거</td><td></td></tr><tr><td>OP-1 · 기본파 모델 주파수 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 기본파 모델 주파수 · 계산·관측 (Hz)</td><td>300</td></tr><tr><td>OP-1 · 기본파 모델 주파수 · 요구 기준 (Hz)</td><td>[20, 1200]</td></tr><tr><td>OP-1 · 기본파 모델 주파수 · 근거</td><td></td></tr><tr><td>OP-1 · 변조 여유를 뺀 상 피크 명령 전압 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 변조 여유를 뺀 상 피크 명령 전압 · 계산·관측 (V)</td><td>195.9592</td></tr><tr><td>OP-1 · 변조 여유를 뺀 상 피크 명령 전압 · 요구 기준 (V)</td><td>329.0897</td></tr><tr><td>OP-1 · 변조 여유를 뺀 상 피크 명령 전압 · 근거</td><td></td></tr><tr><td>OP-1 · 소자 손실 곡선 적용성 · 판정</td><td>충족</td></tr><tr><td>OP-1 · 소자 손실 곡선 적용성 · 계산·관측</td><td>미확정</td></tr><tr><td>OP-1 · 소자 손실 곡선 적용성 · 요구 기준</td><td>미확정</td></tr><tr><td>OP-1 · 소자 손실 곡선 적용성 · 근거</td><td>입력 전압·전류·온도에서 진상과 지상 전류의 손실을 계산했습니다.</td></tr><tr><td>OP-1 · DC 방전 전력 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전력 · 계산·관측 (W)</td><td>53722.7</td></tr><tr><td>OP-1 · DC 방전 전력 · 요구 기준 (W)</td><td>200000</td></tr><tr><td>OP-1 · DC 방전 전력 · 근거</td><td></td></tr><tr><td>OP-1 · DC 방전 전류 · 판정</td><td>충족</td></tr><tr><td>OP-1 · DC 방전 전류 · 계산·관측 (A)</td><td>89.53784</td></tr><tr><td>OP-1 · DC 방전 전류 · 요구 기준 (A)</td><td>400</td></tr><tr><td>OP-1 · DC 방전 전류 · 근거</td><td></td></tr><tr><td>RFQ 번호</td><td>DEMO-RFQ-INVERTER</td></tr><tr><td>고객 요구 개정</td><td>A</td></tr><tr><td>고객</td><td>합성 RFQ 고객</td></tr><tr><td>제안 설계</td><td>합성 기준안</td></tr><tr><td>공급 경계</td><td>인버터 단품</td></tr><tr><td>기술 종합</td><td>충족</td></tr><tr><td>제품 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr><tr><td>프로젝트 자료 분류</td><td>합성 예시 자료</td></tr></tbody></table><p>시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>판단 보류</td><td>합성 기준안</td><td>독립 벤치 시험 후 고객 확약 범위를 검토한다.</td><td>2026-11-29T16:25:28+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>공급 경계</td><td>inverter</td></tr><tr><td>계산에 사용한 자료</td><td>{&quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;revision&quot;: &quot;A&quot;, &quot;modified&quot;: false, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c&quot;, &quot;sections&quot;: {&quot;dc_source&quot;: &quot;66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5&quot;, &quot;module&quot;: &quot;91c56a504e5fd4fdea3f86d6da345522c10f61659e28189f010061917c713e82&quot;, &quot;controller&quot;: &quot;605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b&quot;}, &quot;section_sources&quot;: {&quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;, &quot;module&quot;: &quot;4ce68635a0f82f9c402801e70239eafdfc1bd4c01c2ade74fa8cc0239fccbfa2&quot;, &quot;controller&quot;: &quot;21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec&quot;}, &quot;origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;dc_source&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;module&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;synthetic example module&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}, &quot;controller&quot;: {&quot;origin&quot;: &quot;synthetic&quot;, &quot;source&quot;: &quot;example target settings&quot;, &quot;revision&quot;: &quot;1&quot;, &quot;qualified&quot;: false, &quot;evidence&quot;: &quot;&quot;}}}</td></tr><tr><td>실물 검증 수준</td><td>구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;boundary&quot;: &quot;inverter&quot;,
+  &quot;customer&quot;: &quot;합성 RFQ 고객&quot;,
+  &quot;rfq_id&quot;: &quot;DEMO-RFQ-INVERTER&quot;,
+  &quot;revision&quot;: &quot;A&quot;,
+  &quot;design&quot;: {
+    &quot;name&quot;: &quot;합성 기준안&quot;,
+    &quot;changes&quot;: {}
+  },
+  &quot;inverter&quot;: {
+    &quot;frequency_range_Hz&quot;: [
+      20.0,
+      1200.0
+    ],
+    &quot;basis&quot;: &quot;합성 기본파 모델의 비교 주파수 영역&quot;,
+    &quot;electrical&quot;: {
+      &quot;inverter_id&quot;: &quot;SYNTH_2L_VSI_REF_V1&quot;,
+      &quot;topology&quot;: &quot;single_vsi&quot;,
+      &quot;current_limit&quot;: {
+        &quot;value&quot;: 600.0,
+        &quot;unit&quot;: &quot;A&quot;,
+        &quot;basis&quot;: &quot;fundamental_peak&quot;
+      },
+      &quot;voltage_reserve_fraction&quot;: 0.05,
+      &quot;voltage_error&quot;: &quot;ideal&quot;
+    }
+  },
+  &quot;lines&quot;: [
+    {
+      &quot;id&quot;: &quot;OP-1&quot;,
+      &quot;scope&quot;: &quot;static&quot;,
+      &quot;evidence_ref&quot;: &quot;DEMO-RFQ-01 / A&quot;,
+      &quot;text&quot;: &quot;600 V DC 단자에서 300 Hz, 선간 기본파 240 V RMS, 상전류 200 A 피크, 역률 0.90.&quot;,
+      &quot;dc_terminal_V&quot;: 600.0,
+      &quot;phase_current_peak_A&quot;: 200.0,
+      &quot;line_line_voltage_rms_V&quot;: 240.0,
+      &quot;signed_power_factor&quot;: 0.9,
+      &quot;electrical_frequency_Hz&quot;: 300.0,
+      &quot;junction_temp_C&quot;: 100.0
+    }
+  ]
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;dc_source&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;limits&quot;: {
+        &quot;discharge_power_max_W&quot;: 200000.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;charge_current_max_A&quot;: 200.0
+      },
+      &quot;impedance&quot;: {
+        &quot;R_mohm&quot;: 25.0,
+        &quot;L_uH&quot;: 2.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      }
+    }
+  },
+  &quot;module&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;synthetic example module&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;name&quot;: &quot;synthetic 750 V / 800 A IGBT half-bridge example (NOT a real product - replace with datasheet curves)&quot;,
+      &quot;technology&quot;: &quot;IGBT&quot;,
+      &quot;value_kind&quot;: &quot;typical&quot;,
+      &quot;energy_basis&quot;: &quot;per_device&quot;,
+      &quot;v_test_V&quot;: 600.0,
+      &quot;source&quot;: &quot;synthetic example for demonstration; curves are linear stand-ins&quot;,
+      &quot;test_conditions&quot;: {
+        &quot;Rg_on_ohm&quot;: 1.8,
+        &quot;Rg_off_ohm&quot;: 1.8,
+        &quot;Vge_V&quot;: 15.0,
+        &quot;deadtime_test_us&quot;: 1.5,
+        &quot;stray_L_nH&quot;: 20.0
+      },
+      &quot;curves&quot;: {
+        &quot;v_on&quot;: {
+          &quot;unit&quot;: &quot;V&quot;,
+          &quot;temps_C&quot;: [
+            25.0,
+            150.0
+          ],
+          &quot;currents_A&quot;: [
+            0.0,
+            100.0,
+            200.0,
+            300.0,
+            400.0,
+            500.0,
+            600.0,
+            700.0,
+            800.0
+          ],
+          &quot;values&quot;: [
+            [
+              0.8,
+              0.91,
+              1.02,
+              1.13,
+              1.24,
+              1.35,
+              1.46,
+              1.57,
+              1.68
+            ],
+            [
+              0.7,
+              0.86,
+              1.02,
+              1.18,
+              1.34,
+              1.5,
+              1.66,
+              1.82,
+              1.98
+            ]
+          ],
+          &quot;source&quot;: &quot;synthetic example curve (not a product datasheet)&quot;
+        },
+        &quot;v_rev&quot;: {
+          &quot;unit&quot;: &quot;V&quot;,
+          &quot;temps_C&quot;: [
+            25.0,
+            150.0
+          ],
+          &quot;currents_A&quot;: [
+            0.0,
+            100.0,
+            200.0,
+            300.0,
+            400.0,
+            500.0,
+            600.0,
+            700.0,
+            800.0
+          ],
+          &quot;values&quot;: [
+            [
+              0.9,
+              1.0,
+              1.1,
+              1.2,
+              1.3,
+              1.4,
+              1.5,
+              1.6,
+              1.7
+            ],
+            [
+              0.8,
+              0.93,
+              1.06,
+              1.19,
+              1.32,
+              1.45,
+              1.58,
+              1.71,
+              1.84
+            ]
+          ],
+          &quot;source&quot;: &quot;synthetic example curve (not a product datasheet)&quot;
+        },
+        &quot;e_on&quot;: {
+          &quot;unit&quot;: &quot;mJ&quot;,
+          &quot;temps_C&quot;: [
+            25.0,
+            150.0
+          ],
+          &quot;currents_A&quot;: [
+            0.0,
+            100.0,
+            200.0,
+            300.0,
+            400.0,
+            500.0,
+            600.0,
+            700.0,
+            800.0
+          ],
+          &quot;values&quot;: [
+            [
+              0.3,
+              3.7,
+              7.1,
+              10.5,
+              13.9,
+              17.3,
+              20.7,
+              24.1,
+              27.5
+            ],
+            [
+              0.5,
+              5.0,
+              9.5,
+              14.0,
+              18.5,
+              23.0,
+              27.5,
+              32.0,
+              36.5
+            ]
+          ],
+          &quot;source&quot;: &quot;synthetic example curve (not a product datasheet)&quot;
+        },
+        &quot;e_off&quot;: {
+          &quot;unit&quot;: &quot;mJ&quot;,
+          &quot;temps_C&quot;: [
+            25.0,
+            150.0
+          ],
+          &quot;currents_A&quot;: [
+            0.0,
+            100.0,
+            200.0,
+            300.0,
+            400.0,
+            500.0,
+            600.0,
+            700.0,
+            800.0
+          ],
+          &quot;values&quot;: [
+            [
+              0.4,
+              4.4,
+              8.4,
+              12.4,
+              16.4,
+              20.4,
+              24.4,
+              28.4,
+              32.4
+            ],
+            [
+              0.6,
+              5.6,
+              10.6,
+              15.6,
+              20.6,
+              25.6,
+              30.6,
+              35.6,
+              40.6
+            ]
+          ],
+          &quot;source&quot;: &quot;synthetic example curve (not a product datasheet)&quot;
+        },
+        &quot;e_rr&quot;: {
+          &quot;unit&quot;: &quot;mJ&quot;,
+          &quot;temps_C&quot;: [
+            25.0,
+            150.0
+          ],
+          &quot;currents_A&quot;: [
+            0.0,
+            100.0,
+            200.0,
+            300.0,
+            400.0,
+            500.0,
+            600.0,
+            700.0,
+            800.0
+          ],
+          &quot;values&quot;: [
+            [
+              0.2,
+              1.7,
+              3.2,
+              4.7,
+              6.2,
+              7.7,
+              9.2,
+              10.7,
+              12.2
+            ],
+            [
+              0.3,
+              2.5,
+              4.7,
+              6.9,
+              9.1,
+              11.3,
+              13.5,
+              15.7,
+              17.9
+            ]
+          ],
+          &quot;source&quot;: &quot;synthetic example curve (not a product datasheet)&quot;
+        }
+      },
+      &quot;parallel&quot;: 1,
+      &quot;sharing_error_pct&quot;: 0.0,
+      &quot;driver_aux_W&quot;: 12.0,
+      &quot;aux_from_hv_dc&quot;: false,
+      &quot;Tj_eval_C&quot;: 150.0,
+      &quot;thermal_path&quot;: {
+        &quot;Rth_K_per_W&quot;: 0.09,
+        &quot;T_ref_C&quot;: 65.0,
+        &quot;foster&quot;: {
+          &quot;R_K_per_W&quot;: [
+            0.010799999999999999,
+            0.026099999999999998,
+            0.0315,
+            0.021599999999999998
+          ],
+          &quot;tau_s&quot;: [
+            0.005,
+            0.08,
+            0.8,
+            6.0
+          ]
+        },
+        &quot;basis&quot;: &quot;synthetic junction-to-coolant path of the hottest position; the Foster network&#x27;s steady sum is the path&#x27;s Rth (one thermal path for the loss, efficiency, PWM and lifetime analyses)&quot;
+      }
+    }
+  },
+  &quot;controller&quot;: {
+    &quot;provenance&quot;: {
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;source&quot;: &quot;example target settings&quot;,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;qualified&quot;: false,
+      &quot;evidence&quot;: &quot;&quot;
+    },
+    &quot;data&quot;: {
+      &quot;fsw_kHz&quot;: 10.0,
+      &quot;modulation&quot;: &quot;svpwm&quot;,
+      &quot;deadtime_us&quot;: 1.5,
+      &quot;carrier&quot;: &quot;asynchronous&quot;,
+      &quot;gate&quot;: {
+        &quot;t_rise_ns&quot;: 50.0,
+        &quot;t_fall_ns&quot;: 50.0,
+        &quot;Rg_on_ohm&quot;: 1.8,
+        &quot;Rg_off_ohm&quot;: 1.8,
+        &quot;Vge_V&quot;: 15.0,
+        &quot;basis&quot;: &quot;example gate setting (not a measured switch-node waveform)&quot;
+      },
+      &quot;current_loop&quot;: {
+        &quot;Ld_uH&quot;: 200.0,
+        &quot;Lq_uH&quot;: 400.0,
+        &quot;R_mohm&quot;: 15.0,
+        &quot;bandwidth_Hz&quot;: 450.0,
+        &quot;gain_mapping&quot;: &quot;continuous&quot;,
+        &quot;reference_fsw_kHz&quot;: 10.0,
+        &quot;integrator_storage&quot;: &quot;output&quot;,
+        &quot;on_transition&quot;: &quot;keep&quot;,
+        &quot;anti_windup&quot;: true,
+        &quot;basis&quot;: &quot;example PI per axis, pole-zero cancellation at the declared design L_d / L_q (the plant is the machine&#x27;s differential inductance at each operating point); bandwidth chosen for &gt;= 45 deg SAMPLED-loop margin at the lowest normal update rate (8 kHz)&quot;
+      },
+      &quot;timing&quot;: {
+        &quot;sample_to_latch_us&quot;: 25.0,
+        &quot;filter_delay_us&quot;: 5.0,
+        &quot;updates_per_period&quot;: 1,
+        &quot;modulator_delay_fraction&quot;: 0.5,
+        &quot;min_pulse_us&quot;: 1.5,
+        &quot;min_pulse_policy&quot;: &quot;drop&quot;,
+        &quot;wcet_source&quot;: &quot;declared estimate&quot;,
+        &quot;basis&quot;: &quot;example target timing (replace with the measured delay chain of the ECU)&quot;
+      },
+      &quot;sensing&quot;: {
+        &quot;kind&quot;: &quot;leg_shunt&quot;,
+        &quot;settle_us&quot;: 2.0,
+        &quot;aperture_us&quot;: 0.6,
+        &quot;sample_points&quot;: &quot;valley&quot;,
+        &quot;edge_noise&quot;: &quot;own_leg&quot;,
+        &quot;reconstruct_from_two&quot;: true,
+        &quot;channel_skew_ns&quot;: 200.0,
+        &quot;invalid_policy&quot;: &quot;hold&quot;,
+        &quot;max_sample_age_us&quot;: 150.0,
+        &quot;current_error_max_A&quot;: 15.0,
+        &quot;basis&quot;: &quot;example: three Kelvin-connected low-side shunts, simultaneous sampling ADCs, the other legs&#x27; edges assumed outside the aperture - replace with the target trigger / ADC timing&quot;
+      },
+      &quot;torque_path&quot;: {
+        &quot;sample_ms&quot;: 1.0,
+        &quot;delay_ms&quot;: 2.0,
+        &quot;actuator_tau_ms&quot;: 1.5,
+        &quot;basis&quot;: &quot;example timing / current-loop ROM (replace with the target delay chain and a validated torque response)&quot;
+      }
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;software&quot;: &quot;0.6.0&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;dirty&quot;: false, &quot;python&quot;: &quot;3.12.14&quot;, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;}</pre>
+<p>실행 SHA-256 <code>b99186202dc2bc71146d4ecf614c7e6a6e9be04defb980fac87794231d501848</code></p></details></article></html>

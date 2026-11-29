@@ -1,0 +1,2 @@
+# Preserve the byte-for-byte CSV exported by the application, including its CRLF records.
+*.csv -text whitespace=trailing-space,space-before-tab,cr-at-eol

@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "/tmp/inv-app-release/bin/twb", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/tmp/inv-app-release/lib/python3.12/site-packages/traction_workbench/cli.py", line 476, in main
+    rc = args.fn(args)
+         ^^^^^^^^^^^^^
+  File "/tmp/inv-app-release/lib/python3.12/site-packages/traction_workbench/cli.py", line 179, in cmd_acceptance
+    a = S.acceptance_summary()
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/inv-app-release/lib/python3.12/site-packages/traction_workbench/service.py", line 459, in acceptance_summary
+    fwd = sf.load("golden_forward.json")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/inv-app-release/lib/python3.12/site-packages/traction_workbench/spec_fixtures.py", line 69, in load
+    return json.loads((spec_dir() / name).read_text(encoding="utf-8"))
+                       ^^^^^^^^^^
+  File "/tmp/inv-app-release/lib/python3.12/site-packages/traction_workbench/spec_fixtures.py", line 58, in spec_dir
+    raise FileNotFoundError(
+FileNotFoundError: reference package not found (tried /tmp/inv-app-release/lib/python3.12/reference/traction_workbench_spec_v1); set TWB_SPEC_DIR to the traction_workbench_spec_v1 directory

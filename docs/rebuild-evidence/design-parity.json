@@ -1,0 +1,32 @@
+{
+  "python": "3.12.14",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "warm_repetitions": 7,
+  "old": {
+    "implementation": {
+      "software_version": "0.5.0",
+      "source_revision": "7556c79dae8100051b8a8e136107134107e3adbc",
+      "dirty": false,
+      "basis": "git checkout"
+    },
+    "warm_median_wall_s": 0.06854873599968414,
+    "warm_median_cpu_s": 0.06855364899999994
+  },
+  "new": {
+    "implementation": {
+      "software_version": "0.6.0",
+      "source_revision": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+      "dirty": false,
+      "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120",
+      "basis": "git checkout"
+    },
+    "warm_median_wall_s": 0.06761888699929841,
+    "warm_median_cpu_s": 0.06762432600000001
+  },
+  "identical_verdicts": true,
+  "max_abs_difference": {
+    "system_loss_W": 0.0,
+    "terminal_voltage_V": 0.0,
+    "phase_peak_A": 0.0
+  }
+}

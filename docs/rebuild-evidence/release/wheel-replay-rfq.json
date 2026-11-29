@@ -1,0 +1,140 @@
+{
+  "passed": true,
+  "archived_runs": 6,
+  "runs": [
+    {
+      "kind": "offer",
+      "input_run": "b99186202dc2bc71146d4ecf614c7e6a6e9be04defb980fac87794231d501848",
+      "exit": 0,
+      "run": "b99186202dc2bc71146d4ecf614c7e6a6e9be04defb980fac87794231d501848",
+      "replayed": "d35cae979985b046325678437d0c876ce255c948a1c7ee1a60567588578114f4",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "implementation.dirty",
+        "implementation.source_revision"
+      ],
+      "environment_changes": [
+        "dirty",
+        "source_revision"
+      ]
+    },
+    {
+      "kind": "offer",
+      "input_run": "e9ef2329c232126b2b656d2acb2e56a52269385645a6354adcb71e3969d04a76",
+      "exit": 0,
+      "run": "e9ef2329c232126b2b656d2acb2e56a52269385645a6354adcb71e3969d04a76",
+      "replayed": "6ceea43a7a42a2488efef8e976ab163982c5f481b3817489ed3e4e242558e42c",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "implementation.dirty",
+        "implementation.source_revision",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.implementation.dirty",
+        "lines[0].evidence.drive_record.implementation.source_revision",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": [
+        "dirty",
+        "source_revision"
+      ]
+    },
+    {
+      "kind": "offer",
+      "input_run": "f826d5e84e59aa15acb38ff2687cb388c1c9e3be13c2ce7ba7315e5d6b237432",
+      "exit": 0,
+      "run": "f826d5e84e59aa15acb38ff2687cb388c1c9e3be13c2ce7ba7315e5d6b237432",
+      "replayed": "04ead660886b466d7afdb11ea27e263a6674713c5aa70df5fe30a524fb4a3591",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "implementation.dirty",
+        "implementation.source_revision",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.implementation.dirty",
+        "lines[0].evidence.drive_record.implementation.source_revision",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": [
+        "dirty",
+        "source_revision"
+      ]
+    },
+    {
+      "kind": "offer",
+      "input_run": "4267ea8ed79a3cccf98eb9b6e316f35caf157147cd614a8a06839b2473f6eb4e",
+      "exit": 0,
+      "run": "4267ea8ed79a3cccf98eb9b6e316f35caf157147cd614a8a06839b2473f6eb4e",
+      "replayed": "e45e7860f6bbbc9182d7411ca6b0d1dae45251d6ca4115d0c295688e73c14d5a",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "implementation.dirty",
+        "implementation.source_revision",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.implementation.dirty",
+        "lines[0].evidence.drive_record.implementation.source_revision",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": [
+        "dirty",
+        "source_revision"
+      ]
+    },
+    {
+      "kind": "offer",
+      "input_run": "d8b2757814339c0f9223df58623f6633a01d7ebd1b7000e64d728b9aee584bf8",
+      "exit": 0,
+      "run": "d8b2757814339c0f9223df58623f6633a01d7ebd1b7000e64d728b9aee584bf8",
+      "replayed": "e14171d58a166c0fa41d0403ceb2eb2dd47c2eb2068323bdbd826e2aeb9f76bf",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "implementation.dirty",
+        "implementation.source_revision",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.implementation.dirty",
+        "lines[0].evidence.drive_record.implementation.source_revision",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": [
+        "dirty",
+        "source_revision"
+      ]
+    },
+    {
+      "kind": "offer",
+      "input_run": "c4a714f4cf7931ee162cd3f20489ba45ee37eeb463785494b17aa3ac776198bc",
+      "exit": 0,
+      "run": "c4a714f4cf7931ee162cd3f20489ba45ee37eeb463785494b17aa3ac776198bc",
+      "replayed": "cf2f997eced30f538068b3559efa9c9bdbee597c6625ee4e36a2a140b114949c",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "implementation.dirty",
+        "implementation.source_revision"
+      ],
+      "environment_changes": [
+        "dirty",
+        "source_revision"
+      ]
+    }
+  ]
+}

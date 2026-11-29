@@ -1,0 +1,24 @@
+PASS  forward    F00_STANDSTILL                           max normalised discrepancy    0.000e+00 <= 1.0e-10
+PASS  forward    F01_FORWARD_MOTORING                     max normalised discrepancy    0.000e+00 <= 1.0e-10
+PASS  forward    F02_VOLTAGE_AND_DC_VIOLATION             max normalised discrepancy    0.000e+00 <= 1.0e-10
+PASS  forward    F03_REGENERATION                         max normalised discrepancy    0.000e+00 <= 1.0e-10
+PASS  forward    F04_REVERSE_MOTORING                     max normalised discrepancy    0.000e+00 <= 1.0e-10
+PASS  forward    F05_SPMSM_NO_ROTATIONAL_OR_INVERTER_LOSS max normalised discrepancy    0.000e+00 <= 1.0e-10
+PASS  inverse    I00_MTPA                                 max |d id|, |d iq| (A)        2.818e-06 <= 1.0e-03
+PASS  inverse    I01_FIELD_WEAKENING                      max |d id|, |d iq| (A)        2.842e-13 <= 1.0e-03
+PASS  inverse    I02_HIGH_SPEED_MATCH                     max |d id|, |d iq| (A)        2.274e-13 <= 1.0e-03
+PASS  inverse    I03_LOW_VOLTAGE_INFEASIBLE               no solution (proof)                   - <= -
+PASS  inverse    I04_HIGH_SPEED_PART_LOAD                 max |d id|, |d iq| (A)        2.274e-13 <= 1.0e-03
+PASS  inverse    I05_MAX_DECLARED_SPEED                   max |d id|, |d iq| (A)        5.684e-14 <= 1.0e-03
+PASS  inverse    I06_DISCHARGE_FAIL                       max |d id|, |d iq| (A)        1.705e-13 <= 1.0e-03
+PASS  inverse    I07_CHARGE_FAIL                          max |d id|, |d iq| (A)        2.558e-13 <= 1.0e-03
+PASS  inverse    I08_REGEN_FEASIBLE                       max |d id|, |d iq| (A)        4.832e-13 <= 1.0e-03
+PASS  inverse    I09_LOW_SPEED_REGEN                      max |d id|, |d iq| (A)        1.631e-07 <= 1.0e-03
+PASS  inverse    I10_STANDSTILL_TORQUE                    max |d id|, |d iq| (A)        5.539e-06 <= 1.0e-03
+PASS  capability 6000 rpm / 600 V (+)                     |d T| (N*m)                   2.968e-07 <= 2.9e-01
+PASS  capability 12000 rpm / 600 V (+)                    |d T| (N*m)                   1.515e-07 <= 2.9e-01
+PASS  capability 12000 rpm / 450 V (+)                    |d T| (N*m)                   1.291e-07 <= 2.9e-01
+PASS  capability 12000 rpm / 600 V (-)                    |d T| (N*m)                   8.099e-08 <= 2.9e-01
+
+manifest OK; 21/21 pass
+verification against synthetic fixtures only; no hardware, supplier-data or external-simulator validation has been performed

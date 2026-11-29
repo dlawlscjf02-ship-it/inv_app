@@ -1,0 +1,272 @@
+{
+  "environment": {
+    "software": "0.6.0",
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120",
+    "source_revision": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41"
+  },
+  "fixture": "tests/test_fault_evidence_contract.py::judge",
+  "sample_times_ms": [
+    0,
+    1,
+    2
+  ],
+  "cases": [
+    {
+      "case": "below_bound",
+      "criterion": {
+        "type": "bound",
+        "quantity": "v_dc",
+        "max": 400.0
+      },
+      "fixture_changes": {
+        "voltage": 300
+      },
+      "outcome": "PASS",
+      "reason": null,
+      "evidence": {
+        "window_s": [
+          0.0,
+          0.002
+        ],
+        "observed_s": [
+          0.0,
+          0.002
+        ],
+        "sample_allowance": 0.0,
+        "unit": "V",
+        "extremes": [
+          {
+            "value": 300.0,
+            "t_s": 0.0,
+            "limit": 400.0,
+            "kind": "max"
+          }
+        ]
+      },
+      "detail": "inside the bound: max 300 V (limit 400)"
+    },
+    {
+      "case": "at_bound",
+      "criterion": {
+        "type": "bound",
+        "quantity": "v_dc",
+        "max": 400.0
+      },
+      "fixture_changes": {
+        "voltage": 400
+      },
+      "outcome": "PASS",
+      "reason": null,
+      "evidence": {
+        "window_s": [
+          0.0,
+          0.002
+        ],
+        "observed_s": [
+          0.0,
+          0.002
+        ],
+        "sample_allowance": 0.0,
+        "unit": "V",
+        "extremes": [
+          {
+            "value": 400.0,
+            "t_s": 0.0,
+            "limit": 400.0,
+            "kind": "max"
+          }
+        ]
+      },
+      "detail": "inside the bound: max 400 V (limit 400)"
+    },
+    {
+      "case": "above_bound",
+      "criterion": {
+        "type": "bound",
+        "quantity": "v_dc",
+        "max": 400.0
+      },
+      "fixture_changes": {
+        "voltage": 500
+      },
+      "outcome": "FAIL",
+      "reason": null,
+      "evidence": {
+        "window_s": [
+          0.0,
+          0.002
+        ],
+        "observed_s": [
+          0.0,
+          0.002
+        ],
+        "sample_allowance": 0.0,
+        "unit": "V",
+        "extremes": [
+          {
+            "value": 500.0,
+            "t_s": 0.0,
+            "limit": 400.0,
+            "kind": "max"
+          }
+        ]
+      },
+      "detail": "V_dc above 400 V from 0 ms (extreme 500 V at 0 ms)"
+    },
+    {
+      "case": "unobserved_window",
+      "criterion": {
+        "type": "bound",
+        "quantity": "v_dc",
+        "max": 400.0,
+        "start_ms": 0.2,
+        "end_ms": 0.3
+      },
+      "fixture_changes": {},
+      "outcome": "UNKNOWN",
+      "reason": "WINDOW_NOT_OBSERVED",
+      "evidence": null,
+      "detail": "no samples in the evaluation window [0.0002, 0.0003] s"
+    },
+    {
+      "case": "nonfinite_max",
+      "criterion": {
+        "type": "bound",
+        "quantity": "v_dc",
+        "max": "NaN (non-finite float)"
+      },
+      "fixture_changes": {},
+      "outcome": "INPUT_ERROR",
+      "detail": "tsr.TSR-1.criterion.max: expected a finite number (got nan)"
+    },
+    {
+      "case": "one_ms_within_two",
+      "criterion": {
+        "type": "safe_state",
+        "origin": "fault",
+        "hold_ms": 0,
+        "conditions": [
+          {
+            "quantity": "bridge_in",
+            "values": [
+              "six_switch_off"
+            ]
+          }
+        ],
+        "within_ms": 2
+      },
+      "fixture_changes": {},
+      "outcome": "PASS",
+      "reason": null,
+      "evidence": {
+        "origin_s": 0.0,
+        "within_s": 0.002,
+        "hold_s": 0.0,
+        "t_safe_s": 0.001,
+        "last_safe_sample_s": 0.002,
+        "observed_to_s": 0.002
+      },
+      "detail": "safe condition from 1 ms (1 ms after the origin, deadline 2 ms) and held 0 ms"
+    },
+    {
+      "case": "one_ms_after_half",
+      "criterion": {
+        "type": "safe_state",
+        "origin": "fault",
+        "hold_ms": 0,
+        "conditions": [
+          {
+            "quantity": "bridge_in",
+            "values": [
+              "six_switch_off"
+            ]
+          }
+        ],
+        "within_ms": 0.5
+      },
+      "fixture_changes": {},
+      "outcome": "FAIL",
+      "reason": null,
+      "evidence": {
+        "origin_s": 0.0,
+        "within_s": 0.0005,
+        "hold_s": 0.0,
+        "t_safe_s": 0.001,
+        "last_safe_sample_s": 0.002,
+        "observed_to_s": 0.002
+      },
+      "detail": "the safe condition is not reached and held within 0.5 ms of the origin at 0 ms (first reached 1 ms)"
+    },
+    {
+      "case": "one_ms_with_zero_deadline",
+      "criterion": {
+        "type": "safe_state",
+        "origin": "fault",
+        "hold_ms": 0,
+        "conditions": [
+          {
+            "quantity": "bridge_in",
+            "values": [
+              "six_switch_off"
+            ]
+          }
+        ],
+        "within_ms": 0
+      },
+      "fixture_changes": {},
+      "outcome": "FAIL",
+      "reason": null,
+      "evidence": {
+        "origin_s": 0.0,
+        "within_s": 0.0,
+        "hold_s": 0.0,
+        "t_safe_s": 0.001,
+        "last_safe_sample_s": 0.002,
+        "observed_to_s": 0.002
+      },
+      "detail": "the safe condition is not reached and held within 0 ms of the origin at 0 ms (first reached 1 ms)"
+    },
+    {
+      "case": "immediate_with_zero_deadline",
+      "criterion": {
+        "type": "safe_state",
+        "origin": "fault",
+        "hold_ms": 0,
+        "conditions": [
+          {
+            "quantity": "bridge_in",
+            "values": [
+              "six_switch_off"
+            ]
+          }
+        ],
+        "within_ms": 0
+      },
+      "fixture_changes": {
+        "trace": {
+          "bridge": [
+            3,
+            3,
+            3
+          ]
+        }
+      },
+      "outcome": "PASS",
+      "reason": null,
+      "evidence": {
+        "origin_s": 0.0,
+        "within_s": 0.0,
+        "hold_s": 0.0,
+        "t_safe_s": 0.0,
+        "last_safe_sample_s": 0.002,
+        "observed_to_s": 0.002
+      },
+      "detail": "safe condition from 0 ms (0 ms after the origin, deadline 0 ms) and held 0 ms"
+    }
+  ]
+}

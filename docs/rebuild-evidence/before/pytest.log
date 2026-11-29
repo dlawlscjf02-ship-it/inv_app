@@ -1,0 +1,35 @@
+........................................................................ [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 20%]
+........................................................................ [ 27%]
+........................................................................ [ 33%]
+........................................................................ [ 40%]
+...........................................................ssssssssss... [ 47%]
+........................................................................ [ 54%]
+........................................................................ [ 61%]
+........................................................................ [ 67%]
+........................................................................ [ 74%]
+........................................................................ [ 81%]
+........................................................................ [ 88%]
+........................................................................ [ 95%]
+...................................................                      [100%]
+============================= slowest 15 durations =============================
+217.76s call     tests/test_reports_desktop.py::test_desktop_smoke
+86.07s call     tests/test_requirement_set.py::test_desktop_requirement_set_page_and_magnet_temperature_inputs
+70.95s setup    tests/test_insight_pages.py::test_every_page_reading_is_made_and_readable_in_both_languages
+34.86s call     tests/test_review_63a2b61.py::test_a_multi_plane_map_reads_for_every_magnet_temperature
+22.98s call     tests/test_workspace.py::test_a_restored_workspace_gives_every_page_the_same_requests
+22.01s call     tests/test_workspace.py::test_every_page_input_has_a_place_in_the_workspace
+21.57s call     tests/test_progress.py::test_a_listener_never_changes_a_result
+20.56s call     tests/test_insight.py::test_no_identifier_reaches_the_reading_and_english_is_complete
+20.03s call     tests/test_mathworks.py::test_regeneration_never_overwrites_edited_or_foreign_files
+19.59s call     tests/test_source.py::test_zero_resistance_is_the_terminal_statement_and_the_drop_only_lowers_the_voltage
+17.26s call     tests/test_mathworks.py::test_export_is_deterministic
+15.79s call     tests/test_workspace.py::test_the_session_is_offered_back_and_a_changed_workspace_file_is_confirmed
+13.95s call     tests/test_review_p0a.py::test_f12_claim_layers_are_separate
+12.73s call     tests/test_faultsim.py::test_plant_against_closed_forms_independent_abc_reference_and_convergence
+12.64s call     tests/test_engineering_review_63a2b61.py::test_f01_the_status_is_monotone_in_torque_and_the_capability_scan_has_no_unknown_swath
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_mathworks.py:318: GNU Octave not installed: the MATLAB-language target checks run in the CI parity job
+SKIPPED [9] tests/test_mathworks.py:352: GNU Octave not installed: the MATLAB-language target checks run in the CI parity job
+1049 passed, 10 skipped, 3590 warnings in 1196.14s (0:19:56)

@@ -1,0 +1,12 @@
+{
+  "entry": "TractionWorkbench",
+  "study": "supplier.twb-study.json",
+  "title": "WM_NAME(COMPOUND_TEXT) = \"Traction Workbench 0.6.0 — 새 작업 공간*\"",
+  "X11": "2400x1600 pixels (635x423 millimeters)",
+  "dpi": "96x96 dots per inch",
+  "QT_SCALE_FACTOR": "1.5",
+  "mapped_after_s": 9.997536824000235,
+  "opened_RFQ_visible": true,
+  "matched_OCR_text": "DEMO-RFQ-6IN1-CHARGE",
+  "screenshot_sha256": "8b15b7a304b92c3aa6fca79bad0315a8134ac844f067836a0fd9788d05a47384"
+}

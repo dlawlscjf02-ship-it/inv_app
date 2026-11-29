@@ -1,0 +1,916 @@
+{
+  "study": "synthetic gate-level protection and DC-link requirements",
+  "scope": {
+    "kind": "scenario",
+    "text": "this trajectory only: 12000 rpm, request constant -80 N*m, Vdc(oc) 600 V, theta0 0.0 deg, averaged PWM, faults: latent reaction-path loss (path=HW) at 0 ms; battery disconnect at 10 ms"
+  },
+  "project": {
+    "project_id": "SYNTH-TRACTION-200KW",
+    "revision": "A",
+    "modified": false,
+    "project_origin": "synthetic",
+    "project_digest": "37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c",
+    "sections": {
+      "drive": "e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89",
+      "dc_source": "66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5",
+      "dc_link": "236b5c51fe7eaaf8da9f295f23923f297270ac2c36dee629b9b0df74bb833ca8",
+      "controller": "605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b",
+      "driveline": "1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090",
+      "fault_sim": "e9cd71a7e0e7a3367f85e598a4b4bbb59a6be655f7d005434d6311418854ca70"
+    },
+    "section_sources": {
+      "drive": "8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd",
+      "dc_source": "c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae",
+      "dc_link": "888faacdb1de46b931f6abd71ae248ebef9fedcf307832a8c1abab06d93d5971",
+      "controller": "21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec",
+      "driveline": "ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98",
+      "fault_sim": "be8159348ae5ffc637ad5cf3e6064fca0996cfb139d08d60463c7df6e7e37ae6"
+    }
+  },
+  "code": {
+    "version": "0.6.0",
+    "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+  },
+  "run": {
+    "scenario_digest": "0b88f1777f8c",
+    "events": [
+      {
+        "t": 0.0,
+        "kind": "fault",
+        "source": "path_lost",
+        "text": "latent reaction-path loss (path=HW)",
+        "fault": {
+          "kind": "path_lost",
+          "t_s": 0.0,
+          "params": {
+            "path": "HW"
+          },
+          "label": ""
+        }
+      },
+      {
+        "t": 0.009999999999999986,
+        "kind": "fault",
+        "source": "battery_disconnect",
+        "text": "battery disconnect",
+        "fault": {
+          "kind": "battery_disconnect",
+          "t_s": 0.01,
+          "params": {},
+          "label": ""
+        }
+      },
+      {
+        "t": 0.009999999999999986,
+        "kind": "plant",
+        "source": "contactor",
+        "text": "main contactor open (fault: the contactor opened)"
+      },
+      {
+        "t": 0.010736662597656231,
+        "kind": "detection",
+        "source": "SM-OV",
+        "text": "analog DC-link voltage comparator tripped (threshold 780 V, filter 5 us)",
+        "reaction": "safe_state",
+        "mech_kind": "overvoltage_hw"
+      },
+      {
+        "t": 0.010736662597656231,
+        "kind": "reaction_blocked",
+        "source": "SM-OV",
+        "text": "path HW lost (latent fault)"
+      },
+      {
+        "t": 0.010799999999999981,
+        "kind": "detection",
+        "source": "SM-OVSW",
+        "text": "measured Vdc 794.0 V > 760 V",
+        "reaction": "safe_state",
+        "mech_kind": "overvoltage_sw"
+      },
+      {
+        "t": 0.010899999999999981,
+        "kind": "actuation",
+        "source": "SM-OVSW",
+        "text": "ASC-low via SW (rule 5 (measured 12000 rpm); requested 10.8 ms)",
+        "reaction": "asc_low",
+        "requested_at": 0.010799999999999981,
+        "path": "SW",
+        "rule": "rule 5 (measured 12000 rpm)"
+      },
+      {
+        "t": 0.010899999999999981,
+        "kind": "bridge",
+        "source": "bridge",
+        "text": "bridge commanded ASC-low (SM-OVSW -> ASC-low)",
+        "command": "asc_low",
+        "actual": [
+          "lower switch on",
+          "lower switch on",
+          "lower switch on"
+        ]
+      },
+      {
+        "t": 0.014999999999999956,
+        "kind": "plant",
+        "source": "active discharge",
+        "text": "active discharge on"
+      }
+    ],
+    "fault_exposure": [
+      {
+        "index": 0,
+        "fault": {
+          "kind": "path_lost",
+          "t_s": 0.0,
+          "params": {
+            "path": "HW"
+          },
+          "label": ""
+        },
+        "injected": true,
+        "cleared_s": null,
+        "observations": [
+          {
+            "event_index": 3,
+            "t_s": 0.010736662597656231,
+            "kind": "detection",
+            "source": "SM-OV",
+            "text": "analog DC-link voltage comparator tripped (threshold 780 V, filter 5 us)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 4,
+            "t_s": 0.010736662597656231,
+            "kind": "reaction_blocked",
+            "source": "SM-OV",
+            "text": "path HW lost (latent fault)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 5,
+            "t_s": 0.010799999999999981,
+            "kind": "detection",
+            "source": "SM-OVSW",
+            "text": "measured Vdc 794.0 V > 760 V",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 6,
+            "t_s": 0.010899999999999981,
+            "kind": "actuation",
+            "source": "SM-OVSW",
+            "text": "ASC-low via SW (rule 5 (measured 12000 rpm); requested 10.8 ms)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 7,
+            "t_s": 0.010899999999999981,
+            "kind": "bridge",
+            "source": "bridge",
+            "text": "bridge commanded ASC-low (SM-OVSW -> ASC-low)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "index": 1,
+        "fault": {
+          "kind": "battery_disconnect",
+          "t_s": 0.01,
+          "params": {},
+          "label": ""
+        },
+        "injected": true,
+        "cleared_s": null,
+        "observations": [
+          {
+            "event_index": 3,
+            "t_s": 0.010736662597656231,
+            "kind": "detection",
+            "source": "SM-OV",
+            "text": "analog DC-link voltage comparator tripped (threshold 780 V, filter 5 us)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 4,
+            "t_s": 0.010736662597656231,
+            "kind": "reaction_blocked",
+            "source": "SM-OV",
+            "text": "path HW lost (latent fault)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 5,
+            "t_s": 0.010799999999999981,
+            "kind": "detection",
+            "source": "SM-OVSW",
+            "text": "measured Vdc 794.0 V > 760 V",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 6,
+            "t_s": 0.010899999999999981,
+            "kind": "actuation",
+            "source": "SM-OVSW",
+            "text": "ASC-low via SW (rule 5 (measured 12000 rpm); requested 10.8 ms)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          },
+          {
+            "event_index": 7,
+            "t_s": 0.010899999999999981,
+            "kind": "bridge",
+            "source": "bridge",
+            "text": "bridge commanded ASC-low (SM-OVSW -> ASC-low)",
+            "active_fault_indices": [
+              0,
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "metrics": {
+      "i_phase_peak_A": 824.6313297461191,
+      "v_dc_max_V": 812.480972344271,
+      "v_dc_min_V": 10.64805410103795,
+      "i_bat_charge_max_A": 176.0518214832971,
+      "T_shaft_max_Nm": 194.26395557969698,
+      "T_shaft_min_Nm": -215.9141171173781,
+      "i_d_min_A": -826.1933889630992,
+      "T_brake_peak_Nm": 215.9141171173781,
+      "first_detection_ms": 10.736662597656231,
+      "FDTI_ms": 0.7366625976562448,
+      "FRTI_ms": null,
+      "FHTI_ms": null
+    },
+    "precision": {
+      "pwm_model": "averaged",
+      "h_max_s": 9.999999999999999e-06,
+      "zeno": {
+        "intervals": 0,
+        "time_s": 0.0
+      },
+      "energy_relative_residual": 2.6630452543738934e-07,
+      "notes": [
+        "averaged PWM: currents without switching ripple; comparator trips and peaks near a limit need the switched model",
+        "constant-parameter machine (no saturation, cross-coupling, demagnetisation or temperature change in the horizon): currents far above the rating need a dynamically qualified flux model",
+        "ideal switches and diodes (no forward drop, switching loss, ringing or device survival): device SOA and short-circuit withstand need supplier data",
+        "battery as Thevenin source with series inductance; the contactor arc is booked, not modelled"
+      ]
+    },
+    "verdicts": {
+      "TSR-01": "PASS",
+      "TSR-02": "PASS",
+      "TSR-03": "NOT_APPLICABLE",
+      "TSR-04": "NOT_APPLICABLE",
+      "TSR-05": "NOT_APPLICABLE",
+      "TSR-06": "PASS",
+      "TSR-07": "PASS",
+      "TSR-08": "PASS",
+      "TSR-09": "PASS",
+      "FSR-01": "PASS",
+      "FSR-02": "PASS",
+      "SG-01": "PASS",
+      "SG-02": "PASS",
+      "SG-03": "PASS"
+    }
+  },
+  "shorted_switch": {
+    "time_s": 0.010004999999999986,
+    "command_code": 3.0,
+    "effective_code": -1.0,
+    "requirement": {
+      "id": "TSR-03",
+      "fsr": "FSR-01",
+      "sg": [
+        "SG-01",
+        "SG-02"
+      ],
+      "text": "after a detection the drive reaches |T| <= 60 N*m within 30 ms and holds it 20 ms",
+      "level": "inverter",
+      "type": "safe_state",
+      "criterion": {
+        "type": "safe_state",
+        "origin": "fault",
+        "conditions": [
+          {
+            "quantity": "bridge_in",
+            "values": [
+              "six_switch_off"
+            ]
+          }
+        ],
+        "within_s": 0.004,
+        "hold_s": 0.0
+      },
+      "scope": {
+        "kind": "scenario",
+        "text": "this trajectory only: 12000 rpm, request constant 100 N*m, Vdc(oc) 600 V, theta0 0.0 deg, averaged PWM, faults: switch short (leg=a, device=upper) at 10 ms"
+      },
+      "asil": "C",
+      "allocation": "reaction manager + bridge (ASC / 6SO)",
+      "verification": [
+        "simulation",
+        "HIL"
+      ],
+      "rationale": "synthetic example: FRTI budget of FSR-01; 60 N*m residual torque the driver controls",
+      "verdict": "FAIL",
+      "evidence": {
+        "origin_s": 0.009999999999999986,
+        "within_s": 0.004,
+        "hold_s": 0.0,
+        "t_safe_s": null,
+        "last_safe_sample_s": null,
+        "observed_to_s": 0.015999999999999952
+      },
+      "t_violation_s": 0.013999999999999986,
+      "counter": {
+        "deadline_s": 0.013999999999999986,
+        "first_safe_s": null
+      },
+      "detail": "the safe condition is not reached and held within 4 ms of the origin at 10 ms (not reached by 16 ms)"
+    }
+  },
+  "comparison": [
+    {
+      "candidate": "policy",
+      "overall": "PASS",
+      "metrics": {
+        "i_phase_peak_A": 816.5004262262547,
+        "v_dc_max_V": 781.7962838126778,
+        "v_dc_min_V": 10.24588026979958,
+        "i_bat_charge_max_A": 176.0518214832971,
+        "T_shaft_max_Nm": 190.01358238454043,
+        "T_shaft_min_Nm": -211.44202031855593,
+        "i_d_min_A": -819.7843220374219,
+        "T_brake_peak_Nm": 211.44202031855593,
+        "first_detection_ms": 10.736662597656231,
+        "FDTI_ms": 0.7366625976562448,
+        "FRTI_ms": null,
+        "FHTI_ms": null
+      },
+      "failing": [],
+      "unknown": []
+    },
+    {
+      "candidate": "six_switch_off",
+      "overall": "FAIL",
+      "metrics": {
+        "i_phase_peak_A": 237.38688838212605,
+        "v_dc_max_V": 887.3888899461053,
+        "v_dc_min_V": 602.7980956718728,
+        "i_bat_charge_max_A": 176.0518214832971,
+        "T_shaft_max_Nm": -2.5132741228717657,
+        "T_shaft_min_Nm": -79.98779734741382,
+        "i_d_min_A": -228.35057618801943,
+        "T_brake_peak_Nm": 79.98779734741382,
+        "first_detection_ms": 10.736662597656231,
+        "FDTI_ms": 0.7366625976562448,
+        "FRTI_ms": null,
+        "FHTI_ms": null
+      },
+      "failing": [
+        "FSR-02",
+        "SG-03",
+        "TSR-06"
+      ],
+      "unknown": []
+    }
+  ],
+  "campaign": {
+    "spec": {
+      "base": {
+        "speed_rpm": 12000,
+        "torque_Nm": -80,
+        "horizon_ms": 25,
+        "faults": [
+          {
+            "kind": "mechanism_disabled",
+            "t_ms": 0,
+            "params": {
+              "mechanism": "SM-OVSW"
+            }
+          },
+          {
+            "kind": "mechanism_disabled",
+            "t_ms": 0,
+            "params": {
+              "mechanism": "SM-SUM"
+            }
+          },
+          {
+            "kind": "battery_disconnect",
+            "t_ms": 10
+          }
+        ]
+      },
+      "axes": [
+        {
+          "path": "overrides.mechanisms.SM-OV.params.threshold_V",
+          "values": [
+            800,
+            880
+          ]
+        }
+      ],
+      "requirements": [
+        "TSR-06"
+      ],
+      "boundary_refinements": 3,
+      "minimize_counterexamples": true,
+      "max_runs": 30
+    },
+    "boundaries": [
+      {
+        "axis": "overrides.mechanisms.SM-OV.params.threshold_V",
+        "requirement": null,
+        "others": {},
+        "between": [
+          840.0,
+          850.0
+        ],
+        "verdicts": [
+          "PASS",
+          "FAIL"
+        ],
+        "endpoint_runs": [
+          2,
+          4
+        ],
+        "trials": [
+          2,
+          3,
+          4
+        ],
+        "extra_runs": 3,
+        "statement": "overall changes on overrides.mechanisms.SM-OV.params.threshold_V in [840, 850]"
+      },
+      {
+        "axis": "overrides.mechanisms.SM-OV.params.threshold_V",
+        "requirement": "TSR-06",
+        "others": {},
+        "between": [
+          840.0,
+          850.0
+        ],
+        "verdicts": [
+          "PASS",
+          "FAIL"
+        ],
+        "endpoint_runs": [
+          2,
+          4
+        ],
+        "trials": [
+          2,
+          3,
+          4
+        ],
+        "extra_runs": 3,
+        "statement": "TSR-06 changes on overrides.mechanisms.SM-OV.params.threshold_V in [840, 850]"
+      }
+    ],
+    "scope": {
+      "explored_set": "FAIL",
+      "explored_runs": 5,
+      "run_budget": 30,
+      "runs_executed": 17,
+      "explored_text": "3 of 5 grid/sample and boundary runs fail",
+      "region": "NOT_ESTABLISHED",
+      "region_text": "sampling does not bound behaviour between samples. A bracket locates one observed transition. Further transitions inside the cell or elsewhere can remain untested."
+    },
+    "coverage": {
+      "TSR-06": {
+        "pass": 2,
+        "fail": 3,
+        "unknown": 0,
+        "not_applicable": 0,
+        "not_evaluated": 0,
+        "failing_runs": [
+          1,
+          3,
+          4
+        ]
+      }
+    },
+    "reductions": [
+      {
+        "requirement": "TSR-06",
+        "single_deletion_minimal": true,
+        "finished": true,
+        "checks": [
+          {
+            "from_run": 1,
+            "run": 5,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-OVSW"
+              }
+            },
+            "verdict": "PASS"
+          },
+          {
+            "from_run": 1,
+            "run": 6,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-SUM"
+              }
+            },
+            "verdict": "FAIL"
+          },
+          {
+            "from_run": 6,
+            "run": 7,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-OVSW"
+              }
+            },
+            "verdict": "PASS"
+          },
+          {
+            "from_run": 6,
+            "run": 8,
+            "deleted": {
+              "kind": "battery_disconnect",
+              "t_ms": 10
+            },
+            "verdict": "PASS"
+          }
+        ],
+        "remaining_faults": 2,
+        "from": "b2545fe4fb48",
+        "witness": "24c3c82c573b"
+      },
+      {
+        "requirement": "TSR-06",
+        "single_deletion_minimal": true,
+        "finished": true,
+        "checks": [
+          {
+            "from_run": 3,
+            "run": 9,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-OVSW"
+              }
+            },
+            "verdict": "PASS"
+          },
+          {
+            "from_run": 3,
+            "run": 10,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-SUM"
+              }
+            },
+            "verdict": "FAIL"
+          },
+          {
+            "from_run": 10,
+            "run": 11,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-OVSW"
+              }
+            },
+            "verdict": "PASS"
+          },
+          {
+            "from_run": 10,
+            "run": 12,
+            "deleted": {
+              "kind": "battery_disconnect",
+              "t_ms": 10
+            },
+            "verdict": "PASS"
+          }
+        ],
+        "remaining_faults": 2,
+        "from": "a484cb120981",
+        "witness": "6315e6581824"
+      },
+      {
+        "requirement": "TSR-06",
+        "single_deletion_minimal": true,
+        "finished": true,
+        "checks": [
+          {
+            "from_run": 4,
+            "run": 13,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-OVSW"
+              }
+            },
+            "verdict": "PASS"
+          },
+          {
+            "from_run": 4,
+            "run": 14,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-SUM"
+              }
+            },
+            "verdict": "FAIL"
+          },
+          {
+            "from_run": 14,
+            "run": 15,
+            "deleted": {
+              "kind": "mechanism_disabled",
+              "t_ms": 0,
+              "params": {
+                "mechanism": "SM-OVSW"
+              }
+            },
+            "verdict": "PASS"
+          },
+          {
+            "from_run": 14,
+            "run": 16,
+            "deleted": {
+              "kind": "battery_disconnect",
+              "t_ms": 10
+            },
+            "verdict": "PASS"
+          }
+        ],
+        "remaining_faults": 2,
+        "from": "c8d3df7e58e0",
+        "witness": "7267a90a5f13"
+      }
+    ]
+  },
+  "replay": {
+    "record": "24c3c82c573b",
+    "stale_sections": [],
+    "code_then": {
+      "version": "0.6.0",
+      "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+      "dirty": false,
+      "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+    },
+    "code_now": {
+      "version": "0.6.0",
+      "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+      "dirty": false,
+      "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+    },
+    "code_changed": false,
+    "same_outputs": true,
+    "reproduced": true,
+    "verdicts_now": {
+      "TSR-01": "PASS",
+      "TSR-02": "PASS",
+      "TSR-03": "NOT_APPLICABLE",
+      "TSR-04": "NOT_APPLICABLE",
+      "TSR-05": "NOT_APPLICABLE",
+      "TSR-06": "FAIL",
+      "TSR-07": "PASS",
+      "TSR-08": "PASS",
+      "TSR-09": "PASS",
+      "FSR-01": "PASS",
+      "FSR-02": "FAIL",
+      "SG-01": "PASS",
+      "SG-02": "PASS",
+      "SG-03": "FAIL"
+    },
+    "metric_changes": {},
+    "still_failing": [
+      "FSR-02",
+      "SG-03",
+      "TSR-06"
+    ],
+    "statement": "matching verdicts and metrics on the same inputs; implementation matches"
+  },
+  "independent_plant_checks": {
+    "rows": [
+      {
+        "case": "ASC steady state 3000 rpm",
+        "quantity": "i_d [A]",
+        "plant": -499.1110574313879,
+        "reference": -499.1110650099956,
+        "abs_error": 7.578607721825392e-06,
+        "tolerance": 0.5491110650099956,
+        "pass": true,
+        "reference_kind": "closed form",
+        "basis": "v_d = v_q = 0: i_d = -w^2 L_q psi / (R^2 + w^2 L_d L_q)"
+      },
+      {
+        "case": "ASC steady state 3000 rpm",
+        "quantity": "i_q [A]",
+        "plant": -14.894248318726037,
+        "reference": -14.89424871528771,
+        "abs_error": 3.965616723888843e-07,
+        "tolerance": 0.5491110650099956,
+        "pass": true,
+        "reference_kind": "closed form",
+        "basis": "i_q = -w R psi / (R^2 + w^2 L_d L_q)"
+      },
+      {
+        "case": "ASC steady state 12000 rpm",
+        "quantity": "i_d [A]",
+        "plant": -499.9443411936179,
+        "reference": -499.9443488063248,
+        "abs_error": 7.612706895088195e-06,
+        "tolerance": 0.5499443488063248,
+        "pass": true,
+        "reference_kind": "closed form",
+        "basis": "v_d = v_q = 0: i_d = -w^2 L_q psi / (R^2 + w^2 L_d L_q)"
+      },
+      {
+        "case": "ASC steady state 12000 rpm",
+        "quantity": "i_q [A]",
+        "plant": -3.7297786994936617,
+        "reference": -3.729778799221185,
+        "abs_error": 9.972752312847888e-08,
+        "tolerance": 0.5499443488063248,
+        "pass": true,
+        "reference_kind": "closed form",
+        "basis": "i_q = -w R psi / (R^2 + w^2 L_d L_q)"
+      },
+      {
+        "case": "ASC transient 6000 rpm (5 ms)",
+        "quantity": "max |i_dq - exact| [A]",
+        "plant": 1.531586911221302e-05,
+        "reference": 0.0,
+        "abs_error": 1.531586911221302e-05,
+        "tolerance": 0.001,
+        "pass": true,
+        "reference_kind": "same equations, matrix exponential (numerics only)",
+        "basis": "linear ASC dynamics solved exactly; verifies the integrator and the ASC leg state"
+      },
+      {
+        "case": "ASC transient 6000 rpm (5 ms)",
+        "quantity": "max |i_a plant - i_a reference (G_on 1e5 S, G_off 1e-6 S)| [A]",
+        "plant": 0.02919018142989671,
+        "reference": 0.0,
+        "abs_error": 0.02919018142989671,
+        "tolerance": 14.314936018184529,
+        "pass": true,
+        "reference_kind": "independent formulation",
+        "basis": "abc machine, switches as conductances"
+      },
+      {
+        "case": "ASC transient 6000 rpm (5 ms)",
+        "quantity": "mean air-gap torque over the last 2 electrical periods [N*m]",
+        "plant": -13.236666585289122,
+        "reference": -13.243290018184455,
+        "abs_error": 0.006623432895333181,
+        "tolerance": 0.2648658003636891,
+        "pass": true,
+        "reference_kind": "independent formulation",
+        "basis": "abc machine, switches as conductances"
+      },
+      {
+        "case": "open circuit 6616 rpm (80 % of the onset 8270 rpm)",
+        "quantity": "max |i_phase| [A]",
+        "plant": 0.0,
+        "reference": 0.0,
+        "abs_error": 0.0,
+        "tolerance": 1e-06,
+        "pass": true,
+        "reference_kind": "closed form",
+        "basis": "sqrt(3) w_e psi < V_dc: the diodes never conduct"
+      },
+      {
+        "case": "six-switch-off 12405 rpm",
+        "quantity": "max |i_a plant - i_a reference (G_on 1e5 S, G_off 1e-6 S)| [A]",
+        "plant": 0.004692918688192549,
+        "reference": 0.0,
+        "abs_error": 0.004692918688192549,
+        "tolerance": 7.0345653394130805,
+        "pass": true,
+        "reference_kind": "independent formulation",
+        "basis": "abc machine, diodes as conductances: uncontrolled rectification"
+      },
+      {
+        "case": "six-switch-off 12405 rpm",
+        "quantity": "mean air-gap torque over the last 2 electrical periods [N*m]",
+        "plant": -153.9258224639825,
+        "reference": -153.92609888576396,
+        "abs_error": 0.0002764217814501535,
+        "tolerance": 3.0785219777152792,
+        "pass": true,
+        "reference_kind": "independent formulation",
+        "basis": "abc machine, diodes as conductances: uncontrolled rectification"
+      },
+      {
+        "case": "six-switch-off 12405 rpm",
+        "quantity": "energy ledger residual / throughput",
+        "plant": 6.346642572677813e-07,
+        "reference": 0.0,
+        "abs_error": 6.346642572677813e-07,
+        "tolerance": 1e-05,
+        "pass": true,
+        "reference_kind": "energy balance",
+        "basis": "battery - bleeder - bridge = d(1/2 C v^2); bridge = copper + air gap + d(magnetic)"
+      },
+      {
+        "case": "partial short (a upper on, b / c passive) 3000 rpm",
+        "quantity": "max |i_a plant - i_a reference (G_on 1e5 S, G_off 1e-6 S)| [A]",
+        "plant": 0.20352717134608156,
+        "reference": 0.0,
+        "abs_error": 0.20352717134608156,
+        "tolerance": 28.77769890916547,
+        "pass": true,
+        "reference_kind": "independent formulation",
+        "basis": "asymmetric bridge state without a symmetric steady state; abc reference"
+      },
+      {
+        "case": "partial short (a upper on, b / c passive) 3000 rpm",
+        "quantity": "mean air-gap torque over the last 2 electrical periods [N*m]",
+        "plant": -57.46834976075509,
+        "reference": -57.478348248068066,
+        "abs_error": 0.009998487312977034,
+        "tolerance": 1.1495669649613613,
+        "pass": true,
+        "reference_kind": "independent formulation",
+        "basis": "asymmetric bridge state without a symmetric steady state; abc reference"
+      },
+      {
+        "case": "step convergence six-switch-off 12405 rpm",
+        "quantity": "max |i_a(h) - i_a(h/4)| [A]",
+        "plant": 3.060984505509623e-05,
+        "reference": 0.0,
+        "abs_error": 3.060984505509623e-05,
+        "tolerance": 0.05,
+        "pass": true,
+        "reference_kind": "numerical convergence",
+        "basis": "h = 10 us vs 2.5 us, events located to 1 ns"
+      }
+    ],
+    "passed": 14,
+    "total": 14,
+    "machine": "SYNTH_IPMSM_200KW_REF_V1 rev 1.0: constant-parameter dq model at the scenario temperatures (psi 0.1 Wb, Ld 200 uH, Lq 400 uH, Rs 15 mohm)"
+  },
+  "desktop": {
+    "platform": "offscreen",
+    "screen_px": [
+      1520,
+      960
+    ],
+    "worker_outcome": "ok",
+    "elapsed_s": 2.0175475179994464,
+    "event_loop_ticks": 59
+  },
+  "report_render": {
+    "engine": "Chromium",
+    "version": "156.0.8078.79",
+    "screen_px": [
+      1320,
+      880
+    ],
+    "section": "simultaneous fault exposure and ordered response"
+  }
+}

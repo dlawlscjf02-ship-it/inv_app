@@ -1,0 +1,117 @@
+{
+  "implementation": {
+    "software_version": "0.6.0",
+    "source_revision": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120",
+    "basis": "git checkout"
+  },
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "python": "3.12.14",
+  "qt": "6.12.0",
+  "matplotlib": "3.10.8",
+  "numpy": "2.3.5",
+  "scipy": "1.17.0",
+  "QPA": "offscreen",
+  "dpi": 96,
+  "scale": 1.0,
+  "screen_px": [
+    1440,
+    900
+  ],
+  "main_window_ready_s": 6.269578557000386,
+  "first_page": "study",
+  "decision": [
+    {
+      "outcome": "ok",
+      "busy_feedback_s": 0.002610995000395633,
+      "first_result_s": 3.053090154000529,
+      "worker_and_display_s": 4.520481493000261,
+      "max_event_loop_gap_s": 0.4171146630005751,
+      "median_event_loop_gap_s": 0.019827382000585203,
+      "heartbeat_period_s": 0.02,
+      "heartbeat_count": 192,
+      "verdict": "PASS",
+      "requested_torque_Nm": 150.0,
+      "id_A": -367.6759620645364,
+      "iq_A": 146.47679624543997,
+      "capability_margin_Nm": 2.55505908618008
+    },
+    {
+      "outcome": "ok",
+      "busy_feedback_s": 0.001991021999856457,
+      "first_result_s": 2.106886542999746,
+      "worker_and_display_s": 3.684282369000357,
+      "max_event_loop_gap_s": 0.12726787500014325,
+      "median_event_loop_gap_s": 0.020084538999981305,
+      "heartbeat_period_s": 0.02,
+      "heartbeat_count": 164,
+      "verdict": "PASS",
+      "requested_torque_Nm": 150.0,
+      "id_A": -367.6759620645364,
+      "iq_A": 146.47679624543997,
+      "capability_margin_Nm": 2.55505908618008
+    }
+  ],
+  "cancel": {
+    "outcome": "cancelled",
+    "cancel_timer_due_s": 0.020277601000561845,
+    "busy_feedback_s": 0.0029262489997563534,
+    "cancel_clicked_s": 0.044052858000213746,
+    "cancel_accepted": true,
+    "cancel_feedback_s": 0.0017295239995291922,
+    "cancel_dispatch_lateness_s": 0.0237752569996519,
+    "cancel_to_worker_finished_s": 0.017962574000193854,
+    "worker_and_display_s": 0.0620154320004076,
+    "max_event_loop_gap_s": 0.04402504700010468,
+    "median_event_loop_gap_s": 0.011363540000274952,
+    "heartbeat_period_s": 0.02,
+    "heartbeat_count": 2
+  },
+  "fixture": "ts012_600, shipped synthetic project",
+  "timing_basis": "New process, shared library/font caches. First and repeat full Qt evaluations.",
+  "peak_RSS_through_decision_MiB": 360.14453125,
+  "candidates": {
+    "outcome": "ok",
+    "busy_feedback_s": 0.0012543800003186334,
+    "first_result_s": 7.629651442000068,
+    "worker_and_display_s": 7.630670323999766,
+    "max_event_loop_gap_s": 0.3074322350003058,
+    "median_event_loop_gap_s": 0.01996076900013577,
+    "heartbeat_period_s": 0.02,
+    "heartbeat_count": 343,
+    "outcomes": {
+      "charge 150 kW": [
+        [
+          "REQ-B"
+        ],
+        []
+      ],
+      "current 250 A": [
+        [],
+        [
+          "REQ-A",
+          "REQ-C",
+          "REQ-D",
+          "REQ-E"
+        ]
+      ]
+    }
+  },
+  "fault": {
+    "outcome": "ok",
+    "busy_feedback_s": 0.001743626999996195,
+    "first_result_s": 1.8453471569991962,
+    "worker_and_display_s": 1.8456064909996712,
+    "max_event_loop_gap_s": 0.26829272199938714,
+    "median_event_loop_gap_s": 0.01971451600002183,
+    "heartbeat_period_s": 0.02,
+    "heartbeat_count": 78,
+    "TSR-06": "FAIL"
+  },
+  "workspace_reopen": {
+    "schema": "twb-workspace/1",
+    "same_scenario": true,
+    "bytes": 160878
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "environment": {
+    "software": "0.6.0",
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120",
+    "source_revision": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41"
+  },
+  "scope": "synthetic supplier RFQ acceptance on model calculations",
+  "inverter": {
+    "points": [
+      {
+        "signed_power_factor": 0.8,
+        "reference_ac_W": 47030.203061437016,
+        "computed_ac_W": 47030.20306143703,
+        "dc_power_W": 47844.63019507033,
+        "verdict": "PASS"
+      },
+      {
+        "signed_power_factor": -0.8,
+        "reference_ac_W": -47030.203061437016,
+        "computed_ac_W": -47030.20306143703,
+        "dc_power_W": -46206.061347829236,
+        "verdict": "PASS"
+      },
+      {
+        "signed_power_factor": 0.0,
+        "reference_ac_W": 0.0,
+        "computed_ac_W": 0.0,
+        "dc_power_W": 819.2862434453559,
+        "verdict": "PASS"
+      }
+    ],
+    "requested_ll_rms_V": 470,
+    "ideal_ll_rms_ceiling_V": 424.2640687119285,
+    "voltage_verdict": "FAIL",
+    "ambiguous_current_units": "INPUT_ERROR",
+    "no_module_curves": "UNKNOWN",
+    "motor_torque_demand_at_inverter_only_boundary": "UNKNOWN",
+    "customer_550_Arms_in_peak_A": 777.8174593052023,
+    "inconsistent_rms": "INPUT_REQUIRED",
+    "inconsistent_dc_terminal": "INPUT_REQUIRED",
+    "confirmed_550_Arms": "FAIL",
+    "confirmed_300_Vdc": "FAIL"
+  },
+  "drive_unit": {
+    "motor_shaft_W": 15707.963267948966,
+    "drive_unit_without_reducer": "PASS",
+    "e_axle_without_reducer": "UNKNOWN",
+    "continuous_claim": "UNKNOWN",
+    "unverified_safety_clause": "UNKNOWN"
+  },
+  "e_axle": {
+    "points": [
+      {
+        "output_speed_rpm": 300,
+        "output_torque_Nm": 180,
+        "verdict": "PASS",
+        "calculated_motor_torque_Nm": 20.71936918058513,
+        "reference": {
+          "output_power_W": 5654.8667764616275,
+          "motor_power_W": 5858.263620426691,
+          "motor_speed_rpm": 2700.0,
+          "motor_torque_Nm": 20.71936918058513,
+          "dissipated_W": 203.39684396506345
+        }
+      },
+      {
+        "output_speed_rpm": 300,
+        "output_torque_Nm": -180,
+        "verdict": "PASS",
+        "calculated_motor_torque_Nm": -19.193451332235384,
+        "reference": {
+          "output_power_W": -5654.8667764616275,
+          "motor_power_W": -5426.820513214551,
+          "motor_speed_rpm": 2700.0,
+          "motor_torque_Nm": -19.19345133223538,
+          "dissipated_W": 228.04626324707624
+        }
+      },
+      {
+        "output_speed_rpm": -300,
+        "output_torque_Nm": -180,
+        "verdict": "PASS",
+        "calculated_motor_torque_Nm": -20.71936918058513,
+        "reference": {
+          "output_power_W": 5654.8667764616275,
+          "motor_power_W": 5858.263620426691,
+          "motor_speed_rpm": -2700.0,
+          "motor_torque_Nm": -20.71936918058513,
+          "dissipated_W": 203.39684396506345
+        }
+      },
+      {
+        "output_speed_rpm": -300,
+        "output_torque_Nm": 180,
+        "verdict": "PASS",
+        "calculated_motor_torque_Nm": 19.193451332235384,
+        "reference": {
+          "output_power_W": -5654.8667764616275,
+          "motor_power_W": -5426.820513214551,
+          "motor_speed_rpm": -2700.0,
+          "motor_torque_Nm": 19.19345133223538,
+          "dissipated_W": 228.04626324707624
+        }
+      }
+    ],
+    "standstill_100000_Nm": "UNKNOWN",
+    "reducer_outside_oil_map": "UNKNOWN",
+    "wheel_ground_claim_without_vehicle": "INPUT_REQUIRED"
+  },
+  "integrated": {
+    "traction_dc_power_W": -5037.646279470406,
+    "reference_traction_dc_W": -5037.646279470417,
+    "lv_output_power_W": 7000,
+    "reference_lv_input_W": 7777.777777777777,
+    "net_dc_power_W": 2740.1314983073717,
+    "useful_output_W": 7000,
+    "all_entering_power_W": 8394.998274769,
+    "net_efficiency": 0.8338298318700507,
+    "shared_charge_limit_W": 1000,
+    "with_lv": "PASS",
+    "without_lv": "FAIL",
+    "shared_discharge_limit_W": 10000,
+    "motoring_traction_W": 6256.343840623961,
+    "motoring_combined_W": 14034.12161840174,
+    "motoring_combined_verdict": "FAIL",
+    "unqualified_components": [
+      "obc",
+      "pdu"
+    ],
+    "six_part_verdict": "UNKNOWN",
+    "missing_converter_efficiency": "UNKNOWN"
+  },
+  "parked_charge": {
+    "mode": "parked_charge",
+    "components": [
+      "traction_inverter",
+      "motor",
+      "reducer",
+      "hv_lv_dcdc",
+      "obc",
+      "pdu"
+    ],
+    "three_phase": "PASS",
+    "expected": {
+      "battery_charge_power_W": 4000,
+      "pdu_voltage_drop_V": 1.0,
+      "pdu_loss_W": 10.0,
+      "hv_bus_V": 401.0,
+      "lv_input_power_W": 1600.0,
+      "lv_output_power_W": 1400,
+      "lv_converter_loss_W": 200.0,
+      "obc_output_power_W": 5610.0,
+      "obc_output_current_A": 13.99002493765586,
+      "obc_loss_W": 390.0,
+      "grid_input_power_W": 6000.0,
+      "loss_W": 600.0,
+      "efficiency": 0.9,
+      "power_balance_residual_W": 0.0
+    },
+    "model": {
+      "battery_charge_power_W": 4000.0,
+      "pdu_voltage_drop_V": 1.0,
+      "pdu_loss_W": 10.0,
+      "hv_bus_V": 401.0,
+      "lv_input_power_W": 1600.0,
+      "lv_output_power_W": 1400.0,
+      "lv_converter_loss_W": 200.0,
+      "obc_output_power_W": 5610.0,
+      "obc_output_current_A": 13.99002493765586,
+      "obc_loss_W": 390.0,
+      "grid_input_power_W": 6000.0,
+      "loss_W": 600.0,
+      "efficiency": 0.9,
+      "power_balance_residual_W": 0.0
+    },
+    "line_current_3phase_A": 9.11605688194146,
+    "line_current_1phase_A": 27.45995423340961,
+    "ac_limit_exceeded": "FAIL",
+    "pdu_path_open": "FAIL",
+    "no_obc_data": "UNKNOWN",
+    "single_phase_16_A_facility": "FAIL",
+    "three_phase_inconsistent_voltage_base": "INPUT_REQUIRED",
+    "simultaneous_traction": "UNKNOWN",
+    "charge_only_project_reopened": true
+  },
+  "private_revenue": {
+    "status": "CONDITIONAL_TARGET",
+    "currency": "KRW",
+    "checked": {
+      "target_revenue": "300000000",
+      "confirmed_revenue": "160000000",
+      "open_ceiling": "160000000",
+      "conditional_revenue": "320000000",
+      "gap_before_open": "140000000",
+      "gap_after_open": "0"
+    },
+    "unknown_ledger": "UNKNOWN",
+    "distinct_open_A_units_required": 140,
+    "open_A_delivery_cap": 120
+  },
+  "customer_handoff": {
+    "run_id": "4d63cceb6bf22b3a68424b36cb3885750d34d9673dc2deea65be16c6814b11d6",
+    "rfq": "DEMO-RFQ-01",
+    "checked_lines": [
+      "OP-1"
+    ],
+    "customer_html_bytes": 12629,
+    "forbidden_internal_markers_absent": 4,
+    "qualification": "구조화한 운전 조건의 모델 계산 · 원문 해석, 실측 상관 및 공급 보증에는 담당자 확인 필요",
+    "reopened_same_result": true,
+    "stale_issue_blocked": true
+  }
+}

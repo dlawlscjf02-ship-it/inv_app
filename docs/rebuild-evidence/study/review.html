@@ -1,0 +1,1456 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>설계 판단 기록 · Traction Workbench</title><style>
+*{box-sizing:border-box}body{margin:24px auto;padding:0 20px;max-width:980px;color:#202b33;font:16px/1.55 system-ui,sans-serif}
+h1{border-bottom:3px solid #126066}h2{font-size:1.4em;margin:.3em 0}h3{font-size:1em}.kicker{color:#24656c}
+article{margin:24px 0 40px}table{border-collapse:collapse;width:100%;font-size:90%}th,td{text-align:left;vertical-align:top;
+padding:5px 9px;border-bottom:1px solid #c9d4d8;overflow-wrap:anywhere}th{background:#eef4f4}pre,code{white-space:pre-wrap;
+overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}@media print{h2,th{break-after:avoid}tr{break-inside:avoid}}
+</style><h1>설계 판단 기록</h1><article><p class="kicker">요구 적합성 · SYNTH-TRACTION-200KW ·
+B · 합성 자료</p><h2>이 운전점에서 고객의 축 토크 요구를 충족하는가?</h2>
+<p><strong>위반 (FAIL)</strong> · REQ-TS-012 · 정적 운전점</p>
+<p>현재 입력과 일치</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>요구 판정</td><td>위반</td></tr><tr><td>판정 분류</td><td>증명된 위반</td></tr><tr><td>축 출력으로 계산한 최소 DC 전력 (W)</td><td>188495.6</td></tr><tr><td>프로젝트가 허용한 DC 한계 (W)</td><td>50000</td></tr><tr><td>조건 1 · 전기적 운전점 존재</td><td>충족</td></tr><tr><td>조건 1 · DC 제약까지 만족하는 제어의 존재</td><td>위반</td></tr><tr><td>조건 1 · 지정한 최소전류 정책</td><td>위반</td></tr><tr><td>조건 1 · 지속시간 근거</td><td>미평가</td></tr><tr><td>조건 1 · 기계 속도 (rpm)</td><td>12000</td></tr><tr><td>조건 1 · 인버터 DC 단자 전압 (V)</td><td>600</td></tr><tr><td>조건 1 · 계산한 축 토크 (N·m)</td><td>150</td></tr><tr><td>조건 1 · 축 기계출력 (W)</td><td>188495.6</td></tr><tr><td>조건 1 · 인버터 단자 DC 전력 (W, 양수는 방전)</td><td>196631.4</td></tr><tr><td>조건 1 · 전압 한계 (명령 전압 예산) 여유 (V (phase peak))</td><td>0</td></tr><tr><td>조건 1 · DC 방전 전력 한계 여유 (W)</td><td>-146631.4</td></tr><tr><td>지배 제약의 근거</td><td>[Vdc=600 V] necessary condition violated: requested shaft power 188496 W exceeds the effective discharge cap 50000 W even with zero losses</td></tr><tr><td>조건 1 · 축 토크 능력 여유 (N·m)</td><td>-113.7943</td></tr><tr><td>수치 해</td><td>수치 검산 완료</td></tr><tr><td>모델 판정</td><td>INFEASIBLE</td></tr><tr><td>전체 요구</td><td>확인할 요구가 남아 있음</td></tr><tr><td>실기 검증 수준</td><td>NOT QUALIFIED (synthetic data)</td></tr><tr><td>불확실성에 대한 여유</td><td>미평가</td></tr></tbody></table><p>계산한 DC 한계를 경계 후보로 비교해 토크·전압·전류 제약을 다시 확인하세요. · 축 출력의 필요조건을 위반한 전원 한계를 확인하고 같은 요구로 대안을 비교하세요.</p>
+<h3>설계 선택</h3><p>미기록</p>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>적용 범위</td><td>static</td></tr><tr><td>모델·데이터 출처</td><td>{&quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;revision&quot;: &quot;B&quot;, &quot;modified&quot;: false, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;05f21294739e9acdf3c970030689365f0c3027e39098fe838aaeb5823547a480&quot;, &quot;sections&quot;: {&quot;drive&quot;: &quot;e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89&quot;, &quot;dc_source&quot;: &quot;495310f40ad087584bb4f7a2193a81c0c067fd37e918b1ab06c3d89e58d94f9a&quot;}, &quot;section_sources&quot;: {&quot;drive&quot;: &quot;8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd&quot;, &quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;}, &quot;origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;drive&quot;: {&quot;evidence&quot;: &quot;&quot;, &quot;origin&quot;: &quot;synthetic&quot;, &quot;qualified&quot;: false, &quot;revision&quot;: &quot;1.0&quot;, &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;}, &quot;dc_source&quot;: {&quot;evidence&quot;: &quot;&quot;, &quot;origin&quot;: &quot;synthetic&quot;, &quot;qualified&quot;: false, &quot;revision&quot;: &quot;1&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;}}}</td></tr><tr><td>계산 가정</td><td>[&quot;balanced three-phase, no zero sequence, single 2-level VSI, wye (or declared wye-equivalent), fundamental steady state, linear SVPWM&quot;, &quot;dq currents/voltages are fundamental phase-peak values (amplitude-invariant Park, d on PM flux)&quot;, &quot;speed, Vdc and temperatures are given scenario boundaries&quot;, &quot;DC limits are average power/current at the inverter DC terminal&quot;, &quot;not defined: Temperature dependence&quot;, &quot;not defined: Continuous/10-second rating&quot;, &quot;not defined: Cooling performance&quot;, &quot;not defined: PWM ripple&quot;, &quot;not defined: Switching-frequency loss scaling&quot;, &quot;not defined: Demagnetization approval&quot;, &quot;not defined: Control dynamics&quot;]</td></tr><tr><td>미평가 항목</td><td>[&quot;duration: not stated in the requirement -&gt; static item only (duration aspect undetermined)&quot;, &quot;PWM ripple, instantaneous peak current, semiconductor SOA and OC overshoot&quot;, &quot;current-control dynamics, stability and voltage headroom for transients&quot;, &quot;thermal duration unless a matching validated rating envelope is supplied&quot;, &quot;demagnetisation, rotor strength and insulation (declared domains are not certifications)&quot;, &quot;fault transitions (ASC/6SO) and functional-safety approval&quot;]</td></tr><tr><td>미결 요구</td><td>[&quot;duration not stated: static item only (the duration aspect is undetermined)&quot;]</td></tr><tr><td>수치 설정</td><td>{&quot;constraint_rel_tol&quot;: 1e-09, &quot;voltage_abs_tol_V&quot;: 1e-09, &quot;current_abs_tol_A&quot;: 1e-09, &quot;power_abs_tol_W&quot;: 1e-06, &quot;torque_abs_tol_Nm&quot;: 1e-09, &quot;speed_abs_tol_rpm&quot;: 1e-09, &quot;power_zero_tol_W&quot;: 1e-06, &quot;speed_zero_tol_rad_s&quot;: 1e-12, &quot;torque_residual_abs_Nm&quot;: 0.001, &quot;torque_residual_rel&quot;: 1e-06, &quot;hard_violation_norm_max&quot;: 1e-07, &quot;power_identity_abs_W&quot;: 0.01, &quot;power_identity_rel&quot;: 1e-09, &quot;capability_gap_abs_Nm&quot;: 0.1, &quot;capability_gap_rel&quot;: 0.0005, &quot;torque_scale_Nm&quot;: null, &quot;capability_scan_samples&quot;: 161, &quot;capability_bisection_rel_tol&quot;: 1e-12, &quot;physical_grid_points&quot;: 2001, &quot;sampled_id_points&quot;: 801, &quot;sampled_iq_points&quot;: 801, &quot;bnb_max_depth&quot;: 7, &quot;bnb_max_cells&quot;: 400000}</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;requirement&quot;: {
+    &quot;conditions&quot;: {
+      &quot;Vdc&quot;: {
+        &quot;port&quot;: &quot;inverter_dc_terminal&quot;,
+        &quot;unit&quot;: &quot;V&quot;,
+        &quot;value&quot;: 600.0
+      },
+      &quot;speed&quot;: {
+        &quot;kind&quot;: &quot;mechanical&quot;,
+        &quot;unit&quot;: &quot;rpm&quot;,
+        &quot;value&quot;: 12000.0
+      }
+    },
+    &quot;id&quot;: &quot;REQ-TS-012&quot;,
+    &quot;target&quot;: {
+      &quot;torque&quot;: &quot;shaft&quot;,
+      &quot;unit&quot;: &quot;N·m&quot;,
+      &quot;value&quot;: 150.0
+    },
+    &quot;text&quot;: &quot;정적 축 토크 150 N·m, 기계 12000 rpm, 인버터 DC 단자 600 V&quot;
+  },
+  &quot;scope&quot;: &quot;static&quot;
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;drive&quot;: {
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;
+    },
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    }
+  },
+  &quot;dc_source&quot;: {
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;
+    },
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;impedance&quot;: {
+        &quot;L_uH&quot;: 2.0,
+        &quot;R_mohm&quot;: 25.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      },
+      &quot;limits&quot;: {
+        &quot;discharge_power_max_W&quot;: 50000.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;charge_current_max_A&quot;: 200.0
+      }
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;software&quot;: &quot;0.6.0&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;dirty&quot;: false, &quot;python&quot;: &quot;3.12.14&quot;, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;}</pre>
+<p>실행 SHA-256 <code>1af6b9944309ba368b39b00bcf7d963e0e0622722d39c4c31944948eb267a8ce</code></p></details></article><article><p class="kicker">측정 상관·다음 시험 · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>다른 시험에서도 단자 전압 강하를 설명할 수 있는가?</h2>
+<p><strong>충족 (PASS)</strong> · 모든 독립 검증점의 오차 상한이 입력한 허용 오차 이내입니다.</p>
+<p>현재 입력과 일치</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>식별된 전원 저항 (Ω)</td><td>0.04</td></tr><tr><td>보정 관측과 양립하는 저항 범위 (Ω)</td><td>[0.03966271, 0.04033771]</td></tr><tr><td>측정 채널 편차 (V)</td><td>0.2</td></tr><tr><td>보정 전 독립 검증 RMSE (V)</td><td>1.965045</td></tr><tr><td>편차만 보정 독립 검증 RMSE (V)</td><td>1.981935</td></tr><tr><td>저항·편차 보정 후 독립 검증 RMSE (V)</td><td>0.008164966</td></tr><tr><td>독립 검증 표본 수</td><td>3</td></tr><tr><td>검증점 최대 오차 상한 (V)</td><td>0.037</td></tr><tr><td>독립 검증 전류 범위 (A)</td><td>[-60, 60]</td></tr><tr><td>독립 검증 OCV 범위 (V)</td><td>[400, 400]</td></tr><tr><td>0.04 Ω 후보 · 관측과 양립 여부</td><td>관측과 양립</td></tr><tr><td>0.04 Ω 후보 · 판별 근거 CSV 행</td><td>[7, 6]</td></tr><tr><td>0.08 Ω 후보 · 관측과 양립 여부</td><td>독립 관측으로 반증</td></tr><tr><td>0.08 Ω 후보 · 판별 근거 CSV 행</td><td>[6, 8]</td></tr><tr><td>두 시험 전류 (A)</td><td>[-60, 60]</td></tr><tr><td>0.04 Ω 후보 · 전압 강하 차 예상 범위 (V)</td><td>[4.74592, 4.85408]</td></tr><tr><td>0.08 Ω 후보 · 전압 강하 차 예상 범위 (V)</td><td>[9.54184, 9.65816]</td></tr><tr><td>필요한 전압 측정 오차 상한 미만 (V)</td><td>1.19694</td></tr><tr><td>자료의 종류</td><td>합성 자료</td></tr><tr><td>데이터 출처</td><td>SYNTH-SOURCE-01, revision 1</td></tr><tr><td>시험 판별 가능성</td><td>두 후보의 예상 범위가 분리됨</td></tr></tbody></table><p>현재 검증점에서 두 후보를 구분했습니다. 출처·운전 조건이 바뀌면 새 run으로 확인하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>채택</td><td>correlation</td><td>독립 검증 전류 범위에서 보정 결과를 채택한다.</td><td>2026-11-29T16:25:49+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>검증 범위</td><td>제출된 별도 run의 정적 DC 전원 모델 상관</td></tr><tr><td>운전·측정 조건</td><td>합성 전원 400 V, SOC 50%, 25 °C, 정상상태 전류 평탄 구간</td></tr><tr><td>보정 도메인</td><td>{&quot;current_A&quot;: [-80.0, 80.0], &quot;method&quot;: &quot;전류·OCV 보정점의 볼록껍질 및 선언한 정상상태·센서 조건&quot;, &quot;ocv_V&quot;: [400.0, 400.0]}</td></tr><tr><td>독립 검증 계측 오차</td><td>{&quot;acceptance_V&quot;: 0.1, &quot;baseline&quot;: {&quot;max_abs_V&quot;: 2.590000000000032, &quot;mean_residual_V&quot;: -0.06666666666668182, &quot;rmse_V&quot;: 1.9650445287575644}, &quot;calibrated&quot;: {&quot;max_abs_V&quot;: 0.010000000000047748, &quot;mean_residual_V&quot;: -3.789561257387201e-14, &quot;rmse_V&quot;: 0.008164965809293042}, &quot;excluded_csv_lines&quot;: [], &quot;n&quot;: 3, &quot;offset_only&quot;: {&quot;max_abs_V&quot;: 2.7900000000000205, &quot;mean_residual_V&quot;: -0.26666666666667044, &quot;rmse_V&quot;: 1.981935081345175}, &quot;reason&quot;: &quot;모든 독립 검증점의 오차 상한이 입력한 허용 오차 이내입니다.&quot;, &quot;regions&quot;: {&quot;charge&quot;: {&quot;max_abs_V&quot;: 0.009999999999990905, &quot;n&quot;: 1}, &quot;discharge&quot;: {&quot;max_abs_V&quot;: 0.010000000000047748, &quot;n&quot;: 2}, &quot;idle&quot;: {&quot;max_abs_V&quot;: null, &quot;n&quot;: 0}}, &quot;runs&quot;: [&quot;B&quot;], &quot;scope&quot;: &quot;별도 run의 관측점에서 보정 모델의 단자전압 오차 한계&quot;, &quot;status&quot;: &quot;PASS&quot;, &quot;violation_csv_line&quot;: null, &quot;worst_csv_line&quot;: 7, &quot;worst_upper_error_V&quot;: 0.03700000000050249}</td></tr><tr><td>제안한 시험 조건</td><td>{&quot;action&quot;: &quot;현재 검증점에서 두 후보를 구분했습니다. 출처·운전 조건이 바뀌면 새 run으로 확인하세요.&quot;, &quot;clock&quot;: &quot;동일 트리거 기준 초, 전류·전압 채널 동시 기록&quot;, &quot;conditions&quot;: &quot;합성 전원 400 V, SOC 50%, 25 °C, 정상상태 전류 평탄 구간&quot;, &quot;current_sign&quot;: &quot;팩 방전 방향이 양수 [A]&quot;, &quot;decision_state&quot;: &quot;DISTINGUISHED_ON_HOLDOUT&quot;, &quot;kind&quot;: &quot;two_current_contrast&quot;, &quot;levels_A&quot;: [-60.0, 60.0], &quot;max_skew_s&quot;: 0.001, &quot;predictions&quot;: [{&quot;R_ohm&quot;: 0.04, &quot;band_V&quot;: [4.74592, 4.85408], &quot;delta_drop_V&quot;: 4.8}, {&quot;R_ohm&quot;: 0.08, &quot;band_V&quot;: [9.541839999999999, 9.65816], &quot;delta_drop_V&quot;: 9.6}], &quot;quantity&quot;: &quot;Δ(OCV − 인버터 DC 단자 전압) [V]&quot;, &quot;remaining_R_ohm&quot;: [0.04], &quot;resources&quot;: {}, &quot;rule&quot;: &quot;각 후보 구간 밖의 측정 차이는 해당 후보의 반례입니다. 구간이 겹치면 두 후보가 남을 수 있습니다.&quot;, &quot;sensors&quot;: &quot;휴지 OCV 기준, 인버터 DC 단자 전압 및 팩→인버터 방향 전류, 공통 센서 설정&quot;, &quot;separation_V&quot;: 4.8, &quot;status&quot;: &quot;DISCRIMINATING&quot;, &quot;voltage_error_per_sample_must_be_below_V&quot;: 1.19694}</td></tr><tr><td>CSV SHA-256</td><td>91a337c4af87fcae10d84520495b44db21eb6b0bd2ee23a25a6ad032b5aa2515</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;acceptance_V&quot;: 0.1,
+  &quot;baseline_R_ohm&quot;: 0.08,
+  &quot;candidate_R_ohm&quot;: [
+    0.04,
+    0.08
+  ],
+  &quot;clock&quot;: &quot;동일 트리거 기준 초, 전류·전압 채널 동시 기록&quot;,
+  &quot;conditions&quot;: &quot;합성 전원 400 V, SOC 50%, 25 °C, 정상상태 전류 평탄 구간&quot;,
+  &quot;csv_text&quot;: &quot;run,split,t_i_s,t_v_s,i_dc_A,ocv_V,v_terminal_V\nA,fit,0,0,-80,400,403\nA,fit,1,1,0,400,399.8\nA,fit,2,2,40,400,398.2\nA,fit,3,3,80,400,396.6\nB,holdout,0,0,-60,400,402.21\nB,holdout,1,1,10,400,399.39\nB,holdout,2,2,60,400,397.4\n&quot;,
+  &quot;current_clock_offset_s&quot;: 0.0,
+  &quot;current_convention&quot;: &quot;positive_to_inverter&quot;,
+  &quot;current_error_A&quot;: 0.05,
+  &quot;max_skew_s&quot;: 0.001,
+  &quot;ocv_reference&quot;: &quot;source_open_circuit&quot;,
+  &quot;origin&quot;: &quot;synthetic&quot;,
+  &quot;schema&quot;: &quot;twb-source-correlation/1&quot;,
+  &quot;sensors&quot;: &quot;휴지 OCV 기준, 인버터 DC 단자 전압 및 팩→인버터 방향 전류, 공통 센서 설정&quot;,
+  &quot;slew_A_per_s&quot;: 1.0,
+  &quot;source&quot;: &quot;SYNTH-SOURCE-01, revision 1&quot;,
+  &quot;test_levels_A&quot;: [
+    -60,
+    0,
+    60
+  ],
+  &quot;voltage_boundary&quot;: &quot;inverter_dc_terminal&quot;,
+  &quot;voltage_error_V&quot;: 0.025
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;dirty&quot;: false, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;, &quot;python&quot;: &quot;3.12.14&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;software&quot;: &quot;0.6.0&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;}</pre>
+<p>실행 SHA-256 <code>deecaf14a4b53251bc9514285d61a84848379ae2f509bbe58bae73e9c88db120</code></p></details></article><article><p class="kicker">고장과 보호 반응 · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고장 검출 이후 실제 전압·전류·토크가 안전 요구를 충족하는가?</h2>
+<p><strong>충족 (PASS)</strong> · 인버터 요구 충족 · DC 링크 최대 781.7963 V</p>
+<p>재계산 필요 · sections.dc_source.data.limits.discharge_power_max_W</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>상전류 피크 (A)</td><td>816.5004</td></tr><tr><td>DC 링크 최대 전압 (V)</td><td>781.7963</td></tr><tr><td>최대 제동 토크 (N·m)</td><td>211.442</td></tr><tr><td>고장 검출 시간 (ms)</td><td>0.7366626</td></tr><tr><td>검출 후 안전 조건 도달 시간 (ms)</td><td>미확정</td></tr><tr><td>고장 후 안전 조건 도달 시간 (ms)</td><td>미확정</td></tr><tr><td>TSR-03 · after a detection the drive reaches |T| &lt;= 60 N*m within 30 ms and holds it 20 ms</td><td>적용 제외</td></tr><tr><td>TSR-04 · FDTI / FRTI within the budgets, FHTI within the FTTI</td><td>적용 제외</td></tr><tr><td>TSR-05 · no detection and no reaction in fault-free operation</td><td>적용 제외</td></tr><tr><td>TSR-01 · no unintended acceleration torque beyond the dynamic window for longer than 50 ms</td><td>충족</td></tr><tr><td>TSR-02 · no unintended deceleration torque beyond the dynamic window for longer than 50 ms</td><td>충족</td></tr><tr><td>TSR-06 · DC-link voltage &lt;= 850 V</td><td>충족</td></tr><tr><td>TSR-07 · phase current &lt;= 1600 A peak</td><td>충족</td></tr><tr><td>TSR-08 · the transition into the safe state produces no braking torque above 450 N*m at the motor shaft</td><td>충족</td></tr><tr><td>TSR-09 · the d-axis current stays above the irreversible demagnetisation limit -1000 A</td><td>충족</td></tr><tr><td>policy · 요구 종합</td><td>충족</td></tr><tr><td>policy · DC 링크 최대 전압 (V)</td><td>781.7963</td></tr><tr><td>six_switch_off · 요구 종합</td><td>위반</td></tr><tr><td>six_switch_off · DC 링크 최대 전압 (V)</td><td>887.3889</td></tr></tbody></table><p>요구별 위반 시점과 실제 작동을 확인하고 보호 전략을 비교하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>채택</td><td>policy</td><td>같은 고장 조건에서 기본 정책만 DC 링크 요구를 만족했다.</td><td>2026-11-29T16:25:49+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>적용 범위</td><td>{&quot;kind&quot;: &quot;scenario&quot;, &quot;text&quot;: &quot;this trajectory only: 12000 rpm, request constant -80 N*m, Vdc(oc) 600 V, theta0 0.0 deg, averaged PWM, faults: battery disconnect at 10 ms&quot;}</td></tr><tr><td>모델 조건</td><td>{&quot;architecture_basis&quot;: &quot;synthetic protection architecture (not a product): one MCU runs control, the monitor task and the software reaction path; a protection logic device (CPLD) forces the gates on hardware trips with the safe state the MCU pre-selects; gate drivers with desaturation and UVLO; external watchdog&quot;, &quot;control_basis&quot;: &quot;project SYNTH-TRACTION-200KW rev A controller: fsw 10 kHz, PI pole-zero cancellation at the design L_d 200 uH / L_q 400 uH, R 15 mohm, 450.0 Hz; design psi 0.1 Wb&quot;, &quot;machine_basis&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1 rev 1.0: constant-parameter dq model at the scenario temperatures (psi 0.1 Wb, Ld 200 uH, Lq 400 uH, Rs 15 mohm)&quot;, &quot;overrides&quot;: {}, &quot;policy_basis&quot;: &quot;synthetic policy: above 6000 rpm (the six-switch-off rectification onset is 8270 rpm at 600 V, about 6900 rpm at 500 V) the active short circuit; a lost gate supply or a desaturated device selects the ASC of the other side&quot;, &quot;requirements_basis&quot;: &quot;synthetic safety requirements for the demonstration (values are examples, not an item&#x27;s HARA)&quot;, &quot;resources&quot;: {&quot;CPLD&quot;: &quot;protection logic device (forces the gates)&quot;, &quot;GATE_LOWER&quot;: &quot;lower gate-driver supply&quot;, &quot;GATE_UPPER&quot;: &quot;upper gate-driver supply&quot;, &quot;HW_REF&quot;: &quot;hardware comparator reference&quot;, &quot;MCU&quot;: &quot;main microcontroller: control task, monitor task, software reaction path&quot;, &quot;RDC&quot;: &quot;resolver-to-digital converter and excitation&quot;, &quot;SENS_5V&quot;: &quot;current-sensor supply&quot;, &quot;WD&quot;: &quot;external watchdog&quot;}, &quot;table_basis&quot;: &quot;minimum-current policy of the kernel at 12000 rpm, 600 V (42 points, -83.7 .. 152.6 N*m)&quot;, &quot;tolerance_limits&quot;: {&quot;CS_A.gain_err&quot;: 0.01, &quot;CS_A.offset&quot;: 2.0, &quot;CS_B.gain_err&quot;: 0.01, &quot;CS_B.offset&quot;: 2.0, &quot;CS_C.gain_err&quot;: 0.01, &quot;CS_C.offset&quot;: 2.0, &quot;RES.offset_deg&quot;: 0.5, &quot;VDC_HW.gain_err&quot;: 0.02, &quot;VDC_HW.offset&quot;: 5.0, &quot;VDC_MAIN.gain_err&quot;: 0.01, &quot;VDC_MAIN.offset&quot;: 2.0}, &quot;vehicle&quot;: {&quot;basis&quot;: &quot;rigid-driveline equivalent from the project driveline ROM (J_out + Jm i^2) / r^2 = 1866 kg&quot;, &quot;m_eq_kg&quot;: 1866.299357208448, &quot;ratio&quot;: 9.0, &quot;wheel_radius_m&quot;: 0.33}}</td></tr><tr><td>수치 해상도·모델 한계</td><td>{&quot;energy_relative_residual&quot;: 2.6765108427090465e-07, &quot;h_max_s&quot;: 9.999999999999999e-06, &quot;notes&quot;: [&quot;averaged PWM: currents without switching ripple; comparator trips and peaks near a limit need the switched model&quot;, &quot;constant-parameter machine (no saturation, cross-coupling, demagnetisation or temperature change in the horizon): currents far above the rating need a dynamically qualified flux model&quot;, &quot;ideal switches and diodes (no forward drop, switching loss, ringing or device survival): device SOA and short-circuit withstand need supplier data&quot;, &quot;battery as Thevenin source with series inductance; the contactor arc is booked, not modelled&quot;], &quot;pwm_model&quot;: &quot;averaged&quot;, &quot;zeno&quot;: {&quot;intervals&quot;: 0, &quot;time_s&quot;: 0.0}}</td></tr><tr><td>사건의 시간 기준</td><td>{&quot;FDTI&quot;: &quot;t_D - t_F&quot;, &quot;FHTI&quot;: &quot;t_S - t_F&quot;, &quot;FRTI&quot;: &quot;t_S - t_D&quot;, &quot;t_D&quot;: &quot;first detection by a mechanism allocated to the FSR at or after t_F&quot;, &quot;t_F&quot;: &quot;injection of the first primary fault&quot;, &quot;t_R&quot;: &quot;first reaction actuation from an allocated mechanism at or after t_D&quot;, &quot;t_S&quot;: &quot;first instant from which the FSR&#x27;s safe condition holds for its hold time&quot;, &quot;t_V&quot;: &quot;first violation onset of a hazard-related TSR of the FSR&quot;}</td></tr><tr><td>고장별 관측 근거</td><td>[{&quot;cleared_s&quot;: null, &quot;fault&quot;: {&quot;kind&quot;: &quot;battery_disconnect&quot;, &quot;label&quot;: &quot;&quot;, &quot;params&quot;: {}, &quot;t_s&quot;: 0.01}, &quot;index&quot;: 0, &quot;injected&quot;: true, &quot;observations&quot;: [{&quot;active_fault_indices&quot;: [0], &quot;event_index&quot;: 2, &quot;kind&quot;: &quot;detection&quot;, &quot;source&quot;: &quot;SM-OV&quot;, &quot;t_s&quot;: 0.010736662597656231, &quot;text&quot;: &quot;analog DC-link voltage comparator tripped (threshold 780 V, filter 5 us)&quot;}, {&quot;active_fault_indices&quot;: [0], &quot;event_index&quot;: 3, &quot;kind&quot;: &quot;actuation&quot;, &quot;source&quot;: &quot;SM-OV&quot;, &quot;t_s&quot;: 0.01074166259765623, &quot;text&quot;: &quot;ASC-low via HW (rule 5 (measured 12000 rpm); requested 10.74 ms)&quot;}, {&quot;active_fault_indices&quot;: [0], &quot;event_index&quot;: 4, &quot;kind&quot;: &quot;bridge&quot;, &quot;source&quot;: &quot;bridge&quot;, &quot;t_s&quot;: 0.01074166259765623, &quot;text&quot;: &quot;bridge commanded ASC-low (SM-OV -&gt; ASC-low)&quot;}, {&quot;active_fault_indices&quot;: [0], &quot;event_index&quot;: 5, &quot;kind&quot;: &quot;detection&quot;, &quot;source&quot;: &quot;SM-OVSW&quot;, &quot;t_s&quot;: 0.010799999999999981, &quot;text&quot;: &quot;measured Vdc 781.8 V &gt; 760 V&quot;}, {&quot;active_fault_indices&quot;: [0], &quot;event_index&quot;: 6, &quot;kind&quot;: &quot;actuation&quot;, &quot;source&quot;: &quot;SM-OVSW&quot;, &quot;t_s&quot;: 0.010899999999999981, &quot;text&quot;: &quot;ASC-low via SW (rule 5 (measured 12000 rpm); requested 10.8 ms)&quot;}]}]</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;candidates&quot;: [
+    &quot;policy&quot;,
+    &quot;six_switch_off&quot;
+  ],
+  &quot;scenario&quot;: {
+    &quot;faults&quot;: [
+      {
+        &quot;kind&quot;: &quot;battery_disconnect&quot;,
+        &quot;t_ms&quot;: 10
+      }
+    ],
+    &quot;horizon_ms&quot;: 80,
+    &quot;speed_rpm&quot;: 12000,
+    &quot;torque_Nm&quot;: -80
+  }
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;controller&quot;: {
+    &quot;data&quot;: {
+      &quot;carrier&quot;: &quot;asynchronous&quot;,
+      &quot;current_loop&quot;: {
+        &quot;Ld_uH&quot;: 200.0,
+        &quot;Lq_uH&quot;: 400.0,
+        &quot;R_mohm&quot;: 15.0,
+        &quot;anti_windup&quot;: true,
+        &quot;bandwidth_Hz&quot;: 450.0,
+        &quot;basis&quot;: &quot;example PI per axis, pole-zero cancellation at the declared design L_d / L_q (the plant is the machine&#x27;s differential inductance at each operating point); bandwidth chosen for &gt;= 45 deg SAMPLED-loop margin at the lowest normal update rate (8 kHz)&quot;,
+        &quot;gain_mapping&quot;: &quot;continuous&quot;,
+        &quot;integrator_storage&quot;: &quot;output&quot;,
+        &quot;on_transition&quot;: &quot;keep&quot;,
+        &quot;reference_fsw_kHz&quot;: 10.0
+      },
+      &quot;deadtime_us&quot;: 1.5,
+      &quot;fsw_kHz&quot;: 10.0,
+      &quot;gate&quot;: {
+        &quot;Rg_off_ohm&quot;: 1.8,
+        &quot;Rg_on_ohm&quot;: 1.8,
+        &quot;Vge_V&quot;: 15.0,
+        &quot;basis&quot;: &quot;example gate setting (not a measured switch-node waveform)&quot;,
+        &quot;t_fall_ns&quot;: 50.0,
+        &quot;t_rise_ns&quot;: 50.0
+      },
+      &quot;modulation&quot;: &quot;svpwm&quot;,
+      &quot;sensing&quot;: {
+        &quot;aperture_us&quot;: 0.6,
+        &quot;basis&quot;: &quot;example: three Kelvin-connected low-side shunts, simultaneous sampling ADCs, the other legs&#x27; edges assumed outside the aperture - replace with the target trigger / ADC timing&quot;,
+        &quot;channel_skew_ns&quot;: 200.0,
+        &quot;current_error_max_A&quot;: 15.0,
+        &quot;edge_noise&quot;: &quot;own_leg&quot;,
+        &quot;invalid_policy&quot;: &quot;hold&quot;,
+        &quot;kind&quot;: &quot;leg_shunt&quot;,
+        &quot;max_sample_age_us&quot;: 150.0,
+        &quot;reconstruct_from_two&quot;: true,
+        &quot;sample_points&quot;: &quot;valley&quot;,
+        &quot;settle_us&quot;: 2.0
+      },
+      &quot;timing&quot;: {
+        &quot;basis&quot;: &quot;example target timing (replace with the measured delay chain of the ECU)&quot;,
+        &quot;filter_delay_us&quot;: 5.0,
+        &quot;min_pulse_policy&quot;: &quot;drop&quot;,
+        &quot;min_pulse_us&quot;: 1.5,
+        &quot;modulator_delay_fraction&quot;: 0.5,
+        &quot;sample_to_latch_us&quot;: 25.0,
+        &quot;updates_per_period&quot;: 1,
+        &quot;wcet_source&quot;: &quot;declared estimate&quot;
+      },
+      &quot;torque_path&quot;: {
+        &quot;actuator_tau_ms&quot;: 1.5,
+        &quot;basis&quot;: &quot;example timing / current-loop ROM (replace with the target delay chain and a validated torque response)&quot;,
+        &quot;delay_ms&quot;: 2.0,
+        &quot;sample_ms&quot;: 1.0
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;example target settings&quot;
+    }
+  },
+  &quot;dc_link&quot;: {
+    &quot;data&quot;: {
+      &quot;C_uF&quot;: 500.0,
+      &quot;ESL_nH&quot;: 15.0,
+      &quot;ESR_hf_mohm&quot;: 1.0,
+      &quot;ESR_table&quot;: [
+        [
+          100.0,
+          3.0
+        ],
+        [
+          1000.0,
+          2.0
+        ],
+        [
+          10000.0,
+          1.6
+        ],
+        [
+          100000.0,
+          1.8
+        ],
+        [
+          1000000.0,
+          3.0
+        ]
+      ],
+      &quot;ESR_unit&quot;: &quot;mohm&quot;,
+      &quot;Rth_K_per_W&quot;: 0.35,
+      &quot;T_ref_C&quot;: 65.0,
+      &quot;T_valid_C&quot;: [
+        -40.0,
+        105.0
+      ],
+      &quot;life_basis&quot;: &quot;&quot;,
+      &quot;life_hours_table&quot;: [],
+      &quot;life_voltage_V&quot;: null,
+      &quot;source&quot;: &quot;synthetic film-capacitor bank example (not a product)&quot;
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;synthetic film-capacitor bank example&quot;
+    }
+  },
+  &quot;dc_source&quot;: {
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;impedance&quot;: {
+        &quot;L_uH&quot;: 2.0,
+        &quot;R_mohm&quot;: 25.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      },
+      &quot;limits&quot;: {
+        &quot;charge_current_max_A&quot;: 200.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;discharge_power_max_W&quot;: 200000.0
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;
+    }
+  },
+  &quot;drive&quot;: {
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;
+    }
+  },
+  &quot;driveline&quot;: {
+    &quot;data&quot;: {
+      &quot;reducer&quot;: {
+        &quot;basis&quot;: &quot;synthetic example (declare supplier map / directional test data)&quot;,
+        &quot;drag_coeffs&quot;: [
+          0.15,
+          0.0002,
+          0.0
+        ],
+        &quot;eta_forward&quot;: 0.975,
+        &quot;eta_reverse&quot;: 0.97,
+        &quot;oil_temp_C&quot;: [
+          20.0,
+          120.0
+        ],
+        &quot;output_boundary&quot;: &quot;single-speed gearbox output shaft (differential input)&quot;,
+        &quot;ratio&quot;: 9.0,
+        &quot;speed_rpm&quot;: [
+          0.0,
+          16000.0
+        ],
+        &quot;torque_Nm&quot;: [
+          0.0,
+          400.0
+        ]
+      },
+      &quot;rom&quot;: {
+        &quot;J_out_kgm2&quot;: 200.0,
+        &quot;Jm_kgm2&quot;: 0.04,
+        &quot;backlash_out_rad&quot;: null,
+        &quot;basis&quot;: &quot;synthetic two-inertia ROM (1800 kg, r 0.33 m, two half-shafts) - replace with an FRF-identified / validated torsional model&quot;,
+        &quot;c_out_Nms_per_rad&quot;: 30.0,
+        &quot;contact&quot;: &quot;maintained&quot;,
+        &quot;k_out_Nm_per_rad&quot;: 12000.0,
+        &quot;ratio&quot;: 9.0,
+        &quot;wheel_radius_m&quot;: 0.33
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;synthetic vehicle / reducer example&quot;
+    }
+  },
+  &quot;fault_sim&quot;: {
+    &quot;data&quot;: {
+      &quot;basis&quot;: &quot;synthetic protection architecture (not a product): one MCU runs control, the monitor task and the software reaction path; a protection logic device (CPLD) forces the gates on hardware trips with the safe state the MCU pre-selects; gate drivers with desaturation and UVLO; external watchdog&quot;,
+      &quot;battery&quot;: {
+        &quot;L_uH&quot;: 2.0,
+        &quot;bms&quot;: {
+          &quot;basis&quot;: &quot;synthetic: the BMS opens the contactor 10 ms after the charge limit&quot;,
+          &quot;charge_current_max_A&quot;: 200.0,
+          &quot;delay_ms&quot;: 10.0
+        }
+      },
+      &quot;control&quot;: {
+        &quot;angle_comp_periods&quot;: 1.5,
+        &quot;boot_ms&quot;: 20.0,
+        &quot;comm_timeout_ms&quot;: 50.0,
+        &quot;command_latency_ms&quot;: 0.5,
+        &quot;command_period_ms&quot;: 10.0,
+        &quot;reset_output&quot;: &quot;off&quot;,
+        &quot;speed_filter_ms&quot;: 0.5,
+        &quot;three_sensors&quot;: false,
+        &quot;timeout_ramp_Nm_per_ms&quot;: 5.0,
+        &quot;torque_rate_Nm_per_ms&quot;: null,
+        &quot;v_limit_fraction&quot;: 1.0
+      },
+      &quot;dc_link&quot;: {
+        &quot;active_discharge_delay_ms&quot;: 5.0,
+        &quot;active_discharge_ohm&quot;: 30.0,
+        &quot;bleeder_ohm&quot;: 100000.0
+      },
+      &quot;mechanisms&quot;: [
+        {
+          &quot;coverage&quot;: &quot;medium&quot;,
+          &quot;id&quot;: &quot;SM-TQ&quot;,
+          &quot;kind&quot;: &quot;torque_monitor&quot;,
+          &quot;latent_test&quot;: &quot;power-up: injected torque error&quot;,
+          &quot;params&quot;: {
+            &quot;abs_Nm&quot;: 30.0,
+            &quot;debounce_ms&quot;: 3.0,
+            &quot;delay_ms&quot;: 1.0,
+            &quot;ramp_Nm_per_ms&quot;: 50.0,
+            &quot;rel&quot;: 0.15,
+            &quot;request_input&quot;: &quot;monitor_message&quot;,
+            &quot;response_tau_ms&quot;: 2.0
+          },
+          &quot;path&quot;: &quot;SW&quot;,
+          &quot;period_ms&quot;: 1.0,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [
+            &quot;MCU&quot;
+          ],
+          &quot;text&quot;: &quot;torque plausibility: torque estimated from the measured currents and angle vs the request (own copy of the request message)&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;high&quot;,
+          &quot;id&quot;: &quot;SM-OC&quot;,
+          &quot;kind&quot;: &quot;overcurrent_hw&quot;,
+          &quot;latent_test&quot;: &quot;power-up: comparator test pulse&quot;,
+          &quot;params&quot;: {
+            &quot;filter_us&quot;: 2.0,
+            &quot;threshold_A&quot;: 900.0
+          },
+          &quot;path&quot;: &quot;HW&quot;,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [
+            &quot;CPLD&quot;,
+            &quot;HW_REF&quot;
+          ],
+          &quot;text&quot;: &quot;hardware over-current comparators on the phase-current sensor outputs&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;high&quot;,
+          &quot;id&quot;: &quot;SM-OV&quot;,
+          &quot;kind&quot;: &quot;overvoltage_hw&quot;,
+          &quot;latent_test&quot;: &quot;power-up: comparator test pulse&quot;,
+          &quot;params&quot;: {
+            &quot;filter_us&quot;: 5.0,
+            &quot;threshold_V&quot;: 780.0
+          },
+          &quot;path&quot;: &quot;HW&quot;,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [
+            &quot;CPLD&quot;,
+            &quot;HW_REF&quot;
+          ],
+          &quot;text&quot;: &quot;hardware DC-link over-voltage comparator (own divider)&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;high&quot;,
+          &quot;id&quot;: &quot;SM-DSAT&quot;,
+          &quot;kind&quot;: &quot;desat&quot;,
+          &quot;latent_test&quot;: &quot;gate-driver self-test at power-up&quot;,
+          &quot;params&quot;: {
+            &quot;threshold_A&quot;: 1500.0,
+            &quot;turnoff_us&quot;: 2.0
+          },
+          &quot;path&quot;: &quot;HW&quot;,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [],
+          &quot;text&quot;: &quot;gate-driver desaturation detection with soft turn-off (per switch)&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;high&quot;,
+          &quot;id&quot;: &quot;SM-UVLO&quot;,
+          &quot;kind&quot;: &quot;gate_uvlo&quot;,
+          &quot;latent_test&quot;: &quot;gate-driver self-test at power-up&quot;,
+          &quot;params&quot;: {
+            &quot;delay_us&quot;: 2.0
+          },
+          &quot;path&quot;: &quot;HW&quot;,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [],
+          &quot;text&quot;: &quot;gate-driver under-voltage lockout report&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;medium&quot;,
+          &quot;id&quot;: &quot;SM-SUM&quot;,
+          &quot;kind&quot;: &quot;current_plausibility&quot;,
+          &quot;latent_test&quot;: &quot;power-up: sum check with a test offset&quot;,
+          &quot;params&quot;: {
+            &quot;debounce_ms&quot;: 1.0,
+            &quot;threshold_A&quot;: 60.0
+          },
+          &quot;path&quot;: &quot;SW&quot;,
+          &quot;period_ms&quot;: 0.1,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [
+            &quot;MCU&quot;
+          ],
+          &quot;text&quot;: &quot;sum of the three measured phase currents&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;high&quot;,
+          &quot;id&quot;: &quot;SM-LOS&quot;,
+          &quot;kind&quot;: &quot;position_los&quot;,
+          &quot;latent_test&quot;: &quot;RDC built-in test at power-up&quot;,
+          &quot;params&quot;: {},
+          &quot;path&quot;: &quot;SW&quot;,
+          &quot;period_ms&quot;: 0.1,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [
+            &quot;MCU&quot;
+          ],
+          &quot;text&quot;: &quot;resolver loss-of-signal flag&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;medium&quot;,
+          &quot;id&quot;: &quot;SM-OVSW&quot;,
+          &quot;kind&quot;: &quot;overvoltage_sw&quot;,
+          &quot;params&quot;: {
+            &quot;debounce_ms&quot;: 0.2,
+            &quot;threshold_V&quot;: 760.0
+          },
+          &quot;path&quot;: &quot;SW&quot;,
+          &quot;period_ms&quot;: 0.1,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [
+            &quot;MCU&quot;
+          ],
+          &quot;text&quot;: &quot;software DC-link over-voltage (control voltage sensor)&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;high&quot;,
+          &quot;id&quot;: &quot;SM-TO&quot;,
+          &quot;kind&quot;: &quot;command_timeout&quot;,
+          &quot;params&quot;: {
+            &quot;timeout_ms&quot;: 50.0
+          },
+          &quot;path&quot;: &quot;SW&quot;,
+          &quot;period_ms&quot;: 10.0,
+          &quot;reaction&quot;: &quot;torque_zero&quot;,
+          &quot;resources&quot;: [
+            &quot;MCU&quot;
+          ],
+          &quot;text&quot;: &quot;torque command timeout&quot;
+        },
+        {
+          &quot;coverage&quot;: &quot;medium&quot;,
+          &quot;id&quot;: &quot;SM-WD&quot;,
+          &quot;kind&quot;: &quot;watchdog&quot;,
+          &quot;latent_test&quot;: &quot;power-up: forced watchdog expiry&quot;,
+          &quot;params&quot;: {
+            &quot;timeout_ms&quot;: 5.0
+          },
+          &quot;path&quot;: &quot;HW&quot;,
+          &quot;reaction&quot;: &quot;safe_state&quot;,
+          &quot;resources&quot;: [
+            &quot;WD&quot;,
+            &quot;CPLD&quot;
+          ],
+          &quot;text&quot;: &quot;external watchdog on the control task&#x27;s alive signal&quot;
+        }
+      ],
+      &quot;paths&quot;: [
+        {
+          &quot;basis&quot;: &quot;the MCU writes the reaction to the PWM unit (one control period)&quot;,
+          &quot;delay_us&quot;: 100.0,
+          &quot;id&quot;: &quot;SW&quot;,
+          &quot;resources&quot;: [
+            &quot;MCU&quot;
+          ]
+        },
+        {
+          &quot;basis&quot;: &quot;the CPLD forces the gates with the safe state the MCU pre-selects&quot;,
+          &quot;delay_us&quot;: 5.0,
+          &quot;id&quot;: &quot;HW&quot;,
+          &quot;resources&quot;: [
+            &quot;CPLD&quot;
+          ]
+        }
+      ],
+      &quot;policy&quot;: {
+        &quot;after_reset&quot;: &quot;restart&quot;,
+        &quot;basis&quot;: &quot;synthetic policy: above 6000 rpm (the six-switch-off rectification onset is 8270 rpm at 600 V, about 6900 rpm at 500 V) the active short circuit; a lost gate supply or a desaturated device selects the ASC of the other side&quot;,
+        &quot;latch&quot;: true,
+        &quot;priority&quot;: [
+          &quot;asc_low&quot;,
+          &quot;asc_high&quot;,
+          &quot;six_switch_off&quot;,
+          &quot;torque_zero&quot;
+        ],
+        &quot;recovery_after_ms&quot;: 50.0,
+        &quot;recovery_max_attempts&quot;: 1,
+        &quot;replace_unexecutable&quot;: true,
+        &quot;restart&quot;: &quot;flying&quot;,
+        &quot;restart_ramp_Nm_per_ms&quot;: 50.0,
+        &quot;rules&quot;: [
+          {
+            &quot;if&quot;: {
+              &quot;uvlo&quot;: &quot;lower&quot;
+            },
+            &quot;then&quot;: &quot;asc_high&quot;
+          },
+          {
+            &quot;if&quot;: {
+              &quot;uvlo&quot;: &quot;upper&quot;
+            },
+            &quot;then&quot;: &quot;asc_low&quot;
+          },
+          {
+            &quot;if&quot;: {
+              &quot;detected_by&quot;: &quot;desat&quot;,
+              &quot;device&quot;: &quot;lower&quot;
+            },
+            &quot;then&quot;: &quot;asc_high&quot;
+          },
+          {
+            &quot;if&quot;: {
+              &quot;detected_by&quot;: &quot;desat&quot;,
+              &quot;device&quot;: &quot;upper&quot;
+            },
+            &quot;then&quot;: &quot;asc_low&quot;
+          },
+          {
+            &quot;if&quot;: {
+              &quot;speed_above_rpm&quot;: 6000.0
+            },
+            &quot;then&quot;: &quot;asc_low&quot;
+          },
+          {
+            &quot;else&quot;: &quot;six_switch_off&quot;
+          }
+        ],
+        &quot;speed_hysteresis_rpm&quot;: 300.0
+      },
+      &quot;requirements&quot;: {
+        &quot;basis&quot;: &quot;synthetic safety requirements for the demonstration (values are examples, not an item&#x27;s HARA)&quot;,
+        &quot;fsr&quot;: [
+          {
+            &quot;allocation&quot;: [
+              &quot;MCU monitor task&quot;,
+              &quot;CPLD&quot;,
+              &quot;gate drivers&quot;
+            ],
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;fdti_budget_ms&quot;: 20.0,
+            &quot;frti_budget_ms&quot;: 30.0,
+            &quot;id&quot;: &quot;FSR-01&quot;,
+            &quot;mechanisms&quot;: [
+              &quot;SM-TQ&quot;,
+              &quot;SM-OC&quot;,
+              &quot;SM-DSAT&quot;,
+              &quot;SM-SUM&quot;,
+              &quot;SM-LOS&quot;,
+              &quot;SM-WD&quot;,
+              &quot;SM-UVLO&quot;
+            ],
+            &quot;safe_state&quot;: &quot;TSR-03&quot;,
+            &quot;sg&quot;: [
+              &quot;SG-01&quot;,
+              &quot;SG-02&quot;
+            ],
+            &quot;text&quot;: &quot;detect a torque deviation and bring the drive into a torque-free safe state within the FHTI&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;fault injection&quot;,
+              &quot;HIL&quot;
+            ],
+            &quot;warning&quot;: &quot;warning lamp and propulsion-loss message to the driver; no automatic restart&quot;
+          },
+          {
+            &quot;allocation&quot;: [
+              &quot;CPLD&quot;,
+              &quot;HW comparators&quot;,
+              &quot;gate drivers&quot;,
+              &quot;MCU monitor task&quot;
+            ],
+            &quot;asil&quot;: &quot;B&quot;,
+            &quot;fdti_budget_ms&quot;: 1.0,
+            &quot;frti_budget_ms&quot;: 2.0,
+            &quot;id&quot;: &quot;FSR-02&quot;,
+            &quot;mechanisms&quot;: [
+              &quot;SM-OV&quot;,
+              &quot;SM-OVSW&quot;,
+              &quot;SM-OC&quot;,
+              &quot;SM-DSAT&quot;
+            ],
+            &quot;safe_state&quot;: null,
+            &quot;sg&quot;: [
+              &quot;SG-03&quot;
+            ],
+            &quot;text&quot;: &quot;limit DC-link voltage, phase current and d-axis current to the component ratings&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;fault injection&quot;,
+              &quot;bench test&quot;
+            ],
+            &quot;warning&quot;: &quot;HV system fault message; contactor opened by the BMS where needed&quot;
+          }
+        ],
+        &quot;safety_goals&quot;: [
+          {
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;ftti_ms&quot;: 100.0,
+            &quot;hazard&quot;: &quot;accel&quot;,
+            &quot;id&quot;: &quot;SG-01&quot;,
+            &quot;safe_state&quot;: &quot;torque-free drive (|T| small) held until the next power cycle&quot;,
+            &quot;situation&quot;: &quot;driving, any speed and request&quot;,
+            &quot;text&quot;: &quot;avoid unintended acceleration torque&quot;,
+            &quot;vehicle&quot;: {
+              &quot;max_delta_v_mps&quot;: 0.5
+            }
+          },
+          {
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;ftti_ms&quot;: 100.0,
+            &quot;hazard&quot;: &quot;decel&quot;,
+            &quot;id&quot;: &quot;SG-02&quot;,
+            &quot;safe_state&quot;: &quot;torque-free drive; the transition itself limited in braking torque&quot;,
+            &quot;situation&quot;: &quot;driving at speed, low-friction road included&quot;,
+            &quot;text&quot;: &quot;avoid unintended deceleration torque&quot;,
+            &quot;vehicle&quot;: {
+              &quot;max_delta_v_mps&quot;: 0.5
+            }
+          },
+          {
+            &quot;asil&quot;: &quot;B&quot;,
+            &quot;ftti_ms&quot;: 10.0,
+            &quot;hazard&quot;: &quot;component&quot;,
+            &quot;id&quot;: &quot;SG-03&quot;,
+            &quot;safe_state&quot;: &quot;DC link, phase currents and d-axis current inside the component ratings&quot;,
+            &quot;situation&quot;: &quot;any operation incl. battery disconnection and regeneration&quot;,
+            &quot;text&quot;: &quot;avoid HV component overstress (DC-link over-voltage, device over-current, magnet demagnetisation)&quot;
+          }
+        ],
+        &quot;tsr&quot;: [
+          {
+            &quot;allocation&quot;: &quot;SW monitor task (SM-TQ) + reaction manager&quot;,
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;criterion&quot;: {
+              &quot;abs_Nm&quot;: 50.0,
+              &quot;delay_ms&quot;: 11.0,
+              &quot;origin&quot;: &quot;t0&quot;,
+              &quot;reduction_allowed&quot;: true,
+              &quot;rel&quot;: 0.2,
+              &quot;response_tau_ms&quot;: 2.0,
+              &quot;side&quot;: &quot;accel&quot;,
+              &quot;tolerance_ms&quot;: 50.0,
+              &quot;type&quot;: &quot;torque_window&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-01&quot;,
+            &quot;id&quot;: &quot;TSR-01&quot;,
+            &quot;rationale&quot;: &quot;synthetic example: the controllability window of the item&#x27;s HARA&quot;,
+            &quot;text&quot;: &quot;no unintended acceleration torque beyond the dynamic window for longer than 50 ms&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;HIL&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;SW monitor task (SM-TQ) + reaction manager&quot;,
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;criterion&quot;: {
+              &quot;abs_Nm&quot;: 50.0,
+              &quot;delay_ms&quot;: 11.0,
+              &quot;origin&quot;: &quot;t0&quot;,
+              &quot;reduction_allowed&quot;: true,
+              &quot;rel&quot;: 0.2,
+              &quot;response_tau_ms&quot;: 2.0,
+              &quot;side&quot;: &quot;decel&quot;,
+              &quot;tolerance_ms&quot;: 50.0,
+              &quot;type&quot;: &quot;torque_window&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-01&quot;,
+            &quot;id&quot;: &quot;TSR-02&quot;,
+            &quot;rationale&quot;: &quot;synthetic example: the controllability window of the item&#x27;s HARA&quot;,
+            &quot;text&quot;: &quot;no unintended deceleration torque beyond the dynamic window for longer than 50 ms&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;HIL&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;reaction manager + bridge (ASC / 6SO)&quot;,
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;criterion&quot;: {
+              &quot;conditions&quot;: [
+                {
+                  &quot;max&quot;: 60.0,
+                  &quot;quantity&quot;: &quot;torque_abs&quot;
+                }
+              ],
+              &quot;hold_ms&quot;: 20.0,
+              &quot;origin&quot;: &quot;detection&quot;,
+              &quot;type&quot;: &quot;safe_state&quot;,
+              &quot;within_ms&quot;: 30.0
+            },
+            &quot;fsr&quot;: &quot;FSR-01&quot;,
+            &quot;id&quot;: &quot;TSR-03&quot;,
+            &quot;rationale&quot;: &quot;synthetic example: FRTI budget of FSR-01; 60 N*m residual torque the driver controls&quot;,
+            &quot;text&quot;: &quot;after a detection the drive reaches |T| &lt;= 60 N*m within 30 ms and holds it 20 ms&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;HIL&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;safety architecture&quot;,
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;criterion&quot;: {
+              &quot;type&quot;: &quot;timing&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-01&quot;,
+            &quot;id&quot;: &quot;TSR-04&quot;,
+            &quot;rationale&quot;: &quot;FDTI + FRTI budgets of FSR-01 inside the FTTI of SG-01 / SG-02&quot;,
+            &quot;text&quot;: &quot;FDTI / FRTI within the budgets, FHTI within the FTTI&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;analysis&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;monitor thresholds and debounce&quot;,
+            &quot;asil&quot;: &quot;QM&quot;,
+            &quot;criterion&quot;: {
+              &quot;type&quot;: &quot;no_false_reaction&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-01&quot;,
+            &quot;id&quot;: &quot;TSR-05&quot;,
+            &quot;rationale&quot;: &quot;availability: a safety mechanism shall not trip in fault-free operation&quot;,
+            &quot;text&quot;: &quot;no detection and no reaction in fault-free operation&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;vehicle test&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;HW over-voltage comparator + CPLD&quot;,
+            &quot;asil&quot;: &quot;B&quot;,
+            &quot;criterion&quot;: {
+              &quot;max&quot;: 850.0,
+              &quot;origin&quot;: &quot;t0&quot;,
+              &quot;quantity&quot;: &quot;v_dc&quot;,
+              &quot;type&quot;: &quot;bound&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-02&quot;,
+            &quot;id&quot;: &quot;TSR-06&quot;,
+            &quot;level&quot;: &quot;component&quot;,
+            &quot;rationale&quot;: &quot;synthetic example: DC-link capacitor and module voltage rating&quot;,
+            &quot;text&quot;: &quot;DC-link voltage &lt;= 850 V&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;bench test&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;HW over-current comparator + desaturation&quot;,
+            &quot;asil&quot;: &quot;B&quot;,
+            &quot;criterion&quot;: {
+              &quot;max&quot;: 1600.0,
+              &quot;origin&quot;: &quot;t0&quot;,
+              &quot;quantity&quot;: &quot;i_phase_abs&quot;,
+              &quot;type&quot;: &quot;bound&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-02&quot;,
+            &quot;id&quot;: &quot;TSR-07&quot;,
+            &quot;level&quot;: &quot;component&quot;,
+            &quot;rationale&quot;: &quot;synthetic example: module peak current rating&quot;,
+            &quot;text&quot;: &quot;phase current &lt;= 1600 A peak&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;bench test&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;SW reaction manager (reaction strategy)&quot;,
+            &quot;asil&quot;: &quot;C&quot;,
+            &quot;criterion&quot;: {
+              &quot;max&quot;: 450.0,
+              &quot;origin&quot;: &quot;t0&quot;,
+              &quot;quantity&quot;: &quot;torque_brake&quot;,
+              &quot;type&quot;: &quot;bound&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-01&quot;,
+            &quot;id&quot;: &quot;TSR-08&quot;,
+            &quot;rationale&quot;: &quot;synthetic example: the braking torque the vehicle stability analysis allows at the motor shaft on a low-friction road (an item value, not derived here)&quot;,
+            &quot;text&quot;: &quot;the transition into the safe state produces no braking torque above 450 N*m at the motor shaft&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;HIL&quot;
+            ]
+          },
+          {
+            &quot;allocation&quot;: &quot;reaction strategy + HW over-current protection&quot;,
+            &quot;asil&quot;: &quot;B&quot;,
+            &quot;criterion&quot;: {
+              &quot;min&quot;: -1000.0,
+              &quot;origin&quot;: &quot;t0&quot;,
+              &quot;quantity&quot;: &quot;i_d&quot;,
+              &quot;type&quot;: &quot;bound&quot;
+            },
+            &quot;fsr&quot;: &quot;FSR-02&quot;,
+            &quot;id&quot;: &quot;TSR-09&quot;,
+            &quot;level&quot;: &quot;component&quot;,
+            &quot;rationale&quot;: &quot;synthetic example: the magnet supplier&#x27;s knee at the maximum magnet temperature, less a margin (an item value, not derived here)&quot;,
+            &quot;text&quot;: &quot;the d-axis current stays above the irreversible demagnetisation limit -1000 A&quot;,
+            &quot;verification&quot;: [
+              &quot;simulation&quot;,
+              &quot;analysis&quot;
+            ]
+          }
+        ]
+      },
+      &quot;resources&quot;: {
+        &quot;CPLD&quot;: &quot;protection logic device (forces the gates)&quot;,
+        &quot;GATE_LOWER&quot;: &quot;lower gate-driver supply&quot;,
+        &quot;GATE_UPPER&quot;: &quot;upper gate-driver supply&quot;,
+        &quot;HW_REF&quot;: &quot;hardware comparator reference&quot;,
+        &quot;MCU&quot;: &quot;main microcontroller: control task, monitor task, software reaction path&quot;,
+        &quot;RDC&quot;: &quot;resolver-to-digital converter and excitation&quot;,
+        &quot;SENS_5V&quot;: &quot;current-sensor supply&quot;,
+        &quot;WD&quot;: &quot;external watchdog&quot;
+      },
+      &quot;roles&quot;: {
+        &quot;current_a&quot;: &quot;CS_A&quot;,
+        &quot;current_b&quot;: &quot;CS_B&quot;,
+        &quot;current_c&quot;: &quot;CS_C&quot;,
+        &quot;position_control&quot;: &quot;RES&quot;,
+        &quot;vdc_control&quot;: &quot;VDC_MAIN&quot;,
+        &quot;vdc_hw&quot;: &quot;VDC_HW&quot;
+      },
+      &quot;sensors&quot;: [
+        {
+          &quot;delay_us&quot;: 0.0,
+          &quot;gain_tol&quot;: 0.01,
+          &quot;kind&quot;: &quot;current&quot;,
+          &quot;lost_value_A&quot;: 0.0,
+          &quot;name&quot;: &quot;CS_A&quot;,
+          &quot;offset_tol_A&quot;: 2.0,
+          &quot;quant_A&quot;: 0.5,
+          &quot;resources&quot;: [
+            &quot;SENS_5V&quot;
+          ],
+          &quot;valid_range_A&quot;: [
+            -1500.0,
+            1500.0
+          ]
+        },
+        {
+          &quot;delay_us&quot;: 0.0,
+          &quot;gain_tol&quot;: 0.01,
+          &quot;kind&quot;: &quot;current&quot;,
+          &quot;lost_value_A&quot;: 0.0,
+          &quot;name&quot;: &quot;CS_B&quot;,
+          &quot;offset_tol_A&quot;: 2.0,
+          &quot;quant_A&quot;: 0.5,
+          &quot;resources&quot;: [
+            &quot;SENS_5V&quot;
+          ],
+          &quot;valid_range_A&quot;: [
+            -1500.0,
+            1500.0
+          ]
+        },
+        {
+          &quot;delay_us&quot;: 0.0,
+          &quot;gain_tol&quot;: 0.01,
+          &quot;kind&quot;: &quot;current&quot;,
+          &quot;lost_value_A&quot;: 0.0,
+          &quot;name&quot;: &quot;CS_C&quot;,
+          &quot;offset_tol_A&quot;: 2.0,
+          &quot;quant_A&quot;: 0.5,
+          &quot;resources&quot;: [
+            &quot;SENS_5V&quot;
+          ],
+          &quot;valid_range_A&quot;: [
+            -1500.0,
+            1500.0
+          ]
+        },
+        {
+          &quot;delay_us&quot;: 20.0,
+          &quot;kind&quot;: &quot;position&quot;,
+          &quot;los_detect_ms&quot;: 1.0,
+          &quot;name&quot;: &quot;RES&quot;,
+          &quot;offset_tol_deg&quot;: 0.5,
+          &quot;quant_deg&quot;: 0.05,
+          &quot;resources&quot;: [
+            &quot;RDC&quot;
+          ]
+        },
+        {
+          &quot;gain_tol&quot;: 0.01,
+          &quot;kind&quot;: &quot;voltage&quot;,
+          &quot;name&quot;: &quot;VDC_MAIN&quot;,
+          &quot;offset_tol_V&quot;: 2.0,
+          &quot;quant_V&quot;: 0.25,
+          &quot;resources&quot;: [],
+          &quot;valid_range_V&quot;: [
+            0.0,
+            1000.0
+          ]
+        },
+        {
+          &quot;gain_tol&quot;: 0.02,
+          &quot;kind&quot;: &quot;voltage&quot;,
+          &quot;name&quot;: &quot;VDC_HW&quot;,
+          &quot;offset_tol_V&quot;: 5.0,
+          &quot;resources&quot;: [
+            &quot;HW_REF&quot;
+          ]
+        }
+      ],
+      &quot;strategies&quot;: [
+        {
+          &quot;basis&quot;: &quot;the currents decay through the diodes before the short (useful below the rectification onset; above it the freewheel charges the DC link)&quot;,
+          &quot;id&quot;: &quot;FW2_ASC_LOW&quot;,
+          &quot;steps&quot;: [
+            {
+              &quot;action&quot;: &quot;six_switch_off&quot;,
+              &quot;exit&quot;: &quot;time&quot;,
+              &quot;value&quot;: 2.0
+            },
+            {
+              &quot;action&quot;: &quot;asc_low&quot;,
+              &quot;exit&quot;: &quot;none&quot;
+            }
+          ],
+          &quot;text&quot;: &quot;freewheel 2 ms, then ASC-low&quot;
+        },
+        {
+          &quot;basis&quot;: &quot;the short is applied where the machine already is: no d-axis overshoot (needs working current control)&quot;,
+          &quot;id&quot;: &quot;SOFT_ASC_I&quot;,
+          &quot;steps&quot;: [
+            {
+              &quot;action&quot;: &quot;current_to_asc&quot;,
+              &quot;exit&quot;: &quot;done&quot;,
+              &quot;max_ms&quot;: 8.0,
+              &quot;params&quot;: {
+                &quot;ramp_ms&quot;: 3.0,
+                &quot;tol_A&quot;: 40.0
+              }
+            },
+            {
+              &quot;action&quot;: &quot;asc_low&quot;,
+              &quot;exit&quot;: &quot;none&quot;
+            }
+          ],
+          &quot;text&quot;: &quot;soft ASC: current references ramped to the ASC point in 3 ms, then ASC-low&quot;
+        },
+        {
+          &quot;basis&quot;: &quot;the zero vector the ASC applies is reached gradually (open loop, needs the PWM and the angle)&quot;,
+          &quot;id&quot;: &quot;SOFT_ASC_V&quot;,
+          &quot;steps&quot;: [
+            {
+              &quot;action&quot;: &quot;voltage_ramp&quot;,
+              &quot;exit&quot;: &quot;done&quot;,
+              &quot;max_ms&quot;: 6.0,
+              &quot;params&quot;: {
+                &quot;ramp_ms&quot;: 2.0
+              }
+            },
+            {
+              &quot;action&quot;: &quot;asc_low&quot;,
+              &quot;exit&quot;: &quot;none&quot;
+            }
+          ],
+          &quot;text&quot;: &quot;soft ASC: voltage vector ramped to zero in 2 ms, then ASC-low&quot;
+        },
+        {
+          &quot;basis&quot;: &quot;no voltage step on any phase at its closing; the open legs freewheel meanwhile&quot;,
+          &quot;id&quot;: &quot;SEQ_ASC_LOW&quot;,
+          &quot;steps&quot;: [
+            {
+              &quot;action&quot;: &quot;sequential_asc_low&quot;,
+              &quot;exit&quot;: &quot;done&quot;,
+              &quot;max_ms&quot;: 5.0,
+              &quot;params&quot;: {
+                &quot;i_zero_A&quot;: 5.0
+              }
+            },
+            {
+              &quot;action&quot;: &quot;asc_low&quot;,
+              &quot;exit&quot;: &quot;none&quot;
+            }
+          ],
+          &quot;text&quot;: &quot;phase-sequential ASC-low: each lower switch closes while its diode conducts&quot;
+        },
+        {
+          &quot;basis&quot;: &quot;hands over below the rectification onset: the low-speed ASC braking torque is avoided&quot;,
+          &quot;id&quot;: &quot;ASC_THEN_6SO&quot;,
+          &quot;steps&quot;: [
+            {
+              &quot;action&quot;: &quot;asc_low&quot;,
+              &quot;exit&quot;: &quot;speed_below&quot;,
+              &quot;value&quot;: 3000.0
+            },
+            {
+              &quot;action&quot;: &quot;six_switch_off&quot;,
+              &quot;exit&quot;: &quot;none&quot;
+            }
+          ],
+          &quot;text&quot;: &quot;ASC-low while fast, six-switch-off below 3000 rpm&quot;
+        },
+        {
+          &quot;basis&quot;: &quot;bounds the DC link after a battery disconnect without holding the ASC braking torque&quot;,
+          &quot;id&quot;: &quot;HYST_6SO_ASC&quot;,
+          &quot;steps&quot;: [
+            {
+              &quot;action&quot;: &quot;vdc_hysteresis_low&quot;,
+              &quot;exit&quot;: &quot;none&quot;,
+              &quot;params&quot;: {
+                &quot;v_off_V&quot;: 700.0,
+                &quot;v_on_V&quot;: 740.0
+              }
+            }
+          ],
+          &quot;text&quot;: &quot;freewheel, ASC-low above 740 V until below 700 V (hysteresis)&quot;
+        },
+        {
+          &quot;basis&quot;: &quot;for faults that leave the control working; not a reaction for control or sensor faults&quot;,
+          &quot;id&quot;: &quot;SOFT_TQ_6SO&quot;,
+          &quot;steps&quot;: [
+            {
+              &quot;action&quot;: &quot;torque_ramp&quot;,
+              &quot;exit&quot;: &quot;done&quot;,
+              &quot;max_ms&quot;: 20.0,
+              &quot;params&quot;: {
+                &quot;rate_Nm_per_ms&quot;: 20.0
+              }
+            },
+            {
+              &quot;action&quot;: &quot;six_switch_off&quot;,
+              &quot;exit&quot;: &quot;none&quot;
+            }
+          ],
+          &quot;text&quot;: &quot;soft shutdown: torque command ramped to zero at 20 N*m/ms, then six-switch-off&quot;
+        }
+      ],
+      &quot;topology&quot;: &quot;two_level_vsi_star&quot;,
+      &quot;vehicle&quot;: {
+        &quot;from_driveline&quot;: true
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;synthetic protection architecture and safety requirements (demonstration of the causal fault simulation)&quot;
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;dirty&quot;: false, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;, &quot;python&quot;: &quot;3.12.14&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;software&quot;: &quot;0.6.0&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;}</pre>
+<p>실행 SHA-256 <code>9c02ba3570c821dbafe3c792bcd6b6ec457ca257cb4ab5e6d2030e03b2248e68</code></p></details></article><article><p class="kicker">설계 대안 비교 · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고정한 운전 조건에서 어떤 설계가 제약을 만족하고 무엇을 희생하는가?</h2>
+<p><strong>비교 완료 (COMPARED)</strong> · 같은 조건에서 비교한 후보 1개 · 비지배 후보 소스 저항 저감</p>
+<p>재계산 필요 · request.basis, request.input.candidates, request.input.reference_changes, sections.dc_source.data.limits.discharge_power_max_W</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>소스 저항 저감 · 필수 제약</td><td>충족</td></tr><tr><td>소스 저항 저감 · 상전류 여유 (A)</td><td>[194.8143, 197.3975]</td></tr><tr><td>소스 저항 저감 · 상전류 정격 (A)</td><td>[600, 600]</td></tr><tr><td>소스 저항 저감 · 전원·구동계 총 손실 (W)</td><td>[11639.83, 12962.67]</td></tr></tbody></table><p>목적별 여유와 겹치는 구간을 확인한 뒤 후보와 판단 이유를 기록하세요.</p>
+<h3>설계 선택</h3><p>미기록</p>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>적용 범위</td><td>최소전류 정책 · 지정한 운전점과 공동 불확실성 표본에서의 정적 모델 판정. 각 목적의 가장 불리한 운전점을 먼저 구한 뒤 표본 간 범위를 비교한다. 표본 사이의 영역과 하드웨어 인증은 미평가.</td></tr><tr><td>샘플링 범위</td><td>complete for the enumerated designs, operating points and joint realisations only</td></tr><tr><td>탐색 방법</td><td>bounded grid and explicit alternatives; no continuous or global optimality certificate</td></tr><tr><td>미탐색 영역</td><td>{&quot;max_evaluations&quot;: 2048, &quot;remaining&quot;: &quot;unsampled interiors can contain additional transitions&quot;, &quot;rounds_completed&quot;: 0, &quot;rounds_requested&quot;: 0, &quot;sampled_status_transition_brackets&quot;: [], &quot;variable&quot;: null}</td></tr><tr><td>손실의 모델 경계</td><td>{&quot;control&quot;: &quot;ideal static minimum-current policy; dynamics and switching harmonics outside scope&quot;, &quot;drive&quot;: &quot;three-phase copper + rotational + inverter&quot;, &quot;source&quot;: &quot;R_eq * Idc^2 only on OCV points; P_pack = V_oc * Idc&quot;, &quot;winding&quot;: &quot;when declared, copper heat only; returns to prescribed coolant&quot;}</td></tr><tr><td>모델 출처</td><td>{&quot;id&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;, &quot;provenance&quot;: {&quot;notes&quot;: [&quot;Synthetic analytic/numerical construction; no OEM or confidential data&quot;, &quot;Balanced sinusoidal three-phase steady-state fundamental model&quot;, &quot;Amplitude-invariant Park; d axis PM-aligned; dq quantities phase peak; p=pole pairs&quot;], &quot;origin&quot;: &quot;synthetic&quot;, &quot;revision&quot;: &quot;1.0&quot;, &quot;sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;, &quot;source&quot;: &quot;traction_workbench_spec_v1/synthetic_drive.json&quot;, &quot;validation_status&quot;: &quot;Algebraic identities, independently reduced 1D inverse reference calculations and selected bound checks performed; no hardware or external-simulator validation performed&quot;}, &quot;revision&quot;: &quot;1.0&quot;}</td></tr><tr><td>수치 설정</td><td>{&quot;bnb_max_cells&quot;: 400000, &quot;bnb_max_depth&quot;: 7, &quot;capability_bisection_rel_tol&quot;: 1e-12, &quot;capability_gap_abs_Nm&quot;: 0.1, &quot;capability_gap_rel&quot;: 0.0005, &quot;capability_scan_samples&quot;: 161, &quot;constraint_rel_tol&quot;: 1e-09, &quot;current_abs_tol_A&quot;: 1e-09, &quot;hard_violation_norm_max&quot;: 1e-07, &quot;physical_grid_points&quot;: 2001, &quot;power_abs_tol_W&quot;: 1e-06, &quot;power_identity_abs_W&quot;: 0.01, &quot;power_identity_rel&quot;: 1e-09, &quot;power_zero_tol_W&quot;: 1e-06, &quot;sampled_id_points&quot;: 801, &quot;sampled_iq_points&quot;: 801, &quot;source_tol_V&quot;: 1e-06, &quot;speed_abs_tol_rpm&quot;: 1e-09, &quot;speed_zero_tol_rad_s&quot;: 1e-12, &quot;torque_abs_tol_Nm&quot;: 1e-09, &quot;torque_residual_abs_Nm&quot;: 0.001, &quot;torque_residual_rel&quot;: 1e-06, &quot;torque_scale_Nm&quot;: null, &quot;voltage_abs_tol_V&quot;: 1e-09, &quot;winding_equilibrium_tol_K&quot;: 1e-06, &quot;winding_max_iterations&quot;: 80}</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;candidates&quot;: [
+    {
+      &quot;changes&quot;: {},
+      &quot;id&quot;: &quot;소스 저항 저감&quot;,
+      &quot;reason&quot;: &quot;지정한 두 운전점에서 손실 상한이 기준안의 하한보다 작다. 공급사 비용과 열시험은 열려 있다.&quot;
+    }
+  ],
+  &quot;objectives&quot;: {
+    &quot;current_margin_A&quot;: &quot;max&quot;,
+    &quot;current_rating_A&quot;: &quot;min&quot;,
+    &quot;system_loss_W&quot;: &quot;min&quot;
+  },
+  &quot;points&quot;: [
+    {
+      &quot;id&quot;: &quot;저속&quot;,
+      &quot;shaft_torque_Nm&quot;: 100,
+      &quot;speed_rpm&quot;: 3000,
+      &quot;voltage_V&quot;: 600,
+      &quot;voltage_port&quot;: &quot;battery_ocv&quot;
+    },
+    {
+      &quot;id&quot;: &quot;고속&quot;,
+      &quot;shaft_torque_Nm&quot;: 150,
+      &quot;speed_rpm&quot;: 12000,
+      &quot;voltage_V&quot;: 600,
+      &quot;voltage_port&quot;: &quot;battery_ocv&quot;
+    }
+  ],
+  &quot;reference_changes&quot;: {
+    &quot;R_eq_ohm&quot;: 0.03
+  },
+  &quot;source_model&quot;: {
+    &quot;R_eq_ohm&quot;: 0.07,
+    &quot;basis&quot;: &quot;합성 설계 실험용 등가 팩, 같은 개방회로 전압&quot;
+  },
+  &quot;uncertainty&quot;: [
+    {
+      &quot;factors&quot;: {
+        &quot;R_eq_ohm&quot;: 1.25,
+        &quot;Rs_ohm&quot;: 1.1
+      },
+      &quot;id&quot;: &quot;저항 증가&quot;
+    }
+  ]
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;dc_source&quot;: {
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;impedance&quot;: {
+        &quot;L_uH&quot;: 2.0,
+        &quot;R_mohm&quot;: 25.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      },
+      &quot;limits&quot;: {
+        &quot;charge_current_max_A&quot;: 200.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;discharge_power_max_W&quot;: 200000.0
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;
+    }
+  },
+  &quot;drive&quot;: {
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;dirty&quot;: false, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;, &quot;python&quot;: &quot;3.12.14&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;software&quot;: &quot;0.6.0&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;}</pre>
+<p>실행 SHA-256 <code>607291de235184c28646c6554bddaa602a51c72c16700b8fd1e923dedb491a1a</code></p></details></article><article><p class="kicker">설계 대안 비교 · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고정한 운전 조건에서 어떤 설계가 제약을 만족하고 무엇을 희생하는가?</h2>
+<p><strong>비교 완료 (COMPARED)</strong> · 같은 조건에서 비교한 후보 3개 · 비지배 후보 전류 정격 상향, 소스 저항 저감</p>
+<p>재계산 필요 · sections.dc_source.data.limits.discharge_power_max_W</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>기준안 · 필수 제약</td><td>충족</td></tr><tr><td>기준안 · 상전류 여유 (A)</td><td>[181.8015, 187.4422]</td></tr><tr><td>기준안 · 상전류 정격 (A)</td><td>[600, 600]</td></tr><tr><td>기준안 · 전원·구동계 총 손실 (W)</td><td>[16739.79, 19612.39]</td></tr><tr><td>전류 정격 상향 · 필수 제약</td><td>충족</td></tr><tr><td>전류 정격 상향 · 상전류 여유 (A)</td><td>[231.8015, 237.4422]</td></tr><tr><td>전류 정격 상향 · 상전류 정격 (A)</td><td>[650, 650]</td></tr><tr><td>전류 정격 상향 · 전원·구동계 총 손실 (W)</td><td>[16739.79, 19612.39]</td></tr><tr><td>소스 저항 저감 · 필수 제약</td><td>충족</td></tr><tr><td>소스 저항 저감 · 상전류 여유 (A)</td><td>[194.8143, 197.3975]</td></tr><tr><td>소스 저항 저감 · 상전류 정격 (A)</td><td>[600, 600]</td></tr><tr><td>소스 저항 저감 · 전원·구동계 총 손실 (W)</td><td>[11639.83, 12962.67]</td></tr><tr><td>전류 정격 상향 · 기준안 대비 상전류 여유 (A)</td><td>개선</td></tr><tr><td>전류 정격 상향 · 기준안 대비 상전류 정격 (A)</td><td>악화</td></tr><tr><td>전류 정격 상향 · 기준안 대비 전원·구동계 총 손실 (W)</td><td>같음</td></tr><tr><td>소스 저항 저감 · 기준안 대비 상전류 여유 (A)</td><td>개선</td></tr><tr><td>소스 저항 저감 · 기준안 대비 상전류 정격 (A)</td><td>같음</td></tr><tr><td>소스 저항 저감 · 기준안 대비 전원·구동계 총 손실 (W)</td><td>개선</td></tr></tbody></table><p>목적별 여유와 겹치는 구간을 확인한 뒤 후보와 판단 이유를 기록하세요.</p>
+<h3>설계 선택</h3><table><thead><tr><th>선택</th><th>대상</th><th>이유</th><th>기록 시각</th></tr></thead><tbody><tr><td>채택</td><td>소스 저항 저감</td><td>지정한 두 운전점에서 손실 상한이 기준안의 하한보다 작다. 공급사 비용과 열시험은 열려 있다.</td><td>2026-11-29T16:25:33+00:00</td></tr></tbody></table>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>적용 범위</td><td>최소전류 정책 · 지정한 운전점과 공동 불확실성 표본에서의 정적 모델 판정. 각 목적의 가장 불리한 운전점을 먼저 구한 뒤 표본 간 범위를 비교한다. 표본 사이의 영역과 하드웨어 인증은 미평가.</td></tr><tr><td>샘플링 범위</td><td>complete for the enumerated designs, operating points and joint realisations only</td></tr><tr><td>탐색 방법</td><td>bounded grid and explicit alternatives; no continuous or global optimality certificate</td></tr><tr><td>미탐색 영역</td><td>{&quot;max_evaluations&quot;: 2048, &quot;remaining&quot;: &quot;unsampled interiors can contain additional transitions&quot;, &quot;rounds_completed&quot;: 0, &quot;rounds_requested&quot;: 0, &quot;sampled_status_transition_brackets&quot;: [], &quot;variable&quot;: null}</td></tr><tr><td>손실의 모델 경계</td><td>{&quot;control&quot;: &quot;ideal static minimum-current policy; dynamics and switching harmonics outside scope&quot;, &quot;drive&quot;: &quot;three-phase copper + rotational + inverter&quot;, &quot;source&quot;: &quot;R_eq * Idc^2 only on OCV points; P_pack = V_oc * Idc&quot;, &quot;winding&quot;: &quot;when declared, copper heat only; returns to prescribed coolant&quot;}</td></tr><tr><td>모델 출처</td><td>{&quot;id&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;, &quot;provenance&quot;: {&quot;notes&quot;: [&quot;Synthetic analytic/numerical construction; no OEM or confidential data&quot;, &quot;Balanced sinusoidal three-phase steady-state fundamental model&quot;, &quot;Amplitude-invariant Park; d axis PM-aligned; dq quantities phase peak; p=pole pairs&quot;], &quot;origin&quot;: &quot;synthetic&quot;, &quot;revision&quot;: &quot;1.0&quot;, &quot;sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;, &quot;source&quot;: &quot;traction_workbench_spec_v1/synthetic_drive.json&quot;, &quot;validation_status&quot;: &quot;Algebraic identities, independently reduced 1D inverse reference calculations and selected bound checks performed; no hardware or external-simulator validation performed&quot;}, &quot;revision&quot;: &quot;1.0&quot;}</td></tr><tr><td>수치 설정</td><td>{&quot;bnb_max_cells&quot;: 400000, &quot;bnb_max_depth&quot;: 7, &quot;capability_bisection_rel_tol&quot;: 1e-12, &quot;capability_gap_abs_Nm&quot;: 0.1, &quot;capability_gap_rel&quot;: 0.0005, &quot;capability_scan_samples&quot;: 161, &quot;constraint_rel_tol&quot;: 1e-09, &quot;current_abs_tol_A&quot;: 1e-09, &quot;hard_violation_norm_max&quot;: 1e-07, &quot;physical_grid_points&quot;: 2001, &quot;power_abs_tol_W&quot;: 1e-06, &quot;power_identity_abs_W&quot;: 0.01, &quot;power_identity_rel&quot;: 1e-09, &quot;power_zero_tol_W&quot;: 1e-06, &quot;sampled_id_points&quot;: 801, &quot;sampled_iq_points&quot;: 801, &quot;source_tol_V&quot;: 1e-06, &quot;speed_abs_tol_rpm&quot;: 1e-09, &quot;speed_zero_tol_rad_s&quot;: 1e-12, &quot;torque_abs_tol_Nm&quot;: 1e-09, &quot;torque_residual_abs_Nm&quot;: 0.001, &quot;torque_residual_rel&quot;: 1e-06, &quot;torque_scale_Nm&quot;: null, &quot;voltage_abs_tol_V&quot;: 1e-09, &quot;winding_equilibrium_tol_K&quot;: 1e-06, &quot;winding_max_iterations&quot;: 80}</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;candidates&quot;: [
+    {
+      &quot;changes&quot;: {},
+      &quot;id&quot;: &quot;기준안&quot;,
+      &quot;reason&quot;: &quot;기준 인버터와 소스의 운전 여유를 확인한다.&quot;
+    },
+    {
+      &quot;changes&quot;: {
+        &quot;I_peak_max_A&quot;: 650
+      },
+      &quot;id&quot;: &quot;전류 정격 상향&quot;,
+      &quot;reason&quot;: &quot;정격 상향 시 전류 여유와 손실을 비교한다.&quot;
+    },
+    {
+      &quot;changes&quot;: {
+        &quot;R_eq_ohm&quot;: 0.03
+      },
+      &quot;id&quot;: &quot;소스 저항 저감&quot;,
+      &quot;reason&quot;: &quot;전압 강하와 약계자 전류를 함께 줄인다.&quot;
+    }
+  ],
+  &quot;objectives&quot;: {
+    &quot;current_margin_A&quot;: &quot;max&quot;,
+    &quot;current_rating_A&quot;: &quot;min&quot;,
+    &quot;system_loss_W&quot;: &quot;min&quot;
+  },
+  &quot;points&quot;: [
+    {
+      &quot;id&quot;: &quot;저속&quot;,
+      &quot;shaft_torque_Nm&quot;: 100,
+      &quot;speed_rpm&quot;: 3000,
+      &quot;voltage_V&quot;: 600,
+      &quot;voltage_port&quot;: &quot;battery_ocv&quot;
+    },
+    {
+      &quot;id&quot;: &quot;고속&quot;,
+      &quot;shaft_torque_Nm&quot;: 150,
+      &quot;speed_rpm&quot;: 12000,
+      &quot;voltage_V&quot;: 600,
+      &quot;voltage_port&quot;: &quot;battery_ocv&quot;
+    }
+  ],
+  &quot;source_model&quot;: {
+    &quot;R_eq_ohm&quot;: 0.07,
+    &quot;basis&quot;: &quot;합성 설계 실험용 등가 팩, 같은 개방회로 전압&quot;
+  },
+  &quot;uncertainty&quot;: [
+    {
+      &quot;factors&quot;: {
+        &quot;R_eq_ohm&quot;: 1.25,
+        &quot;Rs_ohm&quot;: 1.1
+      },
+      &quot;id&quot;: &quot;저항 증가&quot;
+    }
+  ]
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;dc_source&quot;: {
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;impedance&quot;: {
+        &quot;L_uH&quot;: 2.0,
+        &quot;R_mohm&quot;: 25.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      },
+      &quot;limits&quot;: {
+        &quot;charge_current_max_A&quot;: 200.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;discharge_power_max_W&quot;: 200000.0
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;
+    }
+  },
+  &quot;drive&quot;: {
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;dirty&quot;: false, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;, &quot;python&quot;: &quot;3.12.14&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;software&quot;: &quot;0.6.0&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;}</pre>
+<p>실행 SHA-256 <code>a9e739dbb0f09a20210e9d71d698f847a04acd1d7dd9b8d1a0738691d8991de5</code></p></details></article><article><p class="kicker">설계 대안 비교 · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>고정한 운전 조건에서 어떤 설계가 제약을 만족하고 무엇을 희생하는가?</h2>
+<p><strong>비교 완료 (COMPARED)</strong> · 같은 조건에서 비교한 후보 2개 · 비지배 후보 없음</p>
+<p>재계산 필요 · request.basis, request.input.candidates, request.input.objectives.current_rating_A, request.input.points, request.input.source_model, request.input.uncertainty, request.sources, sections.dc_source.data.limits.discharge_power_max_W</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>기준안 · 필수 제약</td><td>충족</td></tr><tr><td>기준안 · 상전류 여유 (A)</td><td>[204.2209, 204.2209]</td></tr><tr><td>기준안 · 전원·구동계 총 손실 (W)</td><td>미확정</td></tr><tr><td>상전류 650 A · 필수 제약</td><td>충족</td></tr><tr><td>상전류 650 A · 상전류 여유 (A)</td><td>[254.2209, 254.2209]</td></tr><tr><td>상전류 650 A · 전원·구동계 총 손실 (W)</td><td>미확정</td></tr><tr><td>상전류 650 A · 기준안 대비 상전류 여유 (A)</td><td>개선</td></tr><tr><td>상전류 650 A · 기준안 대비 전원·구동계 총 손실 (W)</td><td>unavailable</td></tr></tbody></table><p>목적별 여유와 겹치는 구간을 확인한 뒤 후보와 판단 이유를 기록하세요.</p>
+<h3>설계 선택</h3><p>미기록</p>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>적용 범위</td><td>최소전류 정책 · 지정한 운전점과 공동 불확실성 표본에서의 정적 모델 판정. 각 목적의 가장 불리한 운전점을 먼저 구한 뒤 표본 간 범위를 비교한다. 표본 사이의 영역과 하드웨어 인증은 미평가.</td></tr><tr><td>샘플링 범위</td><td>complete for the enumerated designs, operating points and joint realisations only</td></tr><tr><td>탐색 방법</td><td>bounded grid and explicit alternatives; no continuous or global optimality certificate</td></tr><tr><td>미탐색 영역</td><td>{&quot;max_evaluations&quot;: 2048, &quot;remaining&quot;: &quot;unsampled interiors can contain additional transitions&quot;, &quot;rounds_completed&quot;: 0, &quot;rounds_requested&quot;: 0, &quot;sampled_status_transition_brackets&quot;: [], &quot;variable&quot;: null}</td></tr><tr><td>손실의 모델 경계</td><td>{&quot;control&quot;: &quot;ideal static minimum-current policy; dynamics and switching harmonics outside scope&quot;, &quot;drive&quot;: &quot;three-phase copper + rotational + inverter&quot;, &quot;source&quot;: &quot;R_eq * Idc^2 only on OCV points; P_pack = V_oc * Idc&quot;, &quot;winding&quot;: &quot;when declared, copper heat only; returns to prescribed coolant&quot;}</td></tr><tr><td>모델 출처</td><td>{&quot;id&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;, &quot;provenance&quot;: {&quot;notes&quot;: [&quot;Synthetic analytic/numerical construction; no OEM or confidential data&quot;, &quot;Balanced sinusoidal three-phase steady-state fundamental model&quot;, &quot;Amplitude-invariant Park; d axis PM-aligned; dq quantities phase peak; p=pole pairs&quot;], &quot;origin&quot;: &quot;synthetic&quot;, &quot;revision&quot;: &quot;1.0&quot;, &quot;sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;, &quot;source&quot;: &quot;traction_workbench_spec_v1/synthetic_drive.json&quot;, &quot;validation_status&quot;: &quot;Algebraic identities, independently reduced 1D inverse reference calculations and selected bound checks performed; no hardware or external-simulator validation performed&quot;}, &quot;revision&quot;: &quot;1.0&quot;}</td></tr><tr><td>수치 설정</td><td>{&quot;bnb_max_cells&quot;: 400000, &quot;bnb_max_depth&quot;: 7, &quot;capability_bisection_rel_tol&quot;: 1e-12, &quot;capability_gap_abs_Nm&quot;: 0.1, &quot;capability_gap_rel&quot;: 0.0005, &quot;capability_scan_samples&quot;: 161, &quot;constraint_rel_tol&quot;: 1e-09, &quot;current_abs_tol_A&quot;: 1e-09, &quot;hard_violation_norm_max&quot;: 1e-07, &quot;physical_grid_points&quot;: 2001, &quot;power_abs_tol_W&quot;: 1e-06, &quot;power_identity_abs_W&quot;: 0.01, &quot;power_identity_rel&quot;: 1e-09, &quot;power_zero_tol_W&quot;: 1e-06, &quot;sampled_id_points&quot;: 801, &quot;sampled_iq_points&quot;: 801, &quot;source_tol_V&quot;: 1e-06, &quot;speed_abs_tol_rpm&quot;: 1e-09, &quot;speed_zero_tol_rad_s&quot;: 1e-12, &quot;torque_abs_tol_Nm&quot;: 1e-09, &quot;torque_residual_abs_Nm&quot;: 0.001, &quot;torque_residual_rel&quot;: 1e-06, &quot;torque_scale_Nm&quot;: null, &quot;voltage_abs_tol_V&quot;: 1e-09, &quot;winding_equilibrium_tol_K&quot;: 1e-06, &quot;winding_max_iterations&quot;: 80}</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;candidates&quot;: [
+    {
+      &quot;changes&quot;: {},
+      &quot;id&quot;: &quot;기준안&quot;,
+      &quot;reason&quot;: &quot;현재 제품과 요구의 기준점&quot;
+    },
+    {
+      &quot;changes&quot;: {
+        &quot;I_peak_max_A&quot;: 650.0
+      },
+      &quot;id&quot;: &quot;상전류 650 A&quot;,
+      &quot;reason&quot;: &quot;전류 정격 변경이 동일 요구에서 전압 제한에 미치는 영향을 확인한다.&quot;
+    }
+  ],
+  &quot;objectives&quot;: {
+    &quot;current_margin_A&quot;: &quot;max&quot;,
+    &quot;system_loss_W&quot;: &quot;min&quot;
+  },
+  &quot;points&quot;: [
+    {
+      &quot;id&quot;: &quot;REQ-TS-012&quot;,
+      &quot;shaft_torque_Nm&quot;: 150.0,
+      &quot;speed_rpm&quot;: 12000.0,
+      &quot;voltage_V&quot;: 600.0,
+      &quot;voltage_port&quot;: &quot;inverter_dc_terminal&quot;
+    }
+  ]
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;dc_source&quot;: {
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;impedance&quot;: {
+        &quot;L_uH&quot;: 2.0,
+        &quot;R_mohm&quot;: 25.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      },
+      &quot;limits&quot;: {
+        &quot;charge_current_max_A&quot;: 200.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;discharge_power_max_W&quot;: 200000.0
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;
+    }
+  },
+  &quot;drive&quot;: {
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;dirty&quot;: false, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;, &quot;python&quot;: &quot;3.12.14&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;software&quot;: &quot;0.6.0&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;}</pre>
+<p>실행 SHA-256 <code>4af49709ca94feac5bdc6e77eb39ed4b7c982ae5fc66e28ceb7032ddac5754e9</code></p></details></article><article><p class="kicker">요구 적합성 · SYNTH-TRACTION-200KW ·
+A · 합성 자료</p><h2>이 운전점에서 고객의 축 토크 요구를 충족하는가?</h2>
+<p><strong>충족 (PASS)</strong> · REQ-TS-012 · 정적 운전점</p>
+<p>재계산 필요 · sections.dc_source.data.limits.discharge_power_max_W</p>
+<table><thead><tr><th>근거</th><th>값</th></tr></thead><tbody><tr><td>요구 판정</td><td>충족</td></tr><tr><td>판정 분류</td><td>만족</td></tr><tr><td>조건 1 · 전기적 운전점 존재</td><td>충족</td></tr><tr><td>조건 1 · DC 제약까지 만족하는 제어의 존재</td><td>충족</td></tr><tr><td>조건 1 · 지정한 최소전류 정책</td><td>충족</td></tr><tr><td>조건 1 · 지속시간 근거</td><td>미평가</td></tr><tr><td>조건 1 · 기계 속도 (rpm)</td><td>12000</td></tr><tr><td>조건 1 · 인버터 DC 단자 전압 (V)</td><td>600</td></tr><tr><td>조건 1 · 계산한 축 토크 (N·m)</td><td>150</td></tr><tr><td>조건 1 · 축 기계출력 (W)</td><td>188495.6</td></tr><tr><td>조건 1 · 인버터 단자 DC 전력 (W, 양수는 방전)</td><td>196631.4</td></tr><tr><td>조건 1 · 전압 한계 (명령 전압 예산) 여유 (V (phase peak))</td><td>0</td></tr><tr><td>지배 제약의 근거</td><td>[Vdc=600 V] active at the policy point (within tolerance): VOLTAGE</td></tr><tr><td>조건 1 · 축 토크 능력 여유 (N·m)</td><td>2.555059</td></tr><tr><td>조건 1 · 축 토크 (N·m)</td><td>150</td></tr><tr><td>조건 1 · d축 전류 (A)</td><td>-367.676</td></tr><tr><td>조건 1 · q축 전류 (A)</td><td>146.4768</td></tr><tr><td>수치 해</td><td>수치 검산 완료</td></tr><tr><td>모델 판정</td><td>FEASIBLE</td></tr><tr><td>실기 검증 수준</td><td>NOT QUALIFIED (synthetic data)</td></tr><tr><td>전체 요구</td><td>확인할 요구가 남아 있음</td></tr><tr><td>불확실성에 대한 여유</td><td>미평가</td></tr></tbody></table><p>지배 제약과 여유를 검토한 뒤 같은 조건의 설계 대안을 비교하세요.</p>
+<h3>설계 선택</h3><p>미기록</p>
+<details><summary>적용 범위·가정·미평가 항목</summary><table><thead><tr><th>항목</th><th>모델 근거</th></tr></thead><tbody><tr><td>적용 범위</td><td>static</td></tr><tr><td>모델·데이터 출처</td><td>{&quot;modified&quot;: false, &quot;origin&quot;: &quot;synthetic&quot;, &quot;project_digest&quot;: &quot;37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c&quot;, &quot;project_id&quot;: &quot;SYNTH-TRACTION-200KW&quot;, &quot;project_origin&quot;: &quot;synthetic&quot;, &quot;provenance&quot;: {&quot;dc_source&quot;: {&quot;evidence&quot;: &quot;&quot;, &quot;origin&quot;: &quot;synthetic&quot;, &quot;qualified&quot;: false, &quot;revision&quot;: &quot;1&quot;, &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;}, &quot;drive&quot;: {&quot;evidence&quot;: &quot;&quot;, &quot;origin&quot;: &quot;synthetic&quot;, &quot;qualified&quot;: false, &quot;revision&quot;: &quot;1.0&quot;, &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;}}, &quot;revision&quot;: &quot;A&quot;, &quot;section_sources&quot;: {&quot;dc_source&quot;: &quot;c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae&quot;, &quot;drive&quot;: &quot;8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd&quot;}, &quot;sections&quot;: {&quot;dc_source&quot;: &quot;66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5&quot;, &quot;drive&quot;: &quot;e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89&quot;}}</td></tr><tr><td>계산 가정</td><td>[&quot;balanced three-phase, no zero sequence, single 2-level VSI, wye (or declared wye-equivalent), fundamental steady state, linear SVPWM&quot;, &quot;dq currents/voltages are fundamental phase-peak values (amplitude-invariant Park, d on PM flux)&quot;, &quot;speed, Vdc and temperatures are given scenario boundaries&quot;, &quot;DC limits are average power/current at the inverter DC terminal&quot;, &quot;not defined: Temperature dependence&quot;, &quot;not defined: Continuous/10-second rating&quot;, &quot;not defined: Cooling performance&quot;, &quot;not defined: PWM ripple&quot;, &quot;not defined: Switching-frequency loss scaling&quot;, &quot;not defined: Demagnetization approval&quot;, &quot;not defined: Control dynamics&quot;]</td></tr><tr><td>미평가 항목</td><td>[&quot;duration: not stated in the requirement -&gt; static item only (duration aspect undetermined)&quot;, &quot;PWM ripple, instantaneous peak current, semiconductor SOA and OC overshoot&quot;, &quot;current-control dynamics, stability and voltage headroom for transients&quot;, &quot;thermal duration unless a matching validated rating envelope is supplied&quot;, &quot;demagnetisation, rotor strength and insulation (declared domains are not certifications)&quot;, &quot;fault transitions (ASC/6SO) and functional-safety approval&quot;]</td></tr><tr><td>미결 요구</td><td>[&quot;duration not stated: static item only (the duration aspect is undetermined)&quot;]</td></tr><tr><td>수치 설정</td><td>{&quot;bnb_max_cells&quot;: 400000, &quot;bnb_max_depth&quot;: 7, &quot;capability_bisection_rel_tol&quot;: 1e-12, &quot;capability_gap_abs_Nm&quot;: 0.1, &quot;capability_gap_rel&quot;: 0.0005, &quot;capability_scan_samples&quot;: 161, &quot;constraint_rel_tol&quot;: 1e-09, &quot;current_abs_tol_A&quot;: 1e-09, &quot;hard_violation_norm_max&quot;: 1e-07, &quot;physical_grid_points&quot;: 2001, &quot;power_abs_tol_W&quot;: 1e-06, &quot;power_identity_abs_W&quot;: 0.01, &quot;power_identity_rel&quot;: 1e-09, &quot;power_zero_tol_W&quot;: 1e-06, &quot;sampled_id_points&quot;: 801, &quot;sampled_iq_points&quot;: 801, &quot;speed_abs_tol_rpm&quot;: 1e-09, &quot;speed_zero_tol_rad_s&quot;: 1e-12, &quot;torque_abs_tol_Nm&quot;: 1e-09, &quot;torque_residual_abs_Nm&quot;: 0.001, &quot;torque_residual_rel&quot;: 1e-06, &quot;torque_scale_Nm&quot;: null, &quot;voltage_abs_tol_V&quot;: 1e-09}</td></tr></tbody></table></details>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{
+  &quot;requirement&quot;: {
+    &quot;conditions&quot;: {
+      &quot;Vdc&quot;: {
+        &quot;port&quot;: &quot;inverter_dc_terminal&quot;,
+        &quot;unit&quot;: &quot;V&quot;,
+        &quot;value&quot;: 600.0
+      },
+      &quot;speed&quot;: {
+        &quot;kind&quot;: &quot;mechanical&quot;,
+        &quot;unit&quot;: &quot;rpm&quot;,
+        &quot;value&quot;: 12000.0
+      }
+    },
+    &quot;id&quot;: &quot;REQ-TS-012&quot;,
+    &quot;target&quot;: {
+      &quot;torque&quot;: &quot;shaft&quot;,
+      &quot;unit&quot;: &quot;N·m&quot;,
+      &quot;value&quot;: 150.0
+    },
+    &quot;text&quot;: &quot;정적 축 토크 150 N·m, 기계 12000 rpm, 인버터 DC 단자 600 V&quot;
+  },
+  &quot;scope&quot;: &quot;static&quot;
+}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{
+  &quot;dc_source&quot;: {
+    &quot;data&quot;: {
+      &quot;Vdc_nominal_V&quot;: 600.0,
+      &quot;impedance&quot;: {
+        &quot;L_uH&quot;: 2.0,
+        &quot;R_mohm&quot;: 25.0,
+        &quot;basis&quot;: &quot;example battery + harness impedance (not measured)&quot;
+      },
+      &quot;limits&quot;: {
+        &quot;charge_current_max_A&quot;: 200.0,
+        &quot;charge_power_max_W&quot;: 100000.0,
+        &quot;discharge_current_max_A&quot;: 400.0,
+        &quot;discharge_power_max_W&quot;: 200000.0
+      }
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1&quot;,
+      &quot;source&quot;: &quot;spec baseline source limits + example impedance&quot;
+    }
+  },
+  &quot;drive&quot;: {
+    &quot;data&quot;: {
+      &quot;builtin&quot;: &quot;SYNTH_IPMSM_200KW_REF_V1&quot;,
+      &quot;reference_sha256&quot;: &quot;0e588727415e51fbf025857ceb0aab9bb17f7c54549b87d9bac3a81e5bfa50e2&quot;
+    },
+    &quot;provenance&quot;: {
+      &quot;evidence&quot;: &quot;&quot;,
+      &quot;origin&quot;: &quot;synthetic&quot;,
+      &quot;qualified&quot;: false,
+      &quot;revision&quot;: &quot;1.0&quot;,
+      &quot;source&quot;: &quot;reference/traction_workbench_spec_v1 (manifest-locked)&quot;
+    }
+  }
+}</pre>
+<h3>구현·실행 환경</h3><pre>{&quot;dirty&quot;: false, &quot;numpy&quot;: &quot;2.3.5&quot;, &quot;platform&quot;: &quot;Linux-6.18.57-x86_64-with-glibc2.41&quot;, &quot;python&quot;: &quot;3.12.14&quot;, &quot;scipy&quot;: &quot;1.17.0&quot;, &quot;software&quot;: &quot;0.6.0&quot;, &quot;source_revision&quot;: &quot;dfbc06527e2d7a6c6d5b8b2d91629de237bdf110&quot;, &quot;source_sha256&quot;: &quot;76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120&quot;}</pre>
+<p>실행 SHA-256 <code>826bb5923fd4d0cc245c15a0164540f463125d8fa7f4ed8d91488587d717dc9a</code></p></details></article></html>

@@ -1,0 +1,124 @@
+{
+  "code": {
+    "commit": "7556c79dae8100051b8a8e136107134107e3adbc",
+    "version": "0.5.0"
+  },
+  "comparison": {
+    "api": "fault_compare",
+    "inputs": {
+      "speed_rpm": 12000,
+      "torque_Nm": -80,
+      "horizon_ms": 80,
+      "faults": [
+        {
+          "kind": "battery_disconnect",
+          "t_ms": 10
+        }
+      ],
+      "protection": false,
+      "reaction_override": "six_switch_off",
+      "candidates": [
+        "policy",
+        "six_switch_off"
+      ]
+    },
+    "results": [
+      {
+        "candidate": "policy",
+        "overall": "FAIL",
+        "v_dc_max_V": 1677.1527552416546
+      },
+      {
+        "candidate": "six_switch_off",
+        "overall": "FAIL",
+        "v_dc_max_V": 1677.1527552416546
+      }
+    ]
+  },
+  "shorted_switch": {
+    "api": "fault_sim",
+    "inputs": {
+      "speed_rpm": 12000,
+      "torque_Nm": 100,
+      "horizon_ms": 16,
+      "faults": [
+        {
+          "kind": "switch_short",
+          "t_ms": 10,
+          "params": {
+            "leg": "a",
+            "device": "upper"
+          }
+        }
+      ],
+      "reaction_override": "six_switch_off",
+      "overrides": {
+        "requirements.tsr.TSR-03.criterion": {
+          "type": "safe_state",
+          "origin": "fault",
+          "within_ms": 4,
+          "hold_ms": 0,
+          "conditions": [
+            {
+              "quantity": "bridge_in",
+              "values": [
+                "six_switch_off"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "judgment": {
+      "id": "TSR-03",
+      "fsr": "FSR-01",
+      "sg": [
+        "SG-01",
+        "SG-02"
+      ],
+      "text": "after a detection the drive reaches |T| <= 60 N*m within 30 ms and holds it 20 ms",
+      "level": "inverter",
+      "type": "safe_state",
+      "criterion": {
+        "type": "safe_state",
+        "origin": "fault",
+        "conditions": [
+          {
+            "quantity": "bridge_in",
+            "values": [
+              "six_switch_off"
+            ]
+          }
+        ],
+        "within_s": 0.004,
+        "hold_s": 0.0
+      },
+      "scope": {
+        "kind": "scenario",
+        "text": "this trajectory only: 12000 rpm, request constant 100 N*m, Vdc(oc) 600 V, theta0 0.0 deg, averaged PWM, faults: switch short (leg=a, device=upper) at 10 ms"
+      },
+      "asil": "C",
+      "allocation": "reaction manager + bridge (ASC / 6SO)",
+      "verification": [
+        "simulation",
+        "HIL"
+      ],
+      "rationale": "synthetic example: FRTI budget of FSR-01; 60 N*m residual torque the driver controls",
+      "verdict": "PASS",
+      "evidence": {
+        "origin_s": 0.01,
+        "within_s": 0.004,
+        "hold_s": 0.0,
+        "t_safe_s": 0.010004999999999986
+      },
+      "t_safe_s": 0.010004999999999986,
+      "detail": "safe condition from 10 ms (0.005 ms after the origin, <= 4 ms) and held 0 ms"
+    },
+    "final_bridge_command": "six_switch_off",
+    "final_actual": [
+      "both switches off; upper short, lower ok",
+      "both switches off",
+      "both switches off"
+    ]
+  }
+}

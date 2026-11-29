@@ -1,0 +1,50 @@
+Independent full suite on dfbc06527e2d7a6c6d5b8b2d91629de237bdf110
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 16%]
+........................................................................ [ 21%]
+........................................................................ [ 26%]
+........................................................................ [ 32%]
+........................................................................ [ 37%]
+........................................................................ [ 42%]
+........................................................................ [ 48%]
+........................................................................ [ 53%]
+........................................................................ [ 58%]
+........................................................................ [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 75%]
+........................................................................ [ 80%]
+........................................................................ [ 85%]
+........................................................................ [ 91%]
+........................................................................ [ 96%]
+...............................................                          [100%]
+=============================== warnings summary ===============================
+tests/test_review_p0a.py::test_f02_coarse_search_never_hands_over_a_point_for_another_torque[30.0-3]
+  /tmp/inv-app-release/lib/python3.12/site-packages/scipy/optimize/_optimize.py:2358: RuntimeWarning: invalid value encountered in scalar subtract
+    p = (xf - fulc) * q - (xf - nfc) * r
+
+tests/test_review_p0a.py::test_f02_coarse_search_never_hands_over_a_point_for_another_torque[30.0-3]
+  /tmp/inv-app-release/lib/python3.12/site-packages/scipy/optimize/_optimize.py:2359: RuntimeWarning: invalid value encountered in scalar subtract
+    q = 2.0 * (q - r)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============================= slowest 15 durations =============================
+72.83s setup    tests/test_insight_pages.py::test_every_page_reading_is_made_and_readable_in_both_languages
+33.02s call     tests/test_review_63a2b61.py::test_a_multi_plane_map_reads_for_every_magnet_temperature
+28.91s call     tests/test_reports_desktop.py::test_desktop_smoke
+24.15s call     tests/test_progress.py::test_a_listener_never_changes_a_result
+20.95s call     tests/test_mathworks.py::test_export_is_deterministic
+20.26s call     tests/test_insight.py::test_no_identifier_reaches_the_reading_and_english_is_complete
+19.15s call     tests/test_engineering_review_63a2b61.py::test_f01_the_status_is_monotone_in_torque_and_the_capability_scan_has_no_unknown_swath
+18.82s call     tests/test_mathworks.py::test_regeneration_never_overwrites_edited_or_foreign_files
+17.23s call     tests/test_faultsim.py::test_plant_against_closed_forms_independent_abc_reference_and_convergence
+15.15s call     tests/test_study_lifecycle.py::test_project_switch_during_result_delivery_discards_old_run_and_can_save
+14.83s call     tests/test_review_r2.py::test_emc01_partial_limit_units_detector_and_calibration_completeness
+14.30s call     tests/test_review_p0a.py::test_f12_claim_layers_are_separate
+13.78s setup    tests/test_datasheet_entry.py::test_each_form_builds_the_section_of_its_spec_file
+13.58s call     tests/test_requirement_set.py::test_desktop_requirement_set_page_and_magnet_temperature_inputs
+13.44s call     tests/test_workspace.py::test_a_restored_workspace_gives_every_page_the_same_requests
+1343 passed, 2 warnings in 410.88s (0:06:50)

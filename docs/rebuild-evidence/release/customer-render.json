@@ -1,0 +1,23 @@
+{
+  "file": "six-in-one.html",
+  "sha256": "cf58113257e820ea8d1f4ddf5827ed49b8ead7b243fe8f92b26fd7786b0f8741",
+  "title": "DEMO-RFQ-6IN1-CHARGE · 고객 RFQ 기술 검토서",
+  "browser": "156.0.8078.79",
+  "layouts": [
+    {
+      "viewport": 1280,
+      "document_width": 1280,
+      "headings": 4,
+      "tables": 4,
+      "elements_past_right_edge": 0
+    },
+    {
+      "viewport": 800,
+      "document_width": 800,
+      "headings": 4,
+      "tables": 4,
+      "elements_past_right_edge": 0
+    }
+  ],
+  "requested_external_resources": []
+}

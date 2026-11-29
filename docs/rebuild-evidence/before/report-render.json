@@ -1,0 +1,15 @@
+{
+  "file": "requirement.pdf",
+  "sha256": "151a918114d23949627d79fbbcf84089866862af94aab1f910cf9a8c6d5e93f9",
+  "pages": 13,
+  "fonts": [
+    "BMQQDV+DejaVuSans",
+    "EVICAO+DejaVuSans-Bold",
+    "FJGZKM+DejaVuSansMono",
+    "GCWXDV+DejaVuSans-Oblique"
+  ],
+  "words_outside_page_1pt_tolerance": [],
+  "title_dark_pixels_72dpi": 0,
+  "extracted_title": true,
+  "case_REQ_TS_012": true
+}

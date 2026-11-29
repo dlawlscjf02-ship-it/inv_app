@@ -1,0 +1,743 @@
+{
+ "schema": "twb-fault-counterexamples/1",
+ "records": [
+  {
+   "id": "b2545fe4fb48",
+   "created": "2026-11-29T16:25:43+00:00",
+   "scenario": {
+    "speed_rpm": 12000,
+    "torque_Nm": -80,
+    "horizon_ms": 25,
+    "faults": [
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-OVSW"
+      }
+     },
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-SUM"
+      }
+     },
+     {
+      "kind": "battery_disconnect",
+      "t_ms": 10
+     }
+    ],
+    "overrides": {
+     "mechanisms.SM-OV.params.threshold_V": 880
+    }
+   },
+   "project": {
+    "project_id": "SYNTH-TRACTION-200KW",
+    "revision": "A",
+    "modified": false,
+    "project_origin": "synthetic",
+    "project_digest": "37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c",
+    "sections": {
+     "drive": "e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89",
+     "dc_source": "66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5",
+     "dc_link": "236b5c51fe7eaaf8da9f295f23923f297270ac2c36dee629b9b0df74bb833ca8",
+     "controller": "605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b",
+     "driveline": "1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090",
+     "fault_sim": "e9cd71a7e0e7a3367f85e598a4b4bbb59a6be655f7d005434d6311418854ca70"
+    },
+    "section_sources": {
+     "drive": "8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd",
+     "dc_source": "c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae",
+     "dc_link": "888faacdb1de46b931f6abd71ae248ebef9fedcf307832a8c1abab06d93d5971",
+     "controller": "21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec",
+     "driveline": "ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98",
+     "fault_sim": "be8159348ae5ffc637ad5cf3e6064fca0996cfb139d08d60463c7df6e7e37ae6"
+    }
+   },
+   "code": {
+    "version": "0.6.0",
+    "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+   },
+   "verdicts": {
+    "TSR-01": "PASS",
+    "TSR-02": "PASS",
+    "TSR-03": "NOT_APPLICABLE",
+    "TSR-04": "NOT_APPLICABLE",
+    "TSR-05": "NOT_APPLICABLE",
+    "TSR-06": "FAIL",
+    "TSR-07": "PASS",
+    "TSR-08": "PASS",
+    "TSR-09": "PASS",
+    "FSR-01": "PASS",
+    "FSR-02": "FAIL",
+    "SG-01": "PASS",
+    "SG-02": "PASS",
+    "SG-03": "FAIL"
+   },
+   "failing": [
+    "FSR-02",
+    "SG-03",
+    "TSR-06"
+   ],
+   "metrics": {
+    "i_phase_peak_A": 813.7337160953399,
+    "v_dc_max_V": 882.0496178001756,
+    "v_dc_min_V": 452.73527646084983,
+    "i_bat_charge_max_A": 176.0518214832971,
+    "T_shaft_max_Nm": 190.6141387105106,
+    "T_shaft_min_Nm": -212.06449172998634,
+    "i_d_min_A": -820.6925244777838,
+    "T_brake_peak_Nm": 212.06449172998634,
+    "first_detection_ms": 11.291611328124976,
+    "FDTI_ms": 1.2916113281249888,
+    "FRTI_ms": null,
+    "FHTI_ms": null
+   },
+   "status": "completed",
+   "stop_reason": null,
+   "note": "failing run of a fault-simulation campaign / study"
+  },
+  {
+   "id": "24c3c82c573b",
+   "created": "2026-11-29T16:25:47+00:00",
+   "scenario": {
+    "speed_rpm": 12000,
+    "torque_Nm": -80,
+    "horizon_ms": 25,
+    "faults": [
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-OVSW"
+      }
+     },
+     {
+      "kind": "battery_disconnect",
+      "t_ms": 10
+     }
+    ],
+    "overrides": {
+     "mechanisms.SM-OV.params.threshold_V": 880
+    }
+   },
+   "project": {
+    "project_id": "SYNTH-TRACTION-200KW",
+    "revision": "A",
+    "modified": false,
+    "project_origin": "synthetic",
+    "project_digest": "37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c",
+    "sections": {
+     "drive": "e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89",
+     "dc_source": "66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5",
+     "dc_link": "236b5c51fe7eaaf8da9f295f23923f297270ac2c36dee629b9b0df74bb833ca8",
+     "controller": "605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b",
+     "driveline": "1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090",
+     "fault_sim": "e9cd71a7e0e7a3367f85e598a4b4bbb59a6be655f7d005434d6311418854ca70"
+    },
+    "section_sources": {
+     "drive": "8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd",
+     "dc_source": "c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae",
+     "dc_link": "888faacdb1de46b931f6abd71ae248ebef9fedcf307832a8c1abab06d93d5971",
+     "controller": "21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec",
+     "driveline": "ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98",
+     "fault_sim": "be8159348ae5ffc637ad5cf3e6064fca0996cfb139d08d60463c7df6e7e37ae6"
+    }
+   },
+   "code": {
+    "version": "0.6.0",
+    "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+   },
+   "verdicts": {
+    "TSR-01": "PASS",
+    "TSR-02": "PASS",
+    "TSR-03": "NOT_APPLICABLE",
+    "TSR-04": "NOT_APPLICABLE",
+    "TSR-05": "NOT_APPLICABLE",
+    "TSR-06": "FAIL",
+    "TSR-07": "PASS",
+    "TSR-08": "PASS",
+    "TSR-09": "PASS",
+    "FSR-01": "PASS",
+    "FSR-02": "FAIL",
+    "SG-01": "PASS",
+    "SG-02": "PASS",
+    "SG-03": "FAIL"
+   },
+   "failing": [
+    "FSR-02",
+    "SG-03",
+    "TSR-06"
+   ],
+   "metrics": {
+    "i_phase_peak_A": 813.7337160953399,
+    "v_dc_max_V": 882.0496178001756,
+    "v_dc_min_V": 452.73527646084983,
+    "i_bat_charge_max_A": 176.0518214832971,
+    "T_shaft_max_Nm": 190.6141387105106,
+    "T_shaft_min_Nm": -212.06449172998634,
+    "i_d_min_A": -820.6925244777838,
+    "T_brake_peak_Nm": 212.06449172998634,
+    "first_detection_ms": 11.291611328124976,
+    "FDTI_ms": 1.2916113281249888,
+    "FRTI_ms": null,
+    "FHTI_ms": null
+   },
+   "status": "completed",
+   "stop_reason": null,
+   "note": "failing run of a fault-simulation campaign / study",
+   "reduction": {
+    "requirement": "TSR-06",
+    "single_deletion_minimal": true,
+    "finished": true,
+    "checks": [
+     {
+      "from_run": 1,
+      "run": 5,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-OVSW"
+       }
+      },
+      "verdict": "PASS"
+     },
+     {
+      "from_run": 1,
+      "run": 6,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-SUM"
+       }
+      },
+      "verdict": "FAIL"
+     },
+     {
+      "from_run": 6,
+      "run": 7,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-OVSW"
+       }
+      },
+      "verdict": "PASS"
+     },
+     {
+      "from_run": 6,
+      "run": 8,
+      "deleted": {
+       "kind": "battery_disconnect",
+       "t_ms": 10
+      },
+      "verdict": "PASS"
+     }
+    ],
+    "remaining_faults": 2,
+    "from": "b2545fe4fb48",
+    "witness": "24c3c82c573b"
+   }
+  },
+  {
+   "id": "a484cb120981",
+   "created": "2026-11-29T16:25:47+00:00",
+   "scenario": {
+    "speed_rpm": 12000,
+    "torque_Nm": -80,
+    "horizon_ms": 25,
+    "faults": [
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-OVSW"
+      }
+     },
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-SUM"
+      }
+     },
+     {
+      "kind": "battery_disconnect",
+      "t_ms": 10
+     }
+    ],
+    "overrides": {
+     "mechanisms.SM-OV.params.threshold_V": 860.0
+    }
+   },
+   "project": {
+    "project_id": "SYNTH-TRACTION-200KW",
+    "revision": "A",
+    "modified": false,
+    "project_origin": "synthetic",
+    "project_digest": "37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c",
+    "sections": {
+     "drive": "e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89",
+     "dc_source": "66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5",
+     "dc_link": "236b5c51fe7eaaf8da9f295f23923f297270ac2c36dee629b9b0df74bb833ca8",
+     "controller": "605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b",
+     "driveline": "1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090",
+     "fault_sim": "e9cd71a7e0e7a3367f85e598a4b4bbb59a6be655f7d005434d6311418854ca70"
+    },
+    "section_sources": {
+     "drive": "8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd",
+     "dc_source": "c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae",
+     "dc_link": "888faacdb1de46b931f6abd71ae248ebef9fedcf307832a8c1abab06d93d5971",
+     "controller": "21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec",
+     "driveline": "ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98",
+     "fault_sim": "be8159348ae5ffc637ad5cf3e6064fca0996cfb139d08d60463c7df6e7e37ae6"
+    }
+   },
+   "code": {
+    "version": "0.6.0",
+    "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+   },
+   "verdicts": {
+    "TSR-01": "PASS",
+    "TSR-02": "PASS",
+    "TSR-03": "NOT_APPLICABLE",
+    "TSR-04": "NOT_APPLICABLE",
+    "TSR-05": "NOT_APPLICABLE",
+    "TSR-06": "FAIL",
+    "TSR-07": "PASS",
+    "TSR-08": "PASS",
+    "TSR-09": "PASS",
+    "FSR-01": "PASS",
+    "FSR-02": "FAIL",
+    "SG-01": "PASS",
+    "SG-02": "PASS",
+    "SG-03": "FAIL"
+   },
+   "failing": [
+    "FSR-02",
+    "SG-03",
+    "TSR-06"
+   ],
+   "metrics": {
+    "i_phase_peak_A": 805.4475866688758,
+    "v_dc_max_V": 861.9869593507777,
+    "v_dc_min_V": 442.4365822868282,
+    "i_bat_charge_max_A": 176.0518214832971,
+    "T_shaft_max_Nm": 187.42928978110632,
+    "T_shaft_min_Nm": -208.74397339204427,
+    "i_d_min_A": -815.8898737045179,
+    "T_brake_peak_Nm": 208.74397339204427,
+    "first_detection_ms": 11.178089599609352,
+    "FDTI_ms": 1.1780895996093659,
+    "FRTI_ms": null,
+    "FHTI_ms": null
+   },
+   "status": "completed",
+   "stop_reason": null,
+   "note": "failing run of a fault-simulation campaign / study"
+  },
+  {
+   "id": "6315e6581824",
+   "created": "2026-11-29T16:25:53+00:00",
+   "scenario": {
+    "speed_rpm": 12000,
+    "torque_Nm": -80,
+    "horizon_ms": 25,
+    "faults": [
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-OVSW"
+      }
+     },
+     {
+      "kind": "battery_disconnect",
+      "t_ms": 10
+     }
+    ],
+    "overrides": {
+     "mechanisms.SM-OV.params.threshold_V": 860.0
+    }
+   },
+   "project": {
+    "project_id": "SYNTH-TRACTION-200KW",
+    "revision": "A",
+    "modified": false,
+    "project_origin": "synthetic",
+    "project_digest": "37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c",
+    "sections": {
+     "drive": "e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89",
+     "dc_source": "66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5",
+     "dc_link": "236b5c51fe7eaaf8da9f295f23923f297270ac2c36dee629b9b0df74bb833ca8",
+     "controller": "605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b",
+     "driveline": "1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090",
+     "fault_sim": "e9cd71a7e0e7a3367f85e598a4b4bbb59a6be655f7d005434d6311418854ca70"
+    },
+    "section_sources": {
+     "drive": "8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd",
+     "dc_source": "c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae",
+     "dc_link": "888faacdb1de46b931f6abd71ae248ebef9fedcf307832a8c1abab06d93d5971",
+     "controller": "21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec",
+     "driveline": "ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98",
+     "fault_sim": "be8159348ae5ffc637ad5cf3e6064fca0996cfb139d08d60463c7df6e7e37ae6"
+    }
+   },
+   "code": {
+    "version": "0.6.0",
+    "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+   },
+   "verdicts": {
+    "TSR-01": "PASS",
+    "TSR-02": "PASS",
+    "TSR-03": "NOT_APPLICABLE",
+    "TSR-04": "NOT_APPLICABLE",
+    "TSR-05": "NOT_APPLICABLE",
+    "TSR-06": "FAIL",
+    "TSR-07": "PASS",
+    "TSR-08": "PASS",
+    "TSR-09": "PASS",
+    "FSR-01": "PASS",
+    "FSR-02": "FAIL",
+    "SG-01": "PASS",
+    "SG-02": "PASS",
+    "SG-03": "FAIL"
+   },
+   "failing": [
+    "FSR-02",
+    "SG-03",
+    "TSR-06"
+   ],
+   "metrics": {
+    "i_phase_peak_A": 805.4475866688758,
+    "v_dc_max_V": 861.9869593507777,
+    "v_dc_min_V": 442.4365822868282,
+    "i_bat_charge_max_A": 176.0518214832971,
+    "T_shaft_max_Nm": 187.42928978110632,
+    "T_shaft_min_Nm": -208.74397339204427,
+    "i_d_min_A": -815.8898737045179,
+    "T_brake_peak_Nm": 208.74397339204427,
+    "first_detection_ms": 11.178089599609352,
+    "FDTI_ms": 1.1780895996093659,
+    "FRTI_ms": null,
+    "FHTI_ms": null
+   },
+   "status": "completed",
+   "stop_reason": null,
+   "note": "failing run of a fault-simulation campaign / study",
+   "reduction": {
+    "requirement": "TSR-06",
+    "single_deletion_minimal": true,
+    "finished": true,
+    "checks": [
+     {
+      "from_run": 3,
+      "run": 9,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-OVSW"
+       }
+      },
+      "verdict": "PASS"
+     },
+     {
+      "from_run": 3,
+      "run": 10,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-SUM"
+       }
+      },
+      "verdict": "FAIL"
+     },
+     {
+      "from_run": 10,
+      "run": 11,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-OVSW"
+       }
+      },
+      "verdict": "PASS"
+     },
+     {
+      "from_run": 10,
+      "run": 12,
+      "deleted": {
+       "kind": "battery_disconnect",
+       "t_ms": 10
+      },
+      "verdict": "PASS"
+     }
+    ],
+    "remaining_faults": 2,
+    "from": "a484cb120981",
+    "witness": "6315e6581824"
+   }
+  },
+  {
+   "id": "c8d3df7e58e0",
+   "created": "2026-11-29T16:25:53+00:00",
+   "scenario": {
+    "speed_rpm": 12000,
+    "torque_Nm": -80,
+    "horizon_ms": 25,
+    "faults": [
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-OVSW"
+      }
+     },
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-SUM"
+      }
+     },
+     {
+      "kind": "battery_disconnect",
+      "t_ms": 10
+     }
+    ],
+    "overrides": {
+     "mechanisms.SM-OV.params.threshold_V": 850.0
+    }
+   },
+   "project": {
+    "project_id": "SYNTH-TRACTION-200KW",
+    "revision": "A",
+    "modified": false,
+    "project_origin": "synthetic",
+    "project_digest": "37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c",
+    "sections": {
+     "drive": "e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89",
+     "dc_source": "66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5",
+     "dc_link": "236b5c51fe7eaaf8da9f295f23923f297270ac2c36dee629b9b0df74bb833ca8",
+     "controller": "605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b",
+     "driveline": "1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090",
+     "fault_sim": "e9cd71a7e0e7a3367f85e598a4b4bbb59a6be655f7d005434d6311418854ca70"
+    },
+    "section_sources": {
+     "drive": "8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd",
+     "dc_source": "c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae",
+     "dc_link": "888faacdb1de46b931f6abd71ae248ebef9fedcf307832a8c1abab06d93d5971",
+     "controller": "21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec",
+     "driveline": "ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98",
+     "fault_sim": "be8159348ae5ffc637ad5cf3e6064fca0996cfb139d08d60463c7df6e7e37ae6"
+    }
+   },
+   "code": {
+    "version": "0.6.0",
+    "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+   },
+   "verdicts": {
+    "TSR-01": "PASS",
+    "TSR-02": "PASS",
+    "TSR-03": "NOT_APPLICABLE",
+    "TSR-04": "NOT_APPLICABLE",
+    "TSR-05": "NOT_APPLICABLE",
+    "TSR-06": "FAIL",
+    "TSR-07": "PASS",
+    "TSR-08": "PASS",
+    "TSR-09": "PASS",
+    "FSR-01": "PASS",
+    "FSR-02": "FAIL",
+    "SG-01": "PASS",
+    "SG-02": "PASS",
+    "SG-03": "FAIL"
+   },
+   "failing": [
+    "FSR-02",
+    "SG-03",
+    "TSR-06"
+   ],
+   "metrics": {
+    "i_phase_peak_A": 815.2170643153411,
+    "v_dc_max_V": 851.4526198912736,
+    "v_dc_min_V": 437.0290498865303,
+    "i_bat_charge_max_A": 176.0518214832971,
+    "T_shaft_max_Nm": 187.15874582056637,
+    "T_shaft_min_Nm": -208.4576729112735,
+    "i_d_min_A": -815.4835331520844,
+    "T_brake_peak_Nm": 208.4576729112735,
+    "first_detection_ms": 11.118991088867167,
+    "FDTI_ms": 1.1189910888671808,
+    "FRTI_ms": null,
+    "FHTI_ms": null
+   },
+   "status": "completed",
+   "stop_reason": null,
+   "note": "failing run of a fault-simulation campaign / study"
+  },
+  {
+   "id": "7267a90a5f13",
+   "created": "2026-11-29T16:25:59+00:00",
+   "scenario": {
+    "speed_rpm": 12000,
+    "torque_Nm": -80,
+    "horizon_ms": 25,
+    "faults": [
+     {
+      "kind": "mechanism_disabled",
+      "t_ms": 0,
+      "params": {
+       "mechanism": "SM-OVSW"
+      }
+     },
+     {
+      "kind": "battery_disconnect",
+      "t_ms": 10
+     }
+    ],
+    "overrides": {
+     "mechanisms.SM-OV.params.threshold_V": 850.0
+    }
+   },
+   "project": {
+    "project_id": "SYNTH-TRACTION-200KW",
+    "revision": "A",
+    "modified": false,
+    "project_origin": "synthetic",
+    "project_digest": "37fadbfce554c6636b5321ab25770efe7ff1693d6d68e567b96b80044efe5c7c",
+    "sections": {
+     "drive": "e0cfeacc158092e6b0f73363b83a397a0a3d55812a8e402c3b3f760d990a5d89",
+     "dc_source": "66dcf921e1a2f4798ec5cdb2b40f63de2080e721c437780fd682e7f7f325d8a5",
+     "dc_link": "236b5c51fe7eaaf8da9f295f23923f297270ac2c36dee629b9b0df74bb833ca8",
+     "controller": "605ea62848f55da5cfc1e446d1d314f7845857575bacdf949b014de64501bc7b",
+     "driveline": "1492a8c7eb2860dee774d228b1503495a82a95c3f0b168895675421c7fbd1090",
+     "fault_sim": "e9cd71a7e0e7a3367f85e598a4b4bbb59a6be655f7d005434d6311418854ca70"
+    },
+    "section_sources": {
+     "drive": "8e89bddbc6014aafb987a8ac7799ea07ec15ac1dfdb43cc9d1bd20b375998ffd",
+     "dc_source": "c399ae65d31d4a2ac1147e239d449b64646967199561ed7b6c9762a6c6a189ae",
+     "dc_link": "888faacdb1de46b931f6abd71ae248ebef9fedcf307832a8c1abab06d93d5971",
+     "controller": "21a4cd4d5d28ed2a1f0074a7a1f86358eb48f79351a81f974332c5f7635848ec",
+     "driveline": "ec7d413b4f2ba492ab30320049dbc067006f41897d45e04c9a1a1083b3274a98",
+     "fault_sim": "be8159348ae5ffc637ad5cf3e6064fca0996cfb139d08d60463c7df6e7e37ae6"
+    }
+   },
+   "code": {
+    "version": "0.6.0",
+    "commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+   },
+   "verdicts": {
+    "TSR-01": "PASS",
+    "TSR-02": "PASS",
+    "TSR-03": "NOT_APPLICABLE",
+    "TSR-04": "NOT_APPLICABLE",
+    "TSR-05": "NOT_APPLICABLE",
+    "TSR-06": "FAIL",
+    "TSR-07": "PASS",
+    "TSR-08": "PASS",
+    "TSR-09": "PASS",
+    "FSR-01": "PASS",
+    "FSR-02": "FAIL",
+    "SG-01": "PASS",
+    "SG-02": "PASS",
+    "SG-03": "FAIL"
+   },
+   "failing": [
+    "FSR-02",
+    "SG-03",
+    "TSR-06"
+   ],
+   "metrics": {
+    "i_phase_peak_A": 815.2170643153411,
+    "v_dc_max_V": 851.4526198912736,
+    "v_dc_min_V": 437.0290498865303,
+    "i_bat_charge_max_A": 176.0518214832971,
+    "T_shaft_max_Nm": 187.15874582056637,
+    "T_shaft_min_Nm": -208.4576729112735,
+    "i_d_min_A": -815.4835331520844,
+    "T_brake_peak_Nm": 208.4576729112735,
+    "first_detection_ms": 11.118991088867167,
+    "FDTI_ms": 1.1189910888671808,
+    "FRTI_ms": null,
+    "FHTI_ms": null
+   },
+   "status": "completed",
+   "stop_reason": null,
+   "note": "failing run of a fault-simulation campaign / study",
+   "reduction": {
+    "requirement": "TSR-06",
+    "single_deletion_minimal": true,
+    "finished": true,
+    "checks": [
+     {
+      "from_run": 4,
+      "run": 13,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-OVSW"
+       }
+      },
+      "verdict": "PASS"
+     },
+     {
+      "from_run": 4,
+      "run": 14,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-SUM"
+       }
+      },
+      "verdict": "FAIL"
+     },
+     {
+      "from_run": 14,
+      "run": 15,
+      "deleted": {
+       "kind": "mechanism_disabled",
+       "t_ms": 0,
+       "params": {
+        "mechanism": "SM-OVSW"
+       }
+      },
+      "verdict": "PASS"
+     },
+     {
+      "from_run": 14,
+      "run": 16,
+      "deleted": {
+       "kind": "battery_disconnect",
+       "t_ms": 10
+      },
+      "verdict": "PASS"
+     }
+    ],
+    "remaining_faults": 2,
+    "from": "c8d3df7e58e0",
+    "witness": "7267a90a5f13"
+   }
+  }
+ ]
+}

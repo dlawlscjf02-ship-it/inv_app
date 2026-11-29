@@ -1,0 +1,102 @@
+{
+  "passed": true,
+  "archived_runs": 6,
+  "runs": [
+    {
+      "kind": "offer",
+      "input_run": "b99186202dc2bc71146d4ecf614c7e6a6e9be04defb980fac87794231d501848",
+      "exit": 0,
+      "run": "b99186202dc2bc71146d4ecf614c7e6a6e9be04defb980fac87794231d501848",
+      "replayed": "3a1943e836c6b9822ca9720857fc0aa3e0db7adc2ac931c252ccec41625bf000",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "offer",
+      "input_run": "e9ef2329c232126b2b656d2acb2e56a52269385645a6354adcb71e3969d04a76",
+      "exit": 0,
+      "run": "e9ef2329c232126b2b656d2acb2e56a52269385645a6354adcb71e3969d04a76",
+      "replayed": "af05bea854ad31d9eda1e4008fb942a0768c34745ecc251545d5ab2ec6d18c8a",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "offer",
+      "input_run": "f826d5e84e59aa15acb38ff2687cb388c1c9e3be13c2ce7ba7315e5d6b237432",
+      "exit": 0,
+      "run": "f826d5e84e59aa15acb38ff2687cb388c1c9e3be13c2ce7ba7315e5d6b237432",
+      "replayed": "e62f5c641f36c10753ee2c4246e4d46006a8add5c538399681ea1dd5c57d07f7",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "offer",
+      "input_run": "4267ea8ed79a3cccf98eb9b6e316f35caf157147cd614a8a06839b2473f6eb4e",
+      "exit": 0,
+      "run": "4267ea8ed79a3cccf98eb9b6e316f35caf157147cd614a8a06839b2473f6eb4e",
+      "replayed": "4cb54af3b3f8227c63007aa6ae10a670455855ec1a37eba73d8ad1aff6c68f13",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "offer",
+      "input_run": "d8b2757814339c0f9223df58623f6633a01d7ebd1b7000e64d728b9aee584bf8",
+      "exit": 0,
+      "run": "d8b2757814339c0f9223df58623f6633a01d7ebd1b7000e64d728b9aee584bf8",
+      "replayed": "226ef11283933ed50a25243d41ee800ef16500de3605771611591b67d7a49307",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis",
+        "lines[0].evidence.drive_judgment.record_id",
+        "lines[0].evidence.drive_record.implementation.basis",
+        "lines[0].evidence.drive_record.record_id"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "offer",
+      "input_run": "c4a714f4cf7931ee162cd3f20489ba45ee37eeb463785494b17aa3ac776198bc",
+      "exit": 0,
+      "run": "c4a714f4cf7931ee162cd3f20489ba45ee37eeb463785494b17aa3ac776198bc",
+      "replayed": "1177ccc3aa8c2500e3660d426b507d0cd9a572ba792cb20ec3e9e52f852e5056",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis"
+      ],
+      "environment_changes": []
+    }
+  ]
+}

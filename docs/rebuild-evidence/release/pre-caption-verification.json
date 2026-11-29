@@ -1,0 +1,40 @@
+{
+  "commit": "fcab5a48439a6d3bcb8baac8bfa3de86a7fdb504",
+  "pytest": {
+    "tests": "1339",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "time": "631.661"
+  },
+  "selftest": {
+    "source": {
+      "passed": 107,
+      "total": 107,
+      "elapsed_s": 321.062007083,
+      "ok": true
+    },
+    "frozen": {
+      "passed": 107,
+      "total": 107,
+      "elapsed_s": 314.7601859870001,
+      "ok": true
+    }
+  },
+  "wheel_replay": {
+    "wheel-replay-rfq": {
+      "passed": true,
+      "archived_runs": 6
+    },
+    "wheel-replay-study": {
+      "passed": true,
+      "archived_runs": 7
+    }
+  },
+  "source_document": "release/power-before.png",
+  "superseded_by": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+  "changed_files": [
+    "src/traction_workbench/plots/figures.py",
+    "tests/test_reports_desktop.py"
+  ]
+}

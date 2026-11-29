@@ -1,0 +1,23 @@
+{
+  "file": "review.html",
+  "sha256": "90c09881f3412a6ea0139b44ab938b83c85bc67273f069cc0afeef39b8e27b35",
+  "title": "설계 판단 기록 · Traction Workbench",
+  "browser": "156.0.8078.79",
+  "layouts": [
+    {
+      "viewport": 1280,
+      "document_width": 1280,
+      "headings": 8,
+      "tables": 17,
+      "elements_past_right_edge": 0
+    },
+    {
+      "viewport": 800,
+      "document_width": 800,
+      "headings": 8,
+      "tables": 17,
+      "elements_past_right_edge": 0
+    }
+  ],
+  "requested_external_resources": []
+}

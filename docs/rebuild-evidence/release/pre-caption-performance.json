@@ -1,0 +1,338 @@
+{
+  "method": "Three fresh processes per checkout, each with fresh UI settings, shared font and library caches; QPA offscreen, 1440x900, scale 1.0, 20 ms precise QTimer. Same synthetic REQ-TS-012 preset, single-thread OpenBLAS. First trial also exercises candidates, physical fault response and workspace reopen. Times are observations on this host.",
+  "before": {
+    "implementation": {
+      "software_version": "0.5.0",
+      "source_revision": "7556c79dae8100051b8a8e136107134107e3adbc",
+      "dirty": false,
+      "basis": "git checkout"
+    },
+    "first_page": "decision",
+    "summary": {
+      "startup_s": {
+        "median": 4.787106499999936,
+        "min": 4.753189401000327,
+        "max": 6.178667154000323
+      },
+      "busy_feedback_s": {
+        "median": 0.002195331000166334,
+        "min": 0.0021510730002773926,
+        "max": 0.002410845999747835
+      },
+      "first_result_s": {
+        "median": 2.099197532999824,
+        "min": 1.9616276810002091,
+        "max": 2.2357365620000564
+      },
+      "first_full_s": {
+        "median": 3.3722707719998652,
+        "min": 3.2259320760003902,
+        "max": 3.7049417840003116
+      },
+      "repeat_result_s": {
+        "median": 1.9747099860001072,
+        "min": 1.882654981000087,
+        "max": 1.9844376859996373
+      },
+      "repeat_full_s": {
+        "median": 3.3237696719997984,
+        "min": 3.2871829710002203,
+        "max": 3.3643658490000234
+      },
+      "first_max_Qt_gap_s": {
+        "median": 1.5321812319998571,
+        "min": 1.2712954550001996,
+        "max": 1.7325427290002153
+      },
+      "repeat_max_Qt_gap_s": {
+        "median": 0.1475817239997923,
+        "min": 0.1225818849998177,
+        "max": 0.2258061029997407
+      },
+      "cancel_delivery_lateness_s": {
+        "median": 4.04911598600027,
+        "min": 4.003762270000134,
+        "max": 4.174551713000238
+      },
+      "cancel_acknowledgement_s": {
+        "median": 1.2097999842808349e-05,
+        "min": 1.1146999895572662e-05,
+        "max": 1.6303999927913537e-05
+      },
+      "cancel_until_worker_finished_s": {
+        "median": 0.012295319999793719,
+        "min": 0.010849851999864768,
+        "max": 0.012900646999696619
+      },
+      "RSS_MiB": {
+        "median": 449.30859375,
+        "min": 448.80078125,
+        "max": 449.60546875
+      }
+    },
+    "trials": [
+      {
+        "startup_s": 6.178667154000323,
+        "busy_feedback_s": 0.0021510730002773926,
+        "first_result_s": 1.9616276810002091,
+        "first_full_s": 3.2259320760003902,
+        "repeat_result_s": 1.9747099860001072,
+        "repeat_full_s": 3.2871829710002203,
+        "first_max_Qt_gap_s": 1.2712954550001996,
+        "repeat_max_Qt_gap_s": 0.1225818849998177,
+        "cancel_delivery_lateness_s": 4.003762270000134,
+        "cancel_acknowledgement_s": 1.2097999842808349e-05,
+        "cancel_until_worker_finished_s": 0.010849851999864768,
+        "RSS_MiB": 449.30859375
+      },
+      {
+        "startup_s": 4.753189401000327,
+        "busy_feedback_s": 0.002195331000166334,
+        "first_result_s": 2.2357365620000564,
+        "first_full_s": 3.7049417840003116,
+        "repeat_result_s": 1.9844376859996373,
+        "repeat_full_s": 3.3643658490000234,
+        "first_max_Qt_gap_s": 1.7325427290002153,
+        "repeat_max_Qt_gap_s": 0.2258061029997407,
+        "cancel_delivery_lateness_s": 4.04911598600027,
+        "cancel_acknowledgement_s": 1.6303999927913537e-05,
+        "cancel_until_worker_finished_s": 0.012900646999696619,
+        "RSS_MiB": 448.80078125
+      },
+      {
+        "startup_s": 4.787106499999936,
+        "busy_feedback_s": 0.002410845999747835,
+        "first_result_s": 2.099197532999824,
+        "first_full_s": 3.3722707719998652,
+        "repeat_result_s": 1.882654981000087,
+        "repeat_full_s": 3.3237696719997984,
+        "first_max_Qt_gap_s": 1.5321812319998571,
+        "repeat_max_Qt_gap_s": 0.1475817239997923,
+        "cancel_delivery_lateness_s": 4.174551713000238,
+        "cancel_acknowledgement_s": 1.1146999895572662e-05,
+        "cancel_until_worker_finished_s": 0.012295319999793719,
+        "RSS_MiB": 449.60546875
+      }
+    ],
+    "physical_witness": {
+      "verdict": "PASS",
+      "requested_torque_Nm": 150.0,
+      "id_A": -367.6759620645364,
+      "iq_A": 146.47679624543997,
+      "capability_margin_Nm": 2.55505908618008
+    },
+    "same_legacy_workflows": {
+      "candidates": {
+        "outcome": "ok",
+        "busy_feedback_s": 0.0010008010003730305,
+        "first_result_s": 7.652118811000037,
+        "worker_and_display_s": 7.652408617000219,
+        "max_event_loop_gap_s": 0.4375770440001361,
+        "median_event_loop_gap_s": 0.021828788500215524,
+        "heartbeat_period_s": 0.02,
+        "heartbeat_count": 231,
+        "outcomes": {
+          "charge 150 kW": [
+            [
+              "REQ-B"
+            ],
+            []
+          ],
+          "current 250 A": [
+            [],
+            [
+              "REQ-A",
+              "REQ-C",
+              "REQ-D",
+              "REQ-E"
+            ]
+          ]
+        }
+      },
+      "fault": {
+        "outcome": "ok",
+        "busy_feedback_s": 0.0020861479997620336,
+        "first_result_s": 1.766335565999725,
+        "worker_and_display_s": 1.766349085999991,
+        "max_event_loop_gap_s": 1.6652414709997174,
+        "median_event_loop_gap_s": 0.020121743500112643,
+        "heartbeat_period_s": 0.02,
+        "heartbeat_count": 5,
+        "TSR-06": "FAIL"
+      },
+      "workspace_reopen": {
+        "schema": "twb-workspace/1",
+        "same_scenario": true,
+        "bytes": 122862
+      }
+    }
+  },
+  "after": {
+    "implementation": {
+      "software_version": "0.6.0",
+      "source_revision": "fcab5a48439a6d3bcb8baac8bfa3de86a7fdb504",
+      "dirty": false,
+      "source_sha256": "6732b418fde892120b6685a8b1b827d3fd05eff4ceb08d7d5badce2d44148930",
+      "basis": "git checkout"
+    },
+    "first_page": "study",
+    "summary": {
+      "startup_s": {
+        "median": 4.2226532910008245,
+        "min": 4.091070702999787,
+        "max": 5.839892003999921
+      },
+      "busy_feedback_s": {
+        "median": 0.0021230850006759283,
+        "min": 0.0020800029997189995,
+        "max": 0.0025395490001756116
+      },
+      "first_result_s": {
+        "median": 2.0055529430001116,
+        "min": 1.9228101550006613,
+        "max": 2.2330439919996934
+      },
+      "first_full_s": {
+        "median": 3.4597466109999004,
+        "min": 3.3083014610001555,
+        "max": 3.73955741699956
+      },
+      "repeat_result_s": {
+        "median": 2.0938846799999737,
+        "min": 2.019382601999496,
+        "max": 2.13000844599992
+      },
+      "repeat_full_s": {
+        "median": 3.4787109630005943,
+        "min": 3.285103842999888,
+        "max": 3.5546817510003166
+      },
+      "first_max_Qt_gap_s": {
+        "median": 0.08089130999996996,
+        "min": 0.059559614999670885,
+        "max": 0.10425224299979163
+      },
+      "repeat_max_Qt_gap_s": {
+        "median": 0.07916177100014465,
+        "min": 0.07170917500025098,
+        "max": 0.09630811899933178
+      },
+      "cancel_delivery_lateness_s": {
+        "median": 0.024651967999925545,
+        "min": 0.024411097000192967,
+        "max": 0.024657276999714667
+      },
+      "cancel_acknowledgement_s": {
+        "median": 0.0012180449994048104,
+        "min": 0.0011629529999481747,
+        "max": 0.0013401730002442491
+      },
+      "cancel_until_worker_finished_s": {
+        "median": 0.015603025000018533,
+        "min": 0.014032222999958321,
+        "max": 0.015691431999584893
+      },
+      "RSS_MiB": {
+        "median": 361.7421875,
+        "min": 361.33984375,
+        "max": 363.9375
+      }
+    },
+    "trials": [
+      {
+        "startup_s": 5.839892003999921,
+        "busy_feedback_s": 0.0025395490001756116,
+        "first_result_s": 2.2330439919996934,
+        "first_full_s": 3.73955741699956,
+        "repeat_result_s": 2.0938846799999737,
+        "repeat_full_s": 3.4787109630005943,
+        "first_max_Qt_gap_s": 0.10425224299979163,
+        "repeat_max_Qt_gap_s": 0.09630811899933178,
+        "cancel_delivery_lateness_s": 0.024411097000192967,
+        "cancel_acknowledgement_s": 0.0012180449994048104,
+        "cancel_until_worker_finished_s": 0.014032222999958321,
+        "RSS_MiB": 363.9375
+      },
+      {
+        "startup_s": 4.2226532910008245,
+        "busy_feedback_s": 0.0020800029997189995,
+        "first_result_s": 2.0055529430001116,
+        "first_full_s": 3.4597466109999004,
+        "repeat_result_s": 2.019382601999496,
+        "repeat_full_s": 3.285103842999888,
+        "first_max_Qt_gap_s": 0.08089130999996996,
+        "repeat_max_Qt_gap_s": 0.07916177100014465,
+        "cancel_delivery_lateness_s": 0.024651967999925545,
+        "cancel_acknowledgement_s": 0.0013401730002442491,
+        "cancel_until_worker_finished_s": 0.015603025000018533,
+        "RSS_MiB": 361.33984375
+      },
+      {
+        "startup_s": 4.091070702999787,
+        "busy_feedback_s": 0.0021230850006759283,
+        "first_result_s": 1.9228101550006613,
+        "first_full_s": 3.3083014610001555,
+        "repeat_result_s": 2.13000844599992,
+        "repeat_full_s": 3.5546817510003166,
+        "first_max_Qt_gap_s": 0.059559614999670885,
+        "repeat_max_Qt_gap_s": 0.07170917500025098,
+        "cancel_delivery_lateness_s": 0.024657276999714667,
+        "cancel_acknowledgement_s": 0.0011629529999481747,
+        "cancel_until_worker_finished_s": 0.015691431999584893,
+        "RSS_MiB": 361.7421875
+      }
+    ],
+    "physical_witness": {
+      "verdict": "PASS",
+      "requested_torque_Nm": 150.0,
+      "id_A": -367.6759620645364,
+      "iq_A": 146.47679624543997,
+      "capability_margin_Nm": 2.55505908618008
+    },
+    "same_legacy_workflows": {
+      "candidates": {
+        "outcome": "ok",
+        "busy_feedback_s": 0.0012103129993192852,
+        "first_result_s": 8.093408298999748,
+        "worker_and_display_s": 8.094316243999856,
+        "max_event_loop_gap_s": 0.33299386899943784,
+        "median_event_loop_gap_s": 0.02039465100006055,
+        "heartbeat_period_s": 0.02,
+        "heartbeat_count": 366,
+        "outcomes": {
+          "charge 150 kW": [
+            [
+              "REQ-B"
+            ],
+            []
+          ],
+          "current 250 A": [
+            [],
+            [
+              "REQ-A",
+              "REQ-C",
+              "REQ-D",
+              "REQ-E"
+            ]
+          ]
+        }
+      },
+      "fault": {
+        "outcome": "ok",
+        "busy_feedback_s": 0.0018397249996269238,
+        "first_result_s": 1.882992994000233,
+        "worker_and_display_s": 1.8831614840000839,
+        "max_event_loop_gap_s": 0.18761357699986547,
+        "median_event_loop_gap_s": 0.02047589150015483,
+        "heartbeat_period_s": 0.02,
+        "heartbeat_count": 79,
+        "TSR-06": "FAIL"
+      },
+      "workspace_reopen": {
+        "schema": "twb-workspace/1",
+        "same_scenario": true,
+        "bytes": 160878
+      }
+    }
+  }
+}

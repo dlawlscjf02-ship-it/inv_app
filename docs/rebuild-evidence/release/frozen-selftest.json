@@ -1,0 +1,546 @@
+{
+  "software": "0.6.0",
+  "python": "3.12.14",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "elapsed_s": 256.00514632699924,
+  "checks": [
+    {
+      "check": "decision:ts012_600",
+      "ok": true,
+      "detail": "verdict PASS, expected PASS"
+    },
+    {
+      "check": "decision:ts012_450",
+      "ok": true,
+      "detail": "verdict FAIL, expected FAIL"
+    },
+    {
+      "check": "pdf_report",
+      "ok": true,
+      "detail": "144787 bytes"
+    },
+    {
+      "check": "decision:ts012_10s",
+      "ok": true,
+      "detail": "verdict UNKNOWN, expected UNKNOWN"
+    },
+    {
+      "check": "decision:regen_80",
+      "ok": true,
+      "detail": "verdict PASS, expected PASS"
+    },
+    {
+      "check": "decision:regen_100",
+      "ok": true,
+      "detail": "verdict FAIL, expected FAIL"
+    },
+    {
+      "check": "decision:dis_350",
+      "ok": true,
+      "detail": "verdict FAIL, expected FAIL"
+    },
+    {
+      "check": "decision:range",
+      "ok": true,
+      "detail": "verdict PASS, expected PASS"
+    },
+    {
+      "check": "decision:stall",
+      "ok": true,
+      "detail": "verdict PASS, expected PASS"
+    },
+    {
+      "check": "decision:pwm_risk",
+      "ok": true,
+      "detail": "EVALUATED"
+    },
+    {
+      "check": "decision:battery_ocv",
+      "ok": true,
+      "detail": "RESOLVED"
+    },
+    {
+      "check": "explorer:forward",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:explorer",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "trajectory",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:trajectory",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "performance",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:performance",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "design",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:design",
+      "ok": true,
+      "detail": "2 reading(s)"
+    },
+    {
+      "check": "reading:requirement_set",
+      "ok": true,
+      "detail": "2 reading(s)"
+    },
+    {
+      "check": "requirement_set",
+      "ok": true,
+      "detail": "{'PASS': 3, 'FAIL': 1, 'UNKNOWN': 1, 'total': 5, 'by_class': {'pass': 3, 'violation': 1, 'not_rated': 0, 'missing_input': 0, 'applicability': 1, 'continuous_range': 0, 'outside_model': 0, 'numerical': 0, 'conflict': 0, 'policy': 0, 'open': 0}}"
+    },
+    {
+      "check": "requirement_set:candidates",
+      "ok": true,
+      "detail": "{'charge 150 kW': (['REQ-B'], []), 'current 250 A': ([], ['REQ-A', 'REQ-C', 'REQ-D', 'REQ-E'])}"
+    },
+    {
+      "check": "requirement_set:open",
+      "ok": true,
+      "detail": "REQ-B"
+    },
+    {
+      "check": "safety",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:safety:ftti",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "reading:safety:dclink",
+      "ok": true,
+      "detail": "3 reading(s)"
+    },
+    {
+      "check": "reading:safety:safe_state",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "thermal",
+      "ok": true,
+      "detail": "냉각수 입구 65 °C (유량 10 L/min, EG 50%)에서 450 N·m는 약 <b>4.24 s</b> 유지 가능, 이후 <b>426 N·m</b> (연속)<br><span style='font-size:9pt'>냉각수: inverter: 65.0→69.4 °C (+2.68 kW) · motor: 69.4→81.1 °C (+7.17 kW)</span><br><span style='font-size:9pt'>판정: <b>UNKNOWN</b> · 지속시간 근거 없음 (검증된 정격·열모델 없음) · 미검증 열모델 → 스크리닝 추정 (지속시간 claim UNKNOWN 유지)</span>"
+    },
+    {
+      "check": "thermal:repeated_load",
+      "ok": true,
+      "detail": "UNKNOWN"
+    },
+    {
+      "check": "reading:thermal",
+      "ok": true,
+      "detail": "2 reading(s)"
+    },
+    {
+      "check": "thermal:coolant_flow",
+      "ok": true,
+      "detail": "10 L/min 4.239895719475726 s, 5 L/min 1.4845071749499539 s"
+    },
+    {
+      "check": "schematics",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "protection:ov",
+      "ok": true,
+      "detail": "INFEASIBLE ['PROT-01', 'PROT-04', 'PROT-02', 'PROT-03', 'PROT-05', 'PROT-06', 'PROT-07', 'PROT-08', 'PROT-09']"
+    },
+    {
+      "check": "protection:ot",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:protection",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "protection:asc",
+      "ok": true,
+      "detail": "screening indicates the requirement(s) ASC-RMS are exceeded - confirm with a qualified nonlinear fault-domain model before redesign; the trajectory leaves the declared current domain (i_d -1060..100.3 A vs -500..0 A, i_q -297.3..262.6 A vs -600..600 A: up to 2.12x): the constant-parameter model is extrapolated there - saturation lowers or raises the peak depending on the axis, so no direction is claimed"
+    },
+    {
+      "check": "reading:protection:asc",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "fault:protection_success",
+      "ok": true,
+      "detail": "{'TSR-01': 'PASS', 'TSR-02': 'PASS', 'TSR-03': 'PASS', 'TSR-04': 'PASS', 'TSR-05': 'NOT_APPLICABLE', 'TSR-06': 'PASS', 'TSR-07': 'PASS', 'TSR-08': 'PASS', 'TSR-09': 'PASS', 'FSR-01': 'PASS', 'FSR-02': 'PASS', 'SG-01': 'PASS', 'SG-02': 'PASS', 'SG-03': 'PASS'}"
+    },
+    {
+      "check": "fault:wrong_reaction",
+      "ok": true,
+      "detail": "{'TSR-05': 'NOT_APPLICABLE', 'TSR-06': 'FAIL', 'TSR-08': 'FAIL', 'TSR-09': 'FAIL', 'FSR-01': 'FAIL', 'FSR-02': 'FAIL', 'SG-01': 'FAIL', 'SG-02': 'FAIL', 'SG-03': 'FAIL'} ['six_switch_off', 'six_switch_off']"
+    },
+    {
+      "check": "reading:fault_sim",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "fault:candidates",
+      "ok": true,
+      "detail": "{'policy': 'FAIL', 'none': 'FAIL', 'asc_low': 'FAIL', 'asc_high': 'FAIL', 'six_switch_off': 'FAIL', 'torque_zero': 'FAIL', 'FW2_ASC_LOW': 'FAIL', 'SOFT_ASC_V': 'FAIL'}"
+    },
+    {
+      "check": "reading:fault:candidates",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "fault:campaign",
+      "ok": true,
+      "detail": "재현됨 (같은 입력·같은 판정·같은 수치)"
+    },
+    {
+      "check": "reading:fault:campaign",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "fault:validation",
+      "ok": true,
+      "detail": "14/14"
+    },
+    {
+      "check": "reading:fault:validation",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "fault:design_variant",
+      "ok": true,
+      "detail": "변경 1건 · 8cff8842"
+    },
+    {
+      "check": "fault:review_finds",
+      "ok": true,
+      "detail": "['FSR-01/SM-TQ']"
+    },
+    {
+      "check": "fault:review",
+      "ok": true,
+      "detail": "{'INCONSISTENT': 0, 'MISSING': 0, 'WARNING': 2, 'NOTE': 10, 'OK': 96}"
+    },
+    {
+      "check": "fault:verification",
+      "ok": true,
+      "detail": "['step_ok', 'cs_offset', 'ov_regen', 'res_lost', 'sw_short']"
+    },
+    {
+      "check": "reading:fault:safety_case",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "fault:report",
+      "ok": true,
+      "detail": "25698 chars"
+    },
+    {
+      "check": "power:module",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "power:ripple",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "power:lifetime",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:power:module",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "reading:power:ripple",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "reading:power:lifetime",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "oew:point",
+      "ok": true,
+      "detail": "FEASIBLE"
+    },
+    {
+      "check": "oew:geometry",
+      "ok": true,
+      "detail": "{'admissible_pairs': 20, 'hull_inradius_V': 400.0}"
+    },
+    {
+      "check": "oew:compare",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "hev:joint",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "hev:crank",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "hev:rejection",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "hev:planetary",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:oew",
+      "ok": true,
+      "detail": "2 reading(s)"
+    },
+    {
+      "check": "reading:hev",
+      "ok": true,
+      "detail": "4 reading(s)"
+    },
+    {
+      "check": "emi:screening",
+      "ok": true,
+      "detail": "SCREENING - predicted exceedance up to 63.0 dB at 3.818 MHz (estimate: rectangular-IF envelope, exact over the covered band); bound exceedance up to 68.9 dB at 3.819 MHz (line sums over the ports and CM return models, Gaussian IF)"
+    },
+    {
+      "check": "emi:oew_cm",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:emi",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "reading:emi:oew",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "efficiency:five_boundaries",
+      "ok": true,
+      "detail": "{'inverter': 'DEFINED', 'motor': 'DEFINED', 'inverter_motor': 'DEFINED', 'reducer': 'DEFINED', 'edrive': 'DEFINED'}"
+    },
+    {
+      "check": "efficiency:maps",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "efficiency:mission",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "efficiency:module_ab",
+      "ok": true,
+      "detail": "['B_LOWER_LOSS', 'B_LOWER_LOSS', 'B_LOWER_LOSS', 'B_LOWER_LOSS']"
+    },
+    {
+      "check": "reading:efficiency",
+      "ok": true,
+      "detail": "3 reading(s)"
+    },
+    {
+      "check": "reading:efficiency:module_ab",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "pwm:policies",
+      "ok": true,
+      "detail": "{'fixed 10 kHz': [], 'light-load 8 kHz': [], 'thermal fallback 6 kHz': ['current-loop phase margin 36.33 vs limit 45']}"
+    },
+    {
+      "check": "pwm:transition",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "pwm:ripple",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "pwm:sampling_transition",
+      "ok": true,
+      "detail": "{'declared': 0.0, 'bumpless (volts, Ki*Ts remapped)': 0.0, 'error-sum integrator, Ki*Ts remapped': 90.93442529058187, 'integrator reset': 181.86885058116383, 'fixed discrete gains': 0.0}"
+    },
+    {
+      "check": "antijerk:variants",
+      "ok": true,
+      "detail": "{'off': 'INFEASIBLE', 'shaping': 'INFEASIBLE', 'feedback': 'INFEASIBLE', 'combined': 'FEASIBLE'}"
+    },
+    {
+      "check": "antijerk:stability",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:pwm",
+      "ok": true,
+      "detail": "4 reading(s)"
+    },
+    {
+      "check": "reading:driveline",
+      "ok": true,
+      "detail": "2 reading(s)"
+    },
+    {
+      "check": "machine:trade",
+      "ok": true,
+      "detail": "{'ref': 'UGO back-EMF', 'N-10%': 'high-speed torque @ min Vdc', 'N+10%': 'UGO back-EMF', 'L+20%': 'UGO back-EMF', 'PM-10%': 'high-speed torque @ min Vdc'}"
+    },
+    {
+      "check": "machine:winding",
+      "ok": true,
+      "detail": "0.9330127018922193"
+    },
+    {
+      "check": "machine:k_turns_to_trade",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "machine:sizing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reading:machine",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "reading:machine:winding",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "reading:machine:sizing",
+      "ok": true,
+      "detail": "1 reading(s)"
+    },
+    {
+      "check": "project:identity",
+      "ok": true,
+      "detail": "OK"
+    },
+    {
+      "check": "project:usage",
+      "ok": true,
+      "detail": "['asc', 'concept_sizing', 'decision', 'design-dom', 'design-sweep', 'discharge', 'driveline', 'driveline_stability', 'efficiency', 'efficiency_map', 'efficiency_mission', 'emi', 'emi_oew', 'explorer', 'fault_campaign', 'fault_compare', 'fault_rerun', 'fault_review', 'fault_sim', 'fault_validation', 'fault_verification', 'ftti', 'hev_crank', 'hev_joint', 'hev_planetary', 'hev_rejection', 'lifetime', 'machine_trade', 'module', 'module_compare', 'oew', 'oew_compare', 'overvoltage', 'passive', 'performance', 'protection', 'pwm_policies', 'pwm_ripple', 'pwm_timing', 'pwm_transients', 'requirement_set', 'ripple', 'safe_state', 'thermal', 'thermal_cycle', 'trajectory', 'winding']"
+    },
+    {
+      "check": "project:switch",
+      "ok": true,
+      "detail": "⚠ <b>입력이 바뀜</b> — 화면의 결과는 바뀌기 전 입력으로 계산됐습니다: <b>EMI</b> (데드타임 1.500 µs → 1.200 µs) · 다시 실행: Ctrl+Enter<br>⚠ <b>프로젝트 데이터가 바뀜</b> — 결과 계산 뒤 바뀐 데이터: EMI (제어기·변조); OEW 공통모드 (제어기·변조). 다시 계산하세요"
+    },
+    {
+      "check": "project:restore",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "datasheet:module",
+      "ok": true,
+      "detail": "Example Semiconductor (fictitious) EXM-750-820 datasheet rev 0.1 (synthetic format example)"
+    },
+    {
+      "check": "datasheet:entry_forms",
+      "ok": true,
+      "detail": "{'motor': True, 'module': True, 'capacitor': True, 'gate_edges': True}"
+    },
+    {
+      "check": "datasheet:entry_motor",
+      "ok": true,
+      "detail": "EXMOT-200"
+    },
+    {
+      "check": "mathworks:package",
+      "ok": true,
+      "detail": "['no target report yet: every target stage is NOT_RUN']"
+    },
+    {
+      "check": "guide",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "acceptance",
+      "ok": true,
+      "detail": "<span style='color:#1a7f37; font-weight:600'>21/21 PASS · manifest OK</span> · 1.67 s · verification against synthetic fixtures only; no hardware, supplier-data or external-simulator validation has been performed"
+    },
+    {
+      "check": "exchange:package",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "decision:flux_map",
+      "ok": true,
+      "detail": "PASS"
+    },
+    {
+      "check": "progress:engine_steps",
+      "ok": true,
+      "detail": "54 messages, 49 in the capability scan; e.g. 요구 판정: 1/2 판정 · 토크 능력 78/227 (스캔)"
+    },
+    {
+      "check": "workspace:roundtrip",
+      "ok": true,
+      "detail": "17 pages, 163 KB"
+    },
+    {
+      "check": "no_error_dialogs",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "passed": 107,
+  "total": 107,
+  "ok": true
+}

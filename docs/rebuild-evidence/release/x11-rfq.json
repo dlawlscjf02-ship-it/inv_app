@@ -1,0 +1,492 @@
+{
+  "environment": {
+    "software": "0.6.0",
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120",
+    "source_revision": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "dirty": false,
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41"
+  },
+  "runs": [
+    {
+      "boundary": "inverter",
+      "offered_design": "합성 기준안",
+      "id": "b99186202dc2bc71146d4ecf614c7e6a6e9be04defb980fac87794231d501848",
+      "verdict": "PASS",
+      "elapsed_s": 0.12002312599997822,
+      "lines": [
+        {
+          "id": "OP-1",
+          "verdict": "PASS",
+          "metrics": {
+            "dc_terminal_V": 600.0,
+            "phase_current_peak_A": 200.0,
+            "line_line_voltage_rms_V": 240.0,
+            "signed_power_factor": 0.9,
+            "electrical_frequency_Hz": 300.0,
+            "junction_temp_C": 100.0,
+            "phase_current_rms_A": 141.42135623730948,
+            "phase_voltage_peak_V": 195.95917942265424,
+            "ac_power_W": 52908.978444116656,
+            "command_peak_V": 195.95917942265424,
+            "voltage_budget_peak_V": 329.0896534380867,
+            "switching_frequency_Hz": 10000.0,
+            "inverter_loss_W": 813.7259238993133,
+            "inverter_loss_min_W": 813.7259238993132,
+            "external_driver_power_W": 12.0,
+            "dc_power_W": 53722.70436801597,
+            "dc_current_A": 89.53784061335995,
+            "dc_power_min_W": 53722.70436801597,
+            "dc_power_max_W": 53722.70436801597,
+            "loss_W": 813.7259238993133,
+            "efficiency": 0.9848532211199745
+          }
+        }
+      ],
+      "commercial": null
+    },
+    {
+      "boundary": "drive_unit",
+      "offered_design": "합성 기준안",
+      "id": "e9ef2329c232126b2b656d2acb2e56a52269385645a6354adcb71e3969d04a76",
+      "verdict": "PASS",
+      "elapsed_s": 0.06393444999957865,
+      "lines": [
+        {
+          "id": "OP-1",
+          "verdict": "PASS",
+          "metrics": {
+            "dc_terminal_V": 600.0,
+            "output_speed_rpm": 9000.0,
+            "output_torque_Nm": 100.0,
+            "output_power_W": 94247.7796076938,
+            "motor_speed_rpm": 9000.0,
+            "motor_torque_Nm": 100.0,
+            "motor_power_W": 94247.7796076938,
+            "witness_output_torque_Nm": 100.0,
+            "witness_motor_torque_Nm": 100.0,
+            "witness_current_peak_A": 201.43491954308217,
+            "witness_voltage_margin_V": 0.0,
+            "traction_dc_power_min_W": 97461.8772176354,
+            "traction_dc_power_max_W": 97461.8772176354,
+            "traction_dc_power_W": 97461.8772176354,
+            "dc_power_W": 97461.8772176354,
+            "dc_current_A": 162.43646202939232,
+            "dc_power_min_W": 97461.8772176354,
+            "dc_power_max_W": 97461.8772176354,
+            "loss_W": 3214.0976099416002,
+            "efficiency": 0.9670220018154952
+          }
+        }
+      ],
+      "commercial": null
+    },
+    {
+      "boundary": "e_axle",
+      "offered_design": "합성 기준안",
+      "id": "f826d5e84e59aa15acb38ff2687cb388c1c9e3be13c2ce7ba7315e5d6b237432",
+      "verdict": "PASS",
+      "elapsed_s": 0.0949887700007821,
+      "lines": [
+        {
+          "id": "OP-1",
+          "verdict": "PASS",
+          "metrics": {
+            "dc_terminal_V": 600.0,
+            "output_speed_rpm": 1000.0,
+            "output_torque_Nm": 900.0,
+            "output_power_W": 94247.7796076938,
+            "oil_temp_C": 65.0,
+            "gear_ratio": 9.0,
+            "motor_speed_rpm": 9000.0,
+            "reducer_loss_W": 2735.634282161758,
+            "gear_drag_W": 319.0245486311492,
+            "motor_torque_Nm": 102.90259812331796,
+            "motor_power_W": 96983.41388985557,
+            "witness_output_torque_Nm": 900.0000000000001,
+            "witness_motor_torque_Nm": 102.90259812331796,
+            "witness_current_peak_A": 206.62146971151074,
+            "witness_voltage_margin_V": 5.684341886080802e-14,
+            "traction_dc_power_min_W": 100262.06185029687,
+            "traction_dc_power_max_W": 100262.06185029687,
+            "traction_dc_power_W": 100262.06185029687,
+            "dc_power_W": 100262.06185029687,
+            "dc_current_A": 167.10343641716145,
+            "dc_power_min_W": 100262.06185029687,
+            "dc_power_max_W": 100262.06185029687,
+            "loss_W": 6014.282242603076,
+            "efficiency": 0.9400143770074955
+          }
+        }
+      ],
+      "commercial": null
+    },
+    {
+      "boundary": "integrated",
+      "offered_design": "합성 1 kW 컨버터 기준안",
+      "id": "4267ea8ed79a3cccf98eb9b6e316f35caf157147cd614a8a06839b2473f6eb4e",
+      "verdict": "FAIL",
+      "elapsed_s": 0.0904386419997536,
+      "lines": [
+        {
+          "id": "OP-1",
+          "verdict": "FAIL",
+          "metrics": {
+            "dc_terminal_V": 600.0,
+            "output_speed_rpm": 1000.0,
+            "output_torque_Nm": 900.0,
+            "output_power_W": 94247.7796076938,
+            "oil_temp_C": 65.0,
+            "gear_ratio": 9.0,
+            "motor_speed_rpm": 9000.0,
+            "reducer_loss_W": 2735.634282161758,
+            "gear_drag_W": 319.0245486311492,
+            "motor_torque_Nm": 102.90259812331796,
+            "motor_power_W": 96983.41388985557,
+            "witness_output_torque_Nm": 900.0000000000001,
+            "witness_motor_torque_Nm": 102.90259812331796,
+            "witness_current_peak_A": 206.62146971151074,
+            "witness_voltage_margin_V": 5.684341886080802e-14,
+            "traction_dc_power_min_W": 100262.06185029687,
+            "traction_dc_power_max_W": 100262.06185029687,
+            "traction_dc_power_W": 100262.06185029687,
+            "lv_output_V": 14.0,
+            "lv_output_power_W": 1400.0,
+            "lv_output_current_A": 100.0,
+            "lv_efficiency": 0.92,
+            "lv_input_power_W": 1521.7391304347825,
+            "lv_converter_loss_W": 121.73913043478251,
+            "dc_power_W": 101783.80098073166,
+            "dc_current_A": 169.63966830121942,
+            "dc_power_min_W": 101783.80098073166,
+            "dc_power_max_W": 101783.80098073166,
+            "loss_W": 6136.02137303786,
+            "efficiency": 0.9397151480499392
+          }
+        }
+      ],
+      "commercial": {
+        "schema": "twb-rfq-revenue/1",
+        "status": "CONDITIONAL_TARGET",
+        "summary": "합성 예제 · 확정 납품 예정액에 미수주분을 전량 수주·납품하는 조건을 더하면 목표에 도달합니다.",
+        "origin": "synthetic",
+        "currency": "KRW",
+        "amount_scale": 1000000,
+        "baseline_period": {
+          "start": "2025-01-01",
+          "end": "2025-12-31"
+        },
+        "target_period": {
+          "start": "2026-01-01",
+          "end": "2026-12-31"
+        },
+        "baseline_source": "사내 원장 검증용 식별자",
+        "missing": [],
+        "baseline_revenue": "100000000",
+        "target_revenue": "300000000",
+        "confirmed_revenue": "160000000",
+        "gap_before_open": "140000000",
+        "open_ceiling": "160000000",
+        "conditional_revenue": "320000000",
+        "gap_after_open": "0",
+        "rows": [
+          {
+            "label": "기준 기간 인식 매출",
+            "value": "100000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "비교 기간 3배 목표",
+            "value": "300000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "목표 기간 확정 납품 예정액",
+            "value": "160000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "확정분 기준 추가 필요액",
+            "value": "140000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "미수주분 전량 수주·납품 시 추가액",
+            "value": "160000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "전량 수주·납품 조건의 합계",
+            "value": "320000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "전량 수주·납품 후 잔여 부족액",
+            "value": "0",
+            "unit": "KRW"
+          }
+        ],
+        "confirmed": [
+          {
+            "id": "EX-PO-01",
+            "allocation_id": "EX-PO-01",
+            "source": "합성 확정 건의 2026년 인도 일정 A",
+            "amount": "160000000",
+            "included": true
+          }
+        ],
+        "opportunities": [
+          {
+            "id": "EX-RFQ-A",
+            "allocation_id": "EX-RFQ-A",
+            "source": "합성 RFQ A 미수주 잔량·해당 연도 인도 상한·제시 단가",
+            "open_units": 200,
+            "calloff_units": 120,
+            "effective_units": 120,
+            "unit_price": "1000000",
+            "ceiling_revenue": "120000000",
+            "units_needed_alone": 140,
+            "within_cap_alone": false,
+            "units_needed_with_other_caps": 100,
+            "included": true
+          },
+          {
+            "id": "EX-RFQ-B",
+            "allocation_id": "EX-RFQ-B",
+            "source": "합성 RFQ B 미수주 잔량·해당 연도 인도 상한·제시 단가",
+            "open_units": 100,
+            "calloff_units": 80,
+            "effective_units": 80,
+            "unit_price": "500000",
+            "ceiling_revenue": "40000000",
+            "units_needed_alone": 280,
+            "within_cap_alone": false,
+            "units_needed_with_other_caps": 40,
+            "included": true
+          }
+        ],
+        "known_confirmed_subtotal": "160000000",
+        "known_open_subtotal": "160000000",
+        "assumptions": [
+          "기준 실적과 비교 대상은 같은 사업·매출 인식 범위, 같은 통화와 비교 가능한 길이의 기간입니다.",
+          "확정 금액은 목표 기간에 납품·매출 인식할 근거가 있는 수주분입니다. 과거 기준 매출을 자동 이월하지 않습니다.",
+          "미수주 시나리오는 RFQ별 잔여 수량과 목표 기간 인도 요청 가능 수량 중 작은 쪽 전량을 제시 단가에 판매하는 조건입니다.",
+          "각 발주·잔여 RFQ 행의 물량은 서로 겹치지 않고 함께 납품 가능하다는 시나리오입니다. 공용 생산 여력은 별도 확인합니다.",
+          "예상 주문 확률, 환율 변환, 수주 보장, 앱 도입의 인과 효과는 산정 대상에서 제외합니다."
+        ],
+        "next_actions": [
+          "단독 필요 수량과 다른 건을 전량 수주할 때 필요한 수량을 고객 인도 일정·공용 생산 여력과 대조하세요."
+        ]
+      }
+    },
+    {
+      "boundary": "integrated",
+      "offered_design": "합성 2.5 kW 컨버터 대안",
+      "id": "d8b2757814339c0f9223df58623f6633a01d7ebd1b7000e64d728b9aee584bf8",
+      "verdict": "PASS",
+      "elapsed_s": 0.11236543199993321,
+      "lines": [
+        {
+          "id": "OP-1",
+          "verdict": "PASS",
+          "metrics": {
+            "dc_terminal_V": 600.0,
+            "output_speed_rpm": 1000.0,
+            "output_torque_Nm": 900.0,
+            "output_power_W": 94247.7796076938,
+            "oil_temp_C": 65.0,
+            "gear_ratio": 9.0,
+            "motor_speed_rpm": 9000.0,
+            "reducer_loss_W": 2735.634282161758,
+            "gear_drag_W": 319.0245486311492,
+            "motor_torque_Nm": 102.90259812331796,
+            "motor_power_W": 96983.41388985557,
+            "witness_output_torque_Nm": 900.0000000000001,
+            "witness_motor_torque_Nm": 102.90259812331796,
+            "witness_current_peak_A": 206.62146971151074,
+            "witness_voltage_margin_V": 5.684341886080802e-14,
+            "traction_dc_power_min_W": 100262.06185029687,
+            "traction_dc_power_max_W": 100262.06185029687,
+            "traction_dc_power_W": 100262.06185029687,
+            "lv_output_V": 14.0,
+            "lv_output_power_W": 1400.0,
+            "lv_output_current_A": 100.0,
+            "lv_efficiency": 0.92,
+            "lv_input_power_W": 1521.7391304347825,
+            "lv_converter_loss_W": 121.73913043478251,
+            "dc_power_W": 101783.80098073166,
+            "dc_current_A": 169.63966830121942,
+            "dc_power_min_W": 101783.80098073166,
+            "dc_power_max_W": 101783.80098073166,
+            "loss_W": 6136.02137303786,
+            "efficiency": 0.9397151480499392
+          }
+        }
+      ],
+      "commercial": {
+        "schema": "twb-rfq-revenue/1",
+        "status": "CONDITIONAL_TARGET",
+        "summary": "합성 예제 · 확정 납품 예정액에 미수주분을 전량 수주·납품하는 조건을 더하면 목표에 도달합니다.",
+        "origin": "synthetic",
+        "currency": "KRW",
+        "amount_scale": 1000000,
+        "baseline_period": {
+          "start": "2025-01-01",
+          "end": "2025-12-31"
+        },
+        "target_period": {
+          "start": "2026-01-01",
+          "end": "2026-12-31"
+        },
+        "baseline_source": "사내 원장 검증용 식별자",
+        "missing": [],
+        "baseline_revenue": "100000000",
+        "target_revenue": "300000000",
+        "confirmed_revenue": "160000000",
+        "gap_before_open": "140000000",
+        "open_ceiling": "160000000",
+        "conditional_revenue": "320000000",
+        "gap_after_open": "0",
+        "rows": [
+          {
+            "label": "기준 기간 인식 매출",
+            "value": "100000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "비교 기간 3배 목표",
+            "value": "300000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "목표 기간 확정 납품 예정액",
+            "value": "160000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "확정분 기준 추가 필요액",
+            "value": "140000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "미수주분 전량 수주·납품 시 추가액",
+            "value": "160000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "전량 수주·납품 조건의 합계",
+            "value": "320000000",
+            "unit": "KRW"
+          },
+          {
+            "label": "전량 수주·납품 후 잔여 부족액",
+            "value": "0",
+            "unit": "KRW"
+          }
+        ],
+        "confirmed": [
+          {
+            "id": "EX-PO-01",
+            "allocation_id": "EX-PO-01",
+            "source": "합성 확정 건의 2026년 인도 일정 A",
+            "amount": "160000000",
+            "included": true
+          }
+        ],
+        "opportunities": [
+          {
+            "id": "EX-RFQ-A",
+            "allocation_id": "EX-RFQ-A",
+            "source": "합성 RFQ A 미수주 잔량·해당 연도 인도 상한·제시 단가",
+            "open_units": 200,
+            "calloff_units": 120,
+            "effective_units": 120,
+            "unit_price": "1000000",
+            "ceiling_revenue": "120000000",
+            "units_needed_alone": 140,
+            "within_cap_alone": false,
+            "units_needed_with_other_caps": 100,
+            "included": true
+          },
+          {
+            "id": "EX-RFQ-B",
+            "allocation_id": "EX-RFQ-B",
+            "source": "합성 RFQ B 미수주 잔량·해당 연도 인도 상한·제시 단가",
+            "open_units": 100,
+            "calloff_units": 80,
+            "effective_units": 80,
+            "unit_price": "500000",
+            "ceiling_revenue": "40000000",
+            "units_needed_alone": 280,
+            "within_cap_alone": false,
+            "units_needed_with_other_caps": 40,
+            "included": true
+          }
+        ],
+        "known_confirmed_subtotal": "160000000",
+        "known_open_subtotal": "160000000",
+        "assumptions": [
+          "기준 실적과 비교 대상은 같은 사업·매출 인식 범위, 같은 통화와 비교 가능한 길이의 기간입니다.",
+          "확정 금액은 목표 기간에 납품·매출 인식할 근거가 있는 수주분입니다. 과거 기준 매출을 자동 이월하지 않습니다.",
+          "미수주 시나리오는 RFQ별 잔여 수량과 목표 기간 인도 요청 가능 수량 중 작은 쪽 전량을 제시 단가에 판매하는 조건입니다.",
+          "각 발주·잔여 RFQ 행의 물량은 서로 겹치지 않고 함께 납품 가능하다는 시나리오입니다. 공용 생산 여력은 별도 확인합니다.",
+          "예상 주문 확률, 환율 변환, 수주 보장, 앱 도입의 인과 효과는 산정 대상에서 제외합니다."
+        ],
+        "next_actions": [
+          "단독 필요 수량과 다른 건을 전량 수주할 때 필요한 수량을 고객 인도 일정·공용 생산 여력과 대조하세요."
+        ]
+      }
+    },
+    {
+      "boundary": "integrated",
+      "offered_design": "합성 6-in-1 정차 충전 기준안",
+      "id": "c4a714f4cf7931ee162cd3f20489ba45ee37eeb463785494b17aa3ac776198bc",
+      "verdict": "PASS",
+      "elapsed_s": 0.14887253800043254,
+      "lines": [
+        {
+          "id": "CHG-3P",
+          "verdict": "PASS",
+          "metrics": {
+            "battery_terminal_V": 400.0,
+            "battery_charge_A": 10.0,
+            "battery_charge_power_W": 4000.0,
+            "dc_power_W": -4000.0,
+            "dc_current_A": -10.0,
+            "dc_power_min_W": -4000.0,
+            "dc_power_max_W": -4000.0,
+            "grid_phases": 3,
+            "grid_voltage_rms_V": 400.0,
+            "grid_frequency_Hz": 50.0,
+            "grid_power_factor": 0.95,
+            "grid_input_power_lower_bound_W": 5400.0,
+            "grid_line_current_lower_bound_rms_A": 8.204451193747314,
+            "pdu_current_A": 10.0,
+            "pdu_voltage_drop_V": 1.0,
+            "hv_bus_V": 401.0,
+            "pdu_loss_W": 10.0,
+            "lv_output_V": 14.0,
+            "lv_output_power_W": 1400.0,
+            "lv_output_current_A": 100.0,
+            "lv_efficiency": 0.875,
+            "lv_input_power_W": 1600.0,
+            "lv_converter_loss_W": 200.0,
+            "obc_output_power_W": 5610.0,
+            "obc_output_current_A": 13.99002493765586,
+            "grid_input_power_W": 6000.0,
+            "grid_apparent_power_VA": 6315.789473684211,
+            "grid_line_current_rms_A": 9.11605688194146,
+            "obc_efficiency": 0.935,
+            "obc_loss_W": 390.0,
+            "power_balance_residual_W": 0.0,
+            "loss_W": 600.0,
+            "efficiency": 0.9
+          }
+        }
+      ],
+      "commercial": null
+    }
+  ]
+}

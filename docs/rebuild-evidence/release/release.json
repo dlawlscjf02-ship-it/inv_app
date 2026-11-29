@@ -1,0 +1,324 @@
+{
+  "revision": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+  "version": "0.6.0",
+  "python_source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120",
+  "before": "7556c79dae8100051b8a8e136107134107e3adbc",
+  "environment": {
+    "operating_system": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cpu_quota": "400000 100000",
+    "memory_limit_bytes": 17179869184,
+    "affinity_logical_cpus": 5,
+    "CPython": "3.12.14",
+    "system_graphics_tools": {
+      "Poppler": "pdftoppm version 26.05.0",
+      "Chromium": "Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)",
+      "MuPDF": "1.26.6",
+      "Playwright": "1.62.0",
+      "Pillow": "13.0.0",
+      "Xvfb_debian_package": "2:21.1.16-1.3+deb13u4"
+    },
+    "runtime": {
+      "numpy": "2.3.5",
+      "scipy": "1.17.0",
+      "PySide6-Essentials": "6.12.0",
+      "shiboken6": "6.12.0",
+      "matplotlib": "3.10.8",
+      "pytest": "9.2.0",
+      "pytest-xdist": "3.8.0",
+      "pyinstaller": "6.22.3",
+      "pip": "25.0.1"
+    }
+  },
+  "performance_measurement_commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+  "pytest": {
+    "summary": "1343 passed, 2 warnings in 410.88s (0:06:50)",
+    "tests": "1343",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "time": "410.817"
+  },
+  "independent_fixture_checks": 136,
+  "golden": "manifest OK; 21/21 pass",
+  "desktop_selftest": {
+    "source": {
+      "elapsed_s": 282.9316683649995,
+      "passed": 107,
+      "total": 107,
+      "ok": true
+    },
+    "frozen": {
+      "elapsed_s": 256.00514632699924,
+      "passed": 107,
+      "total": 107,
+      "ok": true
+    }
+  },
+  "octave": {
+    "version": "9.4.0",
+    "PASS": 80,
+    "NOT_SUPPORTED": 1,
+    "FAIL": 0,
+    "ERROR": 0,
+    "MISSING": 0
+  },
+  "wheel_and_relocated_target": {
+    "files_byte_identical": 41,
+    "wheel": {
+      "examples": "/tmp/inv-delivery/installed/share/traction-workbench/examples",
+      "reference/traction_workbench_spec_v1": "/tmp/inv-delivery/installed/share/traction-workbench/reference/traction_workbench_spec_v1"
+    },
+    "pip_target": {
+      "examples": "/tmp/inv-delivery/relocated/share/traction-workbench/examples",
+      "reference/traction_workbench_spec_v1": "/tmp/inv-delivery/relocated/share/traction-workbench/reference/traction_workbench_spec_v1"
+    },
+    "dependency_check": "No broken requirements found."
+  },
+  "artifacts": {
+    "wheel": {
+      "file": "traction_workbench-0.6.0-py3-none-any.whl",
+      "bytes": 2275322,
+      "sha256": "7fe0b5f708f0e4c95561e819a0174dcdeaf016433c94cea4212ed678acba21d7"
+    },
+    "linux_x86_64_zip": {
+      "file": "TractionWorkbench-0.6.0-linux-x64.zip",
+      "bytes": 210207409,
+      "sha256": "6fbe6c035ab230d98cdc58a76f038978cae541809c8285dcae820f712b7b87f5"
+    }
+  },
+  "replay": {
+    "wheel_study": {
+      "runs": 7,
+      "equal_observations": 7,
+      "identical_archived_record": 0,
+      "report": "wheel-replay-study.json"
+    },
+    "wheel_rfq": {
+      "runs": 6,
+      "equal_observations": 6,
+      "identical_archived_record": 0,
+      "report": "wheel-replay-rfq.json"
+    },
+    "frozen_study": {
+      "runs": 7,
+      "equal_observations": 7,
+      "identical_archived_record": 1,
+      "report": "frozen-replay-study.json"
+    },
+    "frozen_rfq": {
+      "runs": 6,
+      "equal_observations": 6,
+      "identical_archived_record": 0,
+      "report": "frozen-replay-rfq.json"
+    }
+  },
+  "native_display": {
+    "entry": "TractionWorkbench",
+    "study": "supplier.twb-study.json",
+    "title": "WM_NAME(COMPOUND_TEXT) = \"Traction Workbench 0.6.0 — 새 작업 공간*\"",
+    "X11": "2400x1600 pixels (635x423 millimeters)",
+    "dpi": "96x96 dots per inch",
+    "QT_SCALE_FACTOR": "1.5",
+    "mapped_after_s": 9.997536824000235,
+    "opened_RFQ_visible": true,
+    "matched_OCR_text": "DEMO-RFQ-6IN1-CHARGE",
+    "screenshot_sha256": "8b15b7a304b92c3aa6fca79bad0315a8134ac844f067836a0fd9788d05a47384"
+  },
+  "rendering": {
+    "pdf": {
+      "file": "requirement.pdf",
+      "sha256": "c8fe2ae23707b34ca3482a492c85d07fa7581943c2cad8c3394fe2705fbc3a40",
+      "pages": 13,
+      "fonts": [
+        "BMQQDV+DejaVuSans",
+        "EVICAO+DejaVuSans-Bold",
+        "FJGZKM+DejaVuSansMono",
+        "GCWXDV+DejaVuSans-Oblique",
+        "GOQRRI+NanumGothic"
+      ],
+      "words_outside_page_1pt_tolerance": [],
+      "title_dark_pixels_72dpi": 488,
+      "extracted_title": true,
+      "case_REQ_TS_012": true
+    },
+    "study_html": {
+      "file": "review.html",
+      "sha256": "90c09881f3412a6ea0139b44ab938b83c85bc67273f069cc0afeef39b8e27b35",
+      "title": "설계 판단 기록 · Traction Workbench",
+      "browser": "156.0.8078.79",
+      "layouts": [
+        {
+          "viewport": 1280,
+          "document_width": 1280,
+          "headings": 8,
+          "tables": 17,
+          "elements_past_right_edge": 0
+        },
+        {
+          "viewport": 800,
+          "document_width": 800,
+          "headings": 8,
+          "tables": 17,
+          "elements_past_right_edge": 0
+        }
+      ],
+      "requested_external_resources": []
+    },
+    "customer_html": {
+      "file": "six-in-one.html",
+      "sha256": "cf58113257e820ea8d1f4ddf5827ed49b8ead7b243fe8f92b26fd7786b0f8741",
+      "title": "DEMO-RFQ-6IN1-CHARGE · 고객 RFQ 기술 검토서",
+      "browser": "156.0.8078.79",
+      "layouts": [
+        {
+          "viewport": 1280,
+          "document_width": 1280,
+          "headings": 4,
+          "tables": 4,
+          "elements_past_right_edge": 0
+        },
+        {
+          "viewport": 800,
+          "document_width": 800,
+          "headings": 4,
+          "tables": 4,
+          "elements_past_right_edge": 0
+        }
+      ],
+      "requested_external_resources": []
+    }
+  },
+  "limits": [
+    "synthetic motors, power ports, line requests and revenue",
+    "no production hardware, buyer RFQ, return-to-service or sales measurement",
+    "no Windows native, MATLAB, Simulink or System Composer execution"
+  ],
+  "wheel_rebuild": {
+    "SOURCE_DATE_EPOCH": 1795969493,
+    "sha256_same_across_two_builds": true,
+    "sha256": "7fe0b5f708f0e4c95561e819a0174dcdeaf016433c94cea4212ed678acba21d7"
+  },
+  "archive_CRC_check": "No errors detected in compressed data of /tmp/inv-release-last/dist/TractionWorkbench-0.6.0-linux-x64.zip.",
+  "x11_real_worker": {
+    "report": "x11-rfq.json",
+    "scale": 1.5,
+    "observations": [
+      "PASS",
+      "PASS",
+      "PASS",
+      "FAIL",
+      "PASS",
+      "PASS"
+    ]
+  },
+  "power_plot_note": {
+    "engine": "MuPDF",
+    "page": 8,
+    "sample": "REQ-TS-012 600V / 12000rpm / 150Nm",
+    "annotation": "8.14 kW · 95.86%",
+    "crop_in_pdf_pt": [
+      25,
+      15,
+      400,
+      95
+    ],
+    "raster_scale": 4,
+    "before": {
+      "code_commit": "fcab5a48439a6d3bcb8baac8bfa3de86a7fdb504",
+      "summary_bbox_pt": [
+        125.95352172851562,
+        42.581207275390625,
+        385.9203796386719,
+        51.31870651245117
+      ],
+      "labels": {
+        "-1.45": {
+          "bbox_pt": [
+            107.20868682861328,
+            47.408660888671875,
+            126.61119079589844,
+            56.14616012573242
+          ],
+          "horizontal_overlap_pt": 0.6576690673828125,
+          "vertical_clearance_pt": -3.910045623779297,
+          "text_boxes_intersect": true
+        },
+        "195.18": {
+          "bbox_pt": [
+            152.20184326171875,
+            51.087615966796875,
+            178.4368438720703,
+            59.82511520385742
+          ],
+          "horizontal_overlap_pt": 26.235000610351562,
+          "vertical_clearance_pt": -0.23109054565429688,
+          "text_boxes_intersect": true
+        },
+        "-3.52": {
+          "bbox_pt": [
+            204.0231170654297,
+            51.087615966796875,
+            223.42562866210938,
+            59.82511520385742
+          ],
+          "horizontal_overlap_pt": 19.402511596679688,
+          "vertical_clearance_pt": -0.23109054565429688,
+          "text_boxes_intersect": true
+        }
+      },
+      "minimum_vertical_clearance_pt": -3.910045623779297,
+      "pdf_sha256": "9cb4392a40f3c9052aa24d944478dab21c6bddffc9339693bcef21fd3fb91985"
+    },
+    "after": {
+      "code_commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+      "summary_bbox_pt": [
+        57.65593719482422,
+        28.924095153808594,
+        369.6099548339844,
+        39.409095764160156
+      ],
+      "labels": {
+        "-1.45": {
+          "bbox_pt": [
+            107.20868682861328,
+            57.694366455078125,
+            126.61119079589844,
+            66.4318618774414
+          ],
+          "horizontal_overlap_pt": 19.402503967285156,
+          "vertical_clearance_pt": 18.28527069091797,
+          "text_boxes_intersect": false
+        },
+        "195.18": {
+          "bbox_pt": [
+            152.20184326171875,
+            61.297271728515625,
+            178.4368438720703,
+            70.0347671508789
+          ],
+          "horizontal_overlap_pt": 26.235000610351562,
+          "vertical_clearance_pt": 21.88817596435547,
+          "text_boxes_intersect": false
+        },
+        "-3.52": {
+          "bbox_pt": [
+            204.0231170654297,
+            61.297271728515625,
+            223.42562866210938,
+            70.0347671508789
+          ],
+          "horizontal_overlap_pt": 19.402511596679688,
+          "vertical_clearance_pt": 21.88817596435547,
+          "text_boxes_intersect": false
+        }
+      },
+      "minimum_vertical_clearance_pt": 18.28527069091797,
+      "pdf_sha256": "c8fe2ae23707b34ca3482a492c85d07fa7581943c2cad8c3394fe2705fbc3a40"
+    }
+  },
+  "native_octave_packaged_paths": [
+    "wheel-octave.log",
+    "frozen-octave.log"
+  ]
+}

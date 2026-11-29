@@ -1,0 +1,14 @@
+octave (/tmp/inv-octave/bin/octave-cli) exit 0, log /tmp/inv-delivery/frozen-mathworks/results/run-armvw2_8/run_octave.log
+  package check       PASS
+  target environment  GNU Octave 9.4.0 - MATLAB-language proxy; MATLAB / Simulink not run
+  model generation    NOT_RUN (Simulink static evaluation harness)
+  parity              PASS  {'PASS': 80, 'FAIL': 0, 'ERROR': 0, 'NOT_SUPPORTED': 1, 'MISSING': 0}
+    stage package_check        PASS
+    stage native_evaluator     PASS
+    stage self_checks          PASS
+    stage simulink_harness     NOT_RUN
+    stage system_composer      NOT_RUN
+    stage dictionary_conflicts NOT_RUN
+    stage physical_validation  NOT_CLAIMED
+  physical validation NOT_CLAIMED (implementation verification V0-V4; not a physical qualification)
+  current evidence    yes

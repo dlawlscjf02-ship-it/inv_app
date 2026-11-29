@@ -1,0 +1,54 @@
+{
+  "file": "customer-response.html",
+  "sha256": "44dbc18739ac6eba594f4c221e2e90d28df4ae0421ee3ebd0536a06dc30b0b58",
+  "title": "DEMO-6IN1-CHARGE · 고객 RFQ 기술 검토서",
+  "browser": "156.0.8078.79",
+  "layouts": [
+    {
+      "viewport": 1280,
+      "document_width": 1280,
+      "headings": 4,
+      "tables": 4,
+      "elements_past_right_edge": 0
+    },
+    {
+      "viewport": 800,
+      "document_width": 800,
+      "headings": 4,
+      "tables": 4,
+      "elements_past_right_edge": 0
+    }
+  ],
+  "requested_external_resources": [],
+  "mobile": {
+    "viewport": 390,
+    "document_width": 390
+  },
+  "print": {
+    "pages": 4,
+    "out_of_page_words": [],
+    "contains_title_and_run_id": true
+  },
+  "environment": {
+    "dirty": false,
+    "numpy": "2.3.5",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "python": "3.12.14",
+    "scipy": "1.17.0",
+    "software": "0.6.0",
+    "source_revision": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "source_sha256": "76abd4e17c162b658dfa3ca91f69013d44f267aa716c15986fc5ffb1e1adc120"
+  },
+  "rfq": "DEMO-6IN1-CHARGE",
+  "revision": "A",
+  "run_sha256": "3c6535f0c349f2b44f892eeefe1e3e88841d9692b00b947ed7c5ccff7a28b3a9",
+  "configuration_sha256": "d6e84500ecc0397179f30620589a07692e158dd9296a3768d73450be3f48e7af",
+  "engineering_input_sha256": "9820e662071ce3f998ff2f373fd426cd563932674a2b2a1a67844a1c94b22652",
+  "ledger_values_checked": 33,
+  "ledger_sha256": "9e82ebbf82016b2e0a1ec3130a97608b3a718aec30b10e81bee6f9f23af7632f",
+  "AC_W": 6000.0,
+  "battery_charging_W": 4000.0,
+  "LV_W": 1400.0,
+  "losses_W": 600.0,
+  "balance_residual_W": 0.0
+}

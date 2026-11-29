@@ -1,0 +1,105 @@
+{
+  "engine": "MuPDF",
+  "page": 8,
+  "sample": "REQ-TS-012 600V / 12000rpm / 150Nm",
+  "annotation": "8.14 kW · 95.86%",
+  "crop_in_pdf_pt": [
+    25,
+    15,
+    400,
+    95
+  ],
+  "raster_scale": 4,
+  "before": {
+    "code_commit": "fcab5a48439a6d3bcb8baac8bfa3de86a7fdb504",
+    "summary_bbox_pt": [
+      125.95352172851562,
+      42.581207275390625,
+      385.9203796386719,
+      51.31870651245117
+    ],
+    "labels": {
+      "-1.45": {
+        "bbox_pt": [
+          107.20868682861328,
+          47.408660888671875,
+          126.61119079589844,
+          56.14616012573242
+        ],
+        "horizontal_overlap_pt": 0.6576690673828125,
+        "vertical_clearance_pt": -3.910045623779297,
+        "text_boxes_intersect": true
+      },
+      "195.18": {
+        "bbox_pt": [
+          152.20184326171875,
+          51.087615966796875,
+          178.4368438720703,
+          59.82511520385742
+        ],
+        "horizontal_overlap_pt": 26.235000610351562,
+        "vertical_clearance_pt": -0.23109054565429688,
+        "text_boxes_intersect": true
+      },
+      "-3.52": {
+        "bbox_pt": [
+          204.0231170654297,
+          51.087615966796875,
+          223.42562866210938,
+          59.82511520385742
+        ],
+        "horizontal_overlap_pt": 19.402511596679688,
+        "vertical_clearance_pt": -0.23109054565429688,
+        "text_boxes_intersect": true
+      }
+    },
+    "minimum_vertical_clearance_pt": -3.910045623779297,
+    "pdf_sha256": "9cb4392a40f3c9052aa24d944478dab21c6bddffc9339693bcef21fd3fb91985"
+  },
+  "after": {
+    "code_commit": "dfbc06527e2d7a6c6d5b8b2d91629de237bdf110",
+    "summary_bbox_pt": [
+      57.65593719482422,
+      28.924095153808594,
+      369.6099548339844,
+      39.409095764160156
+    ],
+    "labels": {
+      "-1.45": {
+        "bbox_pt": [
+          107.20868682861328,
+          57.694366455078125,
+          126.61119079589844,
+          66.4318618774414
+        ],
+        "horizontal_overlap_pt": 19.402503967285156,
+        "vertical_clearance_pt": 18.28527069091797,
+        "text_boxes_intersect": false
+      },
+      "195.18": {
+        "bbox_pt": [
+          152.20184326171875,
+          61.297271728515625,
+          178.4368438720703,
+          70.0347671508789
+        ],
+        "horizontal_overlap_pt": 26.235000610351562,
+        "vertical_clearance_pt": 21.88817596435547,
+        "text_boxes_intersect": false
+      },
+      "-3.52": {
+        "bbox_pt": [
+          204.0231170654297,
+          61.297271728515625,
+          223.42562866210938,
+          70.0347671508789
+        ],
+        "horizontal_overlap_pt": 19.402511596679688,
+        "vertical_clearance_pt": 21.88817596435547,
+        "text_boxes_intersect": false
+      }
+    },
+    "minimum_vertical_clearance_pt": 18.28527069091797,
+    "pdf_sha256": "c8fe2ae23707b34ca3482a492c85d07fa7581943c2cad8c3394fe2705fbc3a40"
+  }
+}

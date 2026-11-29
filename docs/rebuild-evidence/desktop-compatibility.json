@@ -1,0 +1,70 @@
+{
+  "implementation_commit": "fedec80540811c4d171f35f264c4cea59289924d",
+  "historical_commit": "7556c79dae8100051b8a8e136107134107e3adbc",
+  "environment": {
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "pytest": "9.2.0",
+    "PySide6": "6.12.0",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "python": "3.12.14",
+    "QT_QPA_PLATFORM": "offscreen",
+    "OPENBLAS_NUM_THREADS": "1"
+  },
+  "commands": [
+    "QT_QPA_PLATFORM=offscreen OPENBLAS_NUM_THREADS=1 python -m pytest -q tests/{test_study_lifecycle,test_desktop_progress,test_desktop_run_control,test_workspace,test_viz,test_project,test_extensions,test_study_review,test_engineering_study}.py",
+    "QT_QPA_PLATFORM=offscreen OPENBLAS_NUM_THREADS=1 PYTHONPATH=/path/to/checkout/src python verification/project_switch_delivery.py"
+  ],
+  "passed": 83,
+  "warnings": 1,
+  "elapsed_s": 132.53,
+  "warning": "anyio pytest plugin imports pytest's deprecated CallSpec2 alias",
+  "historical_fixture": {
+    "archive": "tests/fixtures/desktop_7556c79.zip",
+    "entries": {
+      "counterexamples.json": {
+        "bytes": 2331,
+        "sha256": "bd93cf129e8b27805462e613262cd2fab5efdbc88ea8d588369c874e86228540"
+      },
+      "legacy.twb-workspace.json": {
+        "bytes": 125413,
+        "sha256": "30c26499e4e9bdcd3bf24dea7b73e1624801d152fd02eb86a2cbbdd3567902ce"
+      },
+      "project.json": {
+        "bytes": 41420,
+        "sha256": "543bd9ea24a1532503c8306f4c870ae65397fbfcd19e6f9fdbde3412c872f39c"
+      },
+      "scenario.json": {
+        "bytes": 349,
+        "sha256": "c1b99163320eed5887923fee5df3d48e43c0f5758d174191f905b062ece5d1df"
+      }
+    }
+  },
+  "project_switch_before": {
+    "software": "0.5.0",
+    "python": "3.12.14",
+    "pyside": "6.12.0",
+    "computed_project": "SYNTH-TRACTION-200KW",
+    "opened_project": "AFTER",
+    "delivered": [
+      {
+        "project_id": "AFTER",
+        "gui_thread": true
+      }
+    ],
+    "outcomes": [
+      "ok"
+    ]
+  },
+  "project_switch_after": {
+    "software": "0.6.0",
+    "python": "3.12.14",
+    "pyside": "6.12.0",
+    "computed_project": "SYNTH-TRACTION-200KW",
+    "opened_project": "AFTER",
+    "delivered": [],
+    "outcomes": [
+      "cancelled"
+    ]
+  }
+}

@@ -1,0 +1,682 @@
+[
+  {
+    "check": "manifest:01_Engineering_Blueprint_KO.md",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:02_Implementation_Handoff_KO.md",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:03_Reference_Cases_KO.md",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:README_KO.md",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:golden_capability.json",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:golden_forward.json",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:golden_inverse.json",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:manufactured_flux_map.json",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:semantic_boundary_cases.json",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "manifest:synthetic_drive.json",
+    "ok": true,
+    "detail": "sha256/size match"
+  },
+  {
+    "check": "forward:F00_STANDSTILL:values",
+    "ok": true,
+    "detail": "max normalised discrepancy 1.798e-16"
+  },
+  {
+    "check": "forward:F00_STANDSTILL:power_identity",
+    "ok": true,
+    "detail": "residual 0.000e+00 W"
+  },
+  {
+    "check": "forward:F00_STANDSTILL:violations",
+    "ok": true,
+    "detail": "computed []"
+  },
+  {
+    "check": "forward:F01_FORWARD_MOTORING:values",
+    "ok": true,
+    "detail": "max normalised discrepancy 1.798e-16"
+  },
+  {
+    "check": "forward:F01_FORWARD_MOTORING:power_identity",
+    "ok": true,
+    "detail": "residual 1.455e-11 W"
+  },
+  {
+    "check": "forward:F01_FORWARD_MOTORING:violations",
+    "ok": true,
+    "detail": "computed []"
+  },
+  {
+    "check": "forward:F02_VOLTAGE_AND_DC_VIOLATION:values",
+    "ok": true,
+    "detail": "max normalised discrepancy 1.798e-16"
+  },
+  {
+    "check": "forward:F02_VOLTAGE_AND_DC_VIOLATION:power_identity",
+    "ok": true,
+    "detail": "residual 2.910e-11 W"
+  },
+  {
+    "check": "forward:F02_VOLTAGE_AND_DC_VIOLATION:violations",
+    "ok": true,
+    "detail": "computed ['DISCHARGE_SOURCE', 'VOLTAGE']"
+  },
+  {
+    "check": "forward:F03_REGENERATION:values",
+    "ok": true,
+    "detail": "max normalised discrepancy 1.798e-16"
+  },
+  {
+    "check": "forward:F03_REGENERATION:power_identity",
+    "ok": true,
+    "detail": "residual 1.455e-11 W"
+  },
+  {
+    "check": "forward:F03_REGENERATION:violations",
+    "ok": true,
+    "detail": "computed []"
+  },
+  {
+    "check": "forward:F04_REVERSE_MOTORING:values",
+    "ok": true,
+    "detail": "max normalised discrepancy 1.798e-16"
+  },
+  {
+    "check": "forward:F04_REVERSE_MOTORING:power_identity",
+    "ok": true,
+    "detail": "residual 1.455e-11 W"
+  },
+  {
+    "check": "forward:F04_REVERSE_MOTORING:violations",
+    "ok": true,
+    "detail": "computed []"
+  },
+  {
+    "check": "forward:F05_SPMSM_NO_ROTATIONAL_OR_INVERTER_LOSS:values",
+    "ok": true,
+    "detail": "max normalised discrepancy 2.010e-16"
+  },
+  {
+    "check": "forward:F05_SPMSM_NO_ROTATIONAL_OR_INVERTER_LOSS:power_identity",
+    "ok": true,
+    "detail": "residual 0.000e+00 W"
+  },
+  {
+    "check": "forward:F05_SPMSM_NO_ROTATIONAL_OR_INVERTER_LOSS:violations",
+    "ok": true,
+    "detail": "computed []"
+  },
+  {
+    "check": "forward:max_identity_residual_vs_manifest",
+    "ok": true,
+    "detail": "2.910e-11 W (manifest reports 2.91e-11 W)"
+  },
+  {
+    "check": "inverse:I00_MTPA:golden",
+    "ok": true,
+    "detail": "|did|=2.82e-06 A |diq|=1.48e-06 A |dV|=9.40e-07 V |dP|=0.00e+00 W"
+  },
+  {
+    "check": "inverse:I00_MTPA:golden_torque_residual",
+    "ok": true,
+    "detail": "5.684e-14 N*m"
+  },
+  {
+    "check": "inverse:I00_MTPA:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised -3.170e-01"
+  },
+  {
+    "check": "inverse:I00_MTPA:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I00_MTPA:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I00_MTPA:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, 0.000000] interior feasible"
+  },
+  {
+    "check": "inverse:I01_FIELD_WEAKENING:golden",
+    "ok": true,
+    "detail": "|did|=5.12e-13 A |diq|=2.27e-13 A |dV|=2.84e-13 V |dP|=3.64e-12 W"
+  },
+  {
+    "check": "inverse:I01_FIELD_WEAKENING:golden_torque_residual",
+    "ok": true,
+    "detail": "0.000e+00 N*m"
+  },
+  {
+    "check": "inverse:I01_FIELD_WEAKENING:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised -5.551e-16"
+  },
+  {
+    "check": "inverse:I01_FIELD_WEAKENING:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I01_FIELD_WEAKENING:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I01_FIELD_WEAKENING:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, -315.217822] interior feasible"
+  },
+  {
+    "check": "inverse:I01_FIELD_WEAKENING:interval_edge",
+    "ok": true,
+    "detail": "point just above the interval is infeasible"
+  },
+  {
+    "check": "inverse:I02_HIGH_SPEED_MATCH:golden",
+    "ok": true,
+    "detail": "|did|=3.98e-13 A |diq|=2.84e-14 A |dV|=3.98e-13 V |dP|=8.73e-11 W"
+  },
+  {
+    "check": "inverse:I02_HIGH_SPEED_MATCH:golden_torque_residual",
+    "ok": true,
+    "detail": "0.000e+00 N*m"
+  },
+  {
+    "check": "inverse:I02_HIGH_SPEED_MATCH:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised 4.441e-16"
+  },
+  {
+    "check": "inverse:I02_HIGH_SPEED_MATCH:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I02_HIGH_SPEED_MATCH:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I02_HIGH_SPEED_MATCH:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, -367.675962] interior feasible"
+  },
+  {
+    "check": "inverse:I02_HIGH_SPEED_MATCH:interval_edge",
+    "ok": true,
+    "detail": "point just above the interval is infeasible"
+  },
+  {
+    "check": "inverse:I03_LOW_VOLTAGE_INFEASIBLE:no_solution",
+    "ok": true,
+    "detail": "angle scan found no electrically feasible point"
+  },
+  {
+    "check": "inverse:I03_LOW_VOLTAGE_INFEASIBLE:existence_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I04_HIGH_SPEED_PART_LOAD:golden",
+    "ok": true,
+    "detail": "|did|=2.27e-13 A |diq|=4.26e-14 A |dV|=2.27e-13 V |dP|=2.91e-11 W"
+  },
+  {
+    "check": "inverse:I04_HIGH_SPEED_PART_LOAD:golden_torque_residual",
+    "ok": true,
+    "detail": "0.000e+00 N*m"
+  },
+  {
+    "check": "inverse:I04_HIGH_SPEED_PART_LOAD:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised 6.661e-16"
+  },
+  {
+    "check": "inverse:I04_HIGH_SPEED_PART_LOAD:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I04_HIGH_SPEED_PART_LOAD:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I04_HIGH_SPEED_PART_LOAD:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, -265.858860] interior feasible"
+  },
+  {
+    "check": "inverse:I04_HIGH_SPEED_PART_LOAD:interval_edge",
+    "ok": true,
+    "detail": "point just above the interval is infeasible"
+  },
+  {
+    "check": "inverse:I05_MAX_DECLARED_SPEED:golden",
+    "ok": true,
+    "detail": "|did|=2.84e-13 A |diq|=2.13e-14 A |dV|=3.98e-13 V |dP|=1.46e-11 W"
+  },
+  {
+    "check": "inverse:I05_MAX_DECLARED_SPEED:golden_torque_residual",
+    "ok": true,
+    "detail": "0.000e+00 N*m"
+  },
+  {
+    "check": "inverse:I05_MAX_DECLARED_SPEED:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised 2.220e-16"
+  },
+  {
+    "check": "inverse:I05_MAX_DECLARED_SPEED:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I05_MAX_DECLARED_SPEED:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I05_MAX_DECLARED_SPEED:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, -284.533976] interior feasible"
+  },
+  {
+    "check": "inverse:I05_MAX_DECLARED_SPEED:interval_edge",
+    "ok": true,
+    "detail": "point just above the interval is infeasible"
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:golden",
+    "ok": true,
+    "detail": "|did|=5.68e-14 A |diq|=1.14e-13 A |dV|=5.68e-14 V |dP|=1.82e-12 W"
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:golden_torque_residual",
+    "ok": true,
+    "detail": "5.684e-14 N*m"
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised 0.000e+00"
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=False"
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, -420.387753] interior feasible"
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:interval_edge",
+    "ok": true,
+    "detail": "point just above the interval is infeasible"
+  },
+  {
+    "check": "inverse:I06_DISCHARGE_FAIL:shaft_power_bound",
+    "ok": true,
+    "detail": "Pshaft=219911.485751 W > 200000 W with zero loss"
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:golden",
+    "ok": true,
+    "detail": "|did|=1.71e-13 A |diq|=4.26e-14 A |dV|=1.99e-13 V |dP|=2.91e-11 W"
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:golden_torque_residual",
+    "ok": true,
+    "detail": "1.421e-14 N*m"
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised 6.661e-16"
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=False"
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, -249.783898] interior feasible"
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:interval_edge",
+    "ok": true,
+    "detail": "point just above the interval is infeasible"
+  },
+  {
+    "check": "inverse:I07_CHARGE_FAIL:max_loss_bound",
+    "ok": true,
+    "detail": "max Pdc=-111325.432735 W < -100000 W"
+  },
+  {
+    "check": "inverse:I08_REGEN_FEASIBLE:golden",
+    "ok": true,
+    "detail": "|did|=4.55e-13 A |diq|=4.26e-14 A |dV|=4.55e-13 V |dP|=1.46e-11 W"
+  },
+  {
+    "check": "inverse:I08_REGEN_FEASIBLE:golden_torque_residual",
+    "ok": true,
+    "detail": "0.000e+00 N*m"
+  },
+  {
+    "check": "inverse:I08_REGEN_FEASIBLE:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised 1.332e-15"
+  },
+  {
+    "check": "inverse:I08_REGEN_FEASIBLE:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I08_REGEN_FEASIBLE:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I08_REGEN_FEASIBLE:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, -222.318971] interior feasible"
+  },
+  {
+    "check": "inverse:I08_REGEN_FEASIBLE:interval_edge",
+    "ok": true,
+    "detail": "point just above the interval is infeasible"
+  },
+  {
+    "check": "inverse:I09_LOW_SPEED_REGEN:golden",
+    "ok": true,
+    "detail": "|did|=1.63e-07 A |diq|=8.55e-08 A |dV|=5.70e-08 V |dP|=4.37e-11 W"
+  },
+  {
+    "check": "inverse:I09_LOW_SPEED_REGEN:golden_torque_residual",
+    "ok": true,
+    "detail": "0.000e+00 N*m"
+  },
+  {
+    "check": "inverse:I09_LOW_SPEED_REGEN:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised -3.193e-01"
+  },
+  {
+    "check": "inverse:I09_LOW_SPEED_REGEN:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I09_LOW_SPEED_REGEN:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I09_LOW_SPEED_REGEN:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, 0.000000] interior feasible"
+  },
+  {
+    "check": "inverse:I10_STANDSTILL_TORQUE:golden",
+    "ok": true,
+    "detail": "|did|=5.54e-06 A |diq|=2.91e-06 A |dV|=8.31e-08 V |dP|=1.36e-12 W"
+  },
+  {
+    "check": "inverse:I10_STANDSTILL_TORQUE:golden_torque_residual",
+    "ok": true,
+    "detail": "5.684e-14 N*m"
+  },
+  {
+    "check": "inverse:I10_STANDSTILL_TORQUE:golden_hard_violation",
+    "ok": true,
+    "detail": "normalised -3.181e-01"
+  },
+  {
+    "check": "inverse:I10_STANDSTILL_TORQUE:dc_ok_label",
+    "ok": true,
+    "detail": "computed dc_ok=True"
+  },
+  {
+    "check": "inverse:I10_STANDSTILL_TORQUE:policy_label",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "inverse:I10_STANDSTILL_TORQUE:interval_interior",
+    "ok": true,
+    "detail": "[-500.000000, 0.000000] interior feasible"
+  },
+  {
+    "check": "inverse:I03:necessary_bound",
+    "ok": true,
+    "detail": "iq_min=127.0943951024 A, |vd|>=255.5384434983 V > budget 246.8172400786 V"
+  },
+  {
+    "check": "capability[0]:6000rpm/600V/200000W:self_consistent",
+    "ok": true,
+    "detail": "T=306.8288961203 Pdc=200000.000000 Vmargin=5.68e-14"
+  },
+  {
+    "check": "capability[0]:6000rpm/600V/200000W:policy_point",
+    "ok": true,
+    "detail": "|did|=1.71e-13 A |diq|=0.00e+00 A |dV|=7.11e-14 V |dP|=2.91e-11 W"
+  },
+  {
+    "check": "capability[0]:6000rpm/600V/200000W:bracket",
+    "ok": true,
+    "detail": "policy DC-feasible at 300 N*m, not at 320 N*m"
+  },
+  {
+    "check": "capability[0]:6000rpm/600V/200000W:certificate_multipliers",
+    "ok": true,
+    "detail": "lambda_V=6.022694038e-05 lambda_P=1.485080641e-03"
+  },
+  {
+    "check": "capability[0]:6000rpm/600V/200000W:certificate_concavity",
+    "ok": true,
+    "detail": "eigenvalues [np.float64(-0.00025826214008043715), np.float64(-7.514241782894341e-05)]"
+  },
+  {
+    "check": "capability[0]:6000rpm/600V/200000W:certificate_upper_bound",
+    "ok": true,
+    "detail": "UB=306.8288961203 vs T*=306.8288961203 (stationarity 0.0e+00)"
+  },
+  {
+    "check": "capability[1]:12000rpm/600V/200000W:self_consistent",
+    "ok": true,
+    "detail": "T=152.5550589347 Pdc=200000.000000 Vmargin=0.00e+00"
+  },
+  {
+    "check": "capability[1]:12000rpm/600V/200000W:policy_point",
+    "ok": true,
+    "detail": "|did|=2.27e-13 A |diq|=5.68e-14 A |dV|=1.99e-13 V |dP|=3.64e-12 W"
+  },
+  {
+    "check": "capability[1]:12000rpm/600V/200000W:bracket",
+    "ok": true,
+    "detail": "policy DC-feasible at 150 N*m, not at 155 N*m"
+  },
+  {
+    "check": "capability[1]:12000rpm/600V/200000W:certificate_multipliers",
+    "ok": true,
+    "detail": "lambda_V=3.535674683e-05 lambda_P=7.578202609e-04"
+  },
+  {
+    "check": "capability[1]:12000rpm/600V/200000W:certificate_concavity",
+    "ok": true,
+    "detail": "eigenvalues [np.float64(-0.00034593196601404453), np.float64(-0.0001038860014952255)]"
+  },
+  {
+    "check": "capability[1]:12000rpm/600V/200000W:certificate_upper_bound",
+    "ok": true,
+    "detail": "UB=152.5550589347 vs T*=152.5550589347 (stationarity 5.6e-17)"
+  },
+  {
+    "check": "capability[2]:12000rpm/450V/180000W:self_consistent",
+    "ok": true,
+    "detail": "T=134.8888266604 Pdc=180000.000000 Vmargin=-8.53e-14"
+  },
+  {
+    "check": "capability[2]:12000rpm/450V/180000W:policy_point",
+    "ok": true,
+    "detail": "|did|=5.68e-14 A |diq|=1.42e-14 A |dV|=7.11e-14 V |dP|=8.73e-11 W"
+  },
+  {
+    "check": "capability[2]:12000rpm/450V/180000W:bracket",
+    "ok": true,
+    "detail": "policy DC-feasible at 130 N*m, not at 138 N*m"
+  },
+  {
+    "check": "capability[2]:12000rpm/450V/180000W:certificate_multipliers",
+    "ok": true,
+    "detail": "lambda_V=1.111946726e-04 lambda_P=7.173104609e-04"
+  },
+  {
+    "check": "capability[2]:12000rpm/450V/180000W:certificate_concavity",
+    "ok": true,
+    "detail": "eigenvalues [np.float64(-0.0009618986761162362), np.float64(-0.0002494994436376928)]"
+  },
+  {
+    "check": "capability[2]:12000rpm/450V/180000W:certificate_upper_bound",
+    "ok": true,
+    "detail": "UB=134.8888266604 vs T*=134.8888266604 (stationarity 5.6e-17)"
+  },
+  {
+    "check": "capability[3]:12000rpm/600V/-100000W:self_consistent",
+    "ok": true,
+    "detail": "T=-83.7110715591 Pdc=-100000.000000 Vmargin=4.55e-13"
+  },
+  {
+    "check": "capability[3]:12000rpm/600V/-100000W:policy_point",
+    "ok": true,
+    "detail": "|did|=3.13e-13 A |diq|=7.11e-14 A |dV|=3.41e-13 V |dP|=4.37e-11 W"
+  },
+  {
+    "check": "capability[3]:12000rpm/600V/-100000W:bracket",
+    "ok": true,
+    "detail": "policy DC-feasible at -80 N*m, not at -90 N*m"
+  },
+  {
+    "check": "fluxmap:shape",
+    "ok": true,
+    "detail": "(41, 41)"
+  },
+  {
+    "check": "fluxmap:axes",
+    "ok": true,
+    "detail": "strictly increasing, 10 A"
+  },
+  {
+    "check": "fluxmap:nodes_match_analytic",
+    "ok": true,
+    "detail": "max |dpsi_d|=0.00e+00, |dpsi_q|=0.00e+00 Wb"
+  },
+  {
+    "check": "fluxmap:orientation_row_is_id",
+    "ok": true,
+    "detail": "transposed mismatch 7.68e-02 Wb"
+  },
+  {
+    "check": "fluxmap:mask",
+    "ok": true,
+    "detail": "all nodes valid"
+  },
+  {
+    "check": "fluxmap:test_point_flux",
+    "ok": true,
+    "detail": "psi_d=np.float64(0.08032500000000001), psi_q=np.float64(0.059175000000000005)"
+  },
+  {
+    "check": "fluxmap:test_point_torque",
+    "ok": true,
+    "detail": "Te=np.float64(107.79750000000001) N*m"
+  },
+  {
+    "check": "fluxmap:analytic_derivatives",
+    "ok": true,
+    "detail": "dpsi_d_did_H=1.94750000e-04, dpsi_q_diq_H=3.85500000e-04, dpsi_d_diq_H=3.00000000e-06, dpsi_q_did_H=3.00000000e-06"
+  },
+  {
+    "check": "fluxmap:central_difference",
+    "ok": true,
+    "detail": "dpsi_d_did_H: fd-exact=-1.00e-08, dpsi_q_diq_H: fd-exact=-2.00e-08, dpsi_d_diq_H: fd-exact=2.24e-19, dpsi_q_did_H: fd-exact=2.24e-19"
+  },
+  {
+    "check": "fluxmap:reciprocity_nodes",
+    "ok": true,
+    "detail": "max |dpsi_d/diq - dpsi_q/did| = 1.39e-18 H"
+  },
+  {
+    "check": "semantic:S00_interval",
+    "ok": true,
+    "detail": "Pdc in [-78000, -72000] W"
+  },
+  {
+    "check": "semantic:S00_mixed",
+    "ok": true,
+    "detail": "interval straddles the charge cap"
+  },
+  {
+    "check": "semantic:E00_reducer",
+    "ok": true,
+    "detail": "motoring 1309.5, regen -1391.7525773195878"
+  },
+  {
+    "check": "semantic:E01_thermal",
+    "ok": true,
+    "detail": "T(100 s)=77.6424111766 C, t(80 C)=138.6294361120 s"
+  }
+]

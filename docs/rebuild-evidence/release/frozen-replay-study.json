@@ -1,0 +1,113 @@
+{
+  "passed": true,
+  "archived_runs": 7,
+  "runs": [
+    {
+      "kind": "requirement",
+      "input_run": "826bb5923fd4d0cc245c15a0164540f463125d8fa7f4ed8d91488587d717dc9a",
+      "exit": 0,
+      "run": "826bb5923fd4d0cc245c15a0164540f463125d8fa7f4ed8d91488587d717dc9a",
+      "replayed": "d54cd8012583ac6093df9bdbc11d796c698957d292d65bed19cc45f34a8c7b4a",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "explanation.record_id",
+        "record.implementation.basis",
+        "record.record_id",
+        "row.record_id"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "experiment",
+      "input_run": "4af49709ca94feac5bdc6e77eb39ed4b7c982ae5fc66e28ceb7032ddac5754e9",
+      "exit": 0,
+      "run": "4af49709ca94feac5bdc6e77eb39ed4b7c982ae5fc66e28ceb7032ddac5754e9",
+      "replayed": "47672957ac8b4ac96cfc5a6d33336e2e678ad27d0ee7a13b583eed2fe08245e6",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "experiment",
+      "input_run": "a9e739dbb0f09a20210e9d71d698f847a04acd1d7dd9b8d1a0738691d8991de5",
+      "exit": 0,
+      "run": "a9e739dbb0f09a20210e9d71d698f847a04acd1d7dd9b8d1a0738691d8991de5",
+      "replayed": "63c064ab85dadfc319eedddd8b2e0eb93aa4cca44ec9f57ded76803e32c00938",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "experiment",
+      "input_run": "607291de235184c28646c6554bddaa602a51c72c16700b8fd1e923dedb491a1a",
+      "exit": 0,
+      "run": "607291de235184c28646c6554bddaa602a51c72c16700b8fd1e923dedb491a1a",
+      "replayed": "596f9b58bf671580e53a922b6f6c0157ebe48ae05bf20adf8086995e8eb80ec3",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "implementation.basis"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "protection",
+      "input_run": "9c02ba3570c821dbafe3c792bcd6b6ec457ca257cb4ab5e6d2030e03b2248e68",
+      "exit": 0,
+      "run": "9c02ba3570c821dbafe3c792bcd6b6ec457ca257cb4ab5e6d2030e03b2248e68",
+      "replayed": "66596c25e9a514c40226f61e3d757d892b4848ba996ce6965d882eb7cb8ebd53",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "code.commit",
+        "code.dirty",
+        "code.source_sha256",
+        "comparison.code.commit",
+        "comparison.code.dirty",
+        "comparison.code.source_sha256"
+      ],
+      "environment_changes": []
+    },
+    {
+      "kind": "correlation",
+      "input_run": "deecaf14a4b53251bc9514285d61a84848379ae2f509bbe58bae73e9c88db120",
+      "exit": 0,
+      "run": "deecaf14a4b53251bc9514285d61a84848379ae2f509bbe58bae73e9c88db120",
+      "replayed": "deecaf14a4b53251bc9514285d61a84848379ae2f509bbe58bae73e9c88db120",
+      "identical_record": true,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [],
+      "environment_changes": []
+    },
+    {
+      "kind": "requirement",
+      "input_run": "1af6b9944309ba368b39b00bcf7d963e0e0622722d39c4c31944948eb267a8ce",
+      "exit": 0,
+      "run": "1af6b9944309ba368b39b00bcf7d963e0e0622722d39c4c31944948eb267a8ce",
+      "replayed": "faac8029d4c4f95201a9712d056e4ef9b9ea6447c9f79c4827817fbad10dfc30",
+      "identical_record": false,
+      "equal_observations": true,
+      "differences": [],
+      "identity_changes": [
+        "explanation.record_id",
+        "record.implementation.basis",
+        "record.record_id",
+        "row.record_id"
+      ],
+      "environment_changes": []
+    }
+  ]
+}

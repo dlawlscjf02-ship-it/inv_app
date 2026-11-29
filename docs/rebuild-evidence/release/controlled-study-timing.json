@@ -1,0 +1,189 @@
+{
+  "environment": {
+    "software": "0.6.0",
+    "source_sha256": "6732b418fde892120b6685a8b1b827d3fd05eff4ceb08d7d5badce2d44148930",
+    "source_revision": "fcab5a48439a6d3bcb8baac8bfa3de86a7fdb504",
+    "dirty": false,
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41"
+  },
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "backend": "offscreen",
+  "window_px": [
+    1360,
+    860
+  ],
+  "scale": 1.0,
+  "dpi": 96,
+  "checks": {
+    "W1": {
+      "verdict": "PASS",
+      "margin_Nm": 2.55505908618008,
+      "shaft_torque_Nm": 150.0,
+      "dc_power_W": 196631.3851037477,
+      "id_peak_A": -367.6759620645364,
+      "iq_peak_A": 146.47679624543997
+    },
+    "W2": {
+      "evaluations": 12,
+      "front": [
+        "전류 정격 상향",
+        "소스 저항 저감"
+      ],
+      "baseline_intervals": {
+        "system_loss_W": [
+          16739.794860049413,
+          19612.394924968405
+        ],
+        "current_margin_A": [
+          181.80147285800507,
+          187.44220659428748
+        ],
+        "current_rating_A": [
+          600.0,
+          600.0
+        ]
+      },
+      "selected": "소스 저항 저감",
+      "selected_intervals": {
+        "system_loss_W": [
+          11639.829031842777,
+          12962.667873124396
+        ],
+        "current_margin_A": [
+          194.81426995999874,
+          197.39749004831503
+        ],
+        "current_rating_A": [
+          600.0,
+          600.0
+        ]
+      }
+    },
+    "W3": {
+      "policy": {
+        "verdict": "PASS",
+        "v_dc_max_V": 781.7962838126778
+      },
+      "six_switch_off": {
+        "verdict": "FAIL",
+        "v_dc_max_V": 887.3888899461053
+      }
+    },
+    "correlation": {
+      "parameter": {
+        "R_eq_ohm": 0.03999999999999992,
+        "R_interval_ohm": [
+          0.03966271080574627,
+          0.04033771106941824
+        ],
+        "channel_offset_V": 0.19999999999999513,
+        "offset_meaning": "OCV와 단자 전압의 공통 차동 편차. 센서별 편차와 OCV 기준 오류는 별도로 식별되지 않습니다.",
+        "fit_runs": [
+          "A"
+        ],
+        "n_fit": 4,
+        "offset_at_baseline_R_V": -0.20000000000000573
+      },
+      "holdout": {
+        "runs": [
+          "B"
+        ],
+        "n": 3,
+        "excluded_csv_lines": [],
+        "acceptance_V": 0.1,
+        "scope": "별도 run의 관측점에서 보정 모델의 단자전압 오차 한계",
+        "baseline": {
+          "mean_residual_V": -0.06666666666668182,
+          "rmse_V": 1.9650445287575644,
+          "max_abs_V": 2.590000000000032
+        },
+        "offset_only": {
+          "mean_residual_V": -0.26666666666667044,
+          "rmse_V": 1.981935081345175,
+          "max_abs_V": 2.7900000000000205
+        },
+        "calibrated": {
+          "mean_residual_V": -3.789561257387201e-14,
+          "rmse_V": 0.008164965809293042,
+          "max_abs_V": 0.010000000000047748
+        },
+        "status": "PASS",
+        "reason": "모든 독립 검증점의 오차 상한이 입력한 허용 오차 이내입니다.",
+        "worst_upper_error_V": 0.03700000000050249,
+        "worst_csv_line": 7,
+        "violation_csv_line": null,
+        "regions": {
+          "charge": {
+            "n": 1,
+            "max_abs_V": 0.009999999999990905
+          },
+          "idle": {
+            "n": 0,
+            "max_abs_V": null
+          },
+          "discharge": {
+            "n": 2,
+            "max_abs_V": 0.010000000000047748
+          }
+        }
+      }
+    },
+    "W4": {
+      "before": "PASS",
+      "after": "FAIL",
+      "change_paths": [
+        "sections.dc_source.data.limits.discharge_power_max_W"
+      ],
+      "unaffected_correlation": true,
+      "archived_project_replay": "PASS"
+    }
+  },
+  "timings": {
+    "W1": {
+      "click_return_s": 0.0022013610005160444,
+      "worker_and_display_s": 2.0167110459997275,
+      "heartbeat_s": 0.02,
+      "largest_timer_gap_s": 0.05811922299926664
+    },
+    "linked_requirement": {
+      "click_return_s": 0.00251267400017241,
+      "worker_and_display_s": 0.02739534900047147,
+      "heartbeat_s": 0.02,
+      "largest_timer_gap_s": 0.020185055000183638
+    },
+    "W2": {
+      "click_return_s": 0.0020501359995250823,
+      "worker_and_display_s": 0.1357330719993115,
+      "heartbeat_s": 0.02,
+      "largest_timer_gap_s": 0.12255200599975069
+    },
+    "adopted_reference": {
+      "click_return_s": 0.0014731490000485792,
+      "worker_and_display_s": 0.09953638600018166,
+      "heartbeat_s": 0.02,
+      "largest_timer_gap_s": 0.08233277199997246
+    },
+    "W3": {
+      "click_return_s": 0.0024493600003552274,
+      "worker_and_display_s": 4.801169356000173,
+      "heartbeat_s": 0.02,
+      "largest_timer_gap_s": 0.3495257380000112
+    },
+    "correlation": {
+      "click_return_s": 0.0012893319999420783,
+      "worker_and_display_s": 0.01847963499949401,
+      "heartbeat_s": 0.02,
+      "largest_timer_gap_s": 0.01847963499949401
+    },
+    "W4": {
+      "click_return_s": 0.003752495999833627,
+      "worker_and_display_s": 0.3869521309998163,
+      "heartbeat_s": 0.02,
+      "largest_timer_gap_s": 0.3427951799994844
+    }
+  },
+  "saved_run_count": 7
+}

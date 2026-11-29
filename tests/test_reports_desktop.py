@@ -24,6 +24,28 @@ from traction_workbench.viz import maps as M, operating as O, safety as SF, swee
 EX = Path(__file__).resolve().parents[1] / "examples"
 
 
+@pytest.mark.parametrize("torque", [150, -80])
+@pytest.mark.parametrize("width", [4.8, 11.69])
+def test_power_summary_clears_every_label_in_desktop_and_print(torque, width):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    drive, limits = sf.synthetic_drive(), sf.synthetic_limits()
+    point = PolicyEvaluator(drive, Scenario("power report", 12000, 600, limits)).solve(torque).point
+    with style.using("light"):
+        figure = Figure(figsize=(width, 3.6 if width < 5 else 8.27), dpi=100)
+        canvas = FigureCanvasAgg(figure)
+        F.fig_power_constraints(figure, O.power_chain(point), O.constraint_rows(point), title="RFQ")
+        F.fit_texts(figure)
+        canvas.draw()
+        renderer = canvas.get_renderer()
+        axis = figure.axes[0]
+        summary = axis.title.get_window_extent(renderer)
+        assert "kW" in axis.title.get_text() and "η_inv+motor" in axis.title.get_text()
+        assert summary.y1 <= figure._suptitle.get_window_extent(renderer).y0
+        assert len(axis.texts) == len(O.power_chain(point))
+        assert all(summary.y0 > value.get_window_extent(renderer).y1 for value in axis.texts)
+
+
 @pytest.mark.parametrize("lang, theme", [("ko", "light"), ("en", "dark")])
 def test_every_figure_renders(tmp_path, lang, theme):
     set_language(lang)

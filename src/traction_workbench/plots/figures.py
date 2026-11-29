@@ -390,13 +390,12 @@ def fig_power_constraints(fig, chain: list | None, rows: list, title: str | None
         pdc, psh = chain[0]["value_W"], chain[-1]["value_W"]
         eta = (psh / pdc if psh > 0 and pdc > 0 else (pdc / psh if psh < 0 and pdc < 0 else None))
         df = "P_shaft/P_dc" if (psh > 0 and pdc > 0) else "|P_dc|/|P_shaft|"
-        _note(ax1, tr(f"손실 합계 {loss / 1e3:.2f} kW (기본파 모델)" + (f" · η_inv+motor = {100 * eta:.2f}% ({df})" if eta
-                                                                   else " · η_inv+motor N/A"),
-                      f"total loss {loss / 1e3:.2f} kW (fundamental model)" + (f" · η_inv+motor = {100 * eta:.2f}% ({df})"
-                                                                                if eta else " · η_inv+motor N/A")),
-              loc="upper right")
+        flow_title = tr("전력 흐름 (DC → 축, 손실 차감)", "power chain (DC → shaft, losses subtracted)")
+        loss_text = tr(f"손실 합계 {loss / 1e3:.2f} kW (기본파 모델)",
+                       f"total loss {loss / 1e3:.2f} kW (fundamental model)")
+        efficiency = f"η_inv+motor = {100 * eta:.2f}% ({df})" if eta is not None else "η_inv+motor N/A"
+        _side_title(ax1, f"{flow_title}\n{loss_text} · {efficiency}")
         ax1.set_ylabel(tr("전력 [kW]", "power [kW]"))
-        _side_title(ax1, tr("전력 흐름 (DC → 축, 손실 차감)", "power chain (DC → shaft, losses subtracted)"))
     else:
         ax1.text(0.5, 0.5, tr("손실 모델 없음: DC/축 전력 미정의", "loss model missing: DC/shaft power undefined"),
                  ha="center", va="center", transform=ax1.transAxes)

@@ -154,7 +154,7 @@ def _view(run) -> dict:
                 it = intervals[0]
                 next_action = (f"{condition['backup']} · {it['period_ms']:g} ms 주기에서 연속 "
                                f"{it['low_consecutive_samples']}회 {it['low'][1]}, {it['high_consecutive_samples']}회 {it['high'][1]}. "
-                               "다음 시험은 ADC 변환 전후로 고장 시각을 바꿔 실제 검출과 브리지 전환 시간을 기록하세요.")
+                               "ADC 변환 전후로 고장 시각을 바꿔 검출과 브리지 전환을 확인하세요. 센서 펄스 시험으로 단시간 신호 편차에 대한 반응도 비교할 수 있습니다.")
                 if it["low_consecutive_samples"] == it["high_consecutive_samples"]:
                     next_action = "같은 연속 표본 수에서 서로 다른 판정이 나왔습니다. 두 후보의 실제 파형과 초기조건을 대조하세요."
         if untested:
@@ -312,6 +312,24 @@ def _view(run) -> dict:
         if r["status"] != "completed" and status == "PASS":
             status = "UNKNOWN"
         summary = f"인버터 요구 {STATUS.get(status, status)} · DC 링크 최대 {display(r['metrics']['v_dc_max_V'])} V"
+        if pulse := r.get("sensor_pulse"):
+            add("센서 펄스의 관측 범위", "sensor_pulse", "status")
+            if pulse["status"] == "OBSERVED":
+                detected = "검출" if pulse["detected"] else "검출 없음"
+                switched = "실제 브리지 전환" if pulse["bridge_changed"] else "실제 브리지 전환 없음"
+                summary = f"센서 펄스 {pulse['duration_ms']:g} ms · {detected} · {switched} · {summary}"
+                for key, title in (("monitor", "관측 감시기"), ("offset_V", "센서 편차 (V)"),
+                                   ("start_ms", "펄스 시작 (ms)"), ("observed_until_ms", "관측 종료 (ms)"),
+                                   ("pre_pulse_voltage_V", "주입 직전 실제 단자전압 (V)"),
+                                   ("pre_pulse_shaft_Nm", "주입 직전 모터축 토크 (N·m)"), ("pre_pulse_rpm", "주입 직전 속도 (rpm)"),
+                                   ("detection_after_start_ms", "펄스부터 검출까지 (ms)"),
+                                   ("monitor_actuation_after_start_ms", "펄스부터 해당 감시기의 보호 작동까지 (ms)"),
+                                   ("actual_bridge_after_start_ms", "펄스부터 실제 브리지 전환까지 (ms)"),
+                                   ("physical_peak_through_detection_or_end_V", "검출 또는 관측 종료까지 실제 DC 링크 최대 (V)")):
+                    add(title, "sensor_pulse", key)
+            else:
+                summary = "센서 펄스 관측 미확정 · " + summary
+                add("미확정 원인", "sensor_pulse", "reason")
         for key, title in METRICS.items():
             if key in r["metrics"]:
                 add(title, "metrics", key)

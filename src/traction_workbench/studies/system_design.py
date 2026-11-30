@@ -766,7 +766,7 @@ def compare(body, project, *, previous=None, execution=None):
     return result
 
 
-def candidate_trajectory(study, name, line_id=None):
+def candidate_trajectory(study, name, line_id=None, *, sensor_pulse=None):
     from .workbook import Study
 
     run = study.latest("system")
@@ -782,11 +782,18 @@ def candidate_trajectory(study, name, line_id=None):
         raise InputValidationError("This candidate has no linked transient trajectory")
     candidate = next(c for c in run["task"]["input"]["candidates"] if c["name"] == name)
     child = Study(_candidate(candidate, study.project, run["task"]["input"]["offer"]))
-    child.set_task(
-        "protection",
-        {"scenario": case["scenario"], "candidates": []},
-        basis=f"System design {name} · {point} · {run['id']} · {run['result']['customer_requirements_sha256']}",
-    )
+    request = {"scenario": case["scenario"], "candidates": []}
+    basis = f"System design {name} · {point} · {run['id']} · {run['result']['customer_requirements_sha256']}"
+    question = None
+    if sensor_pulse is not None:
+        from .sensor_pulse import substitute_opening
+        if not isinstance(sensor_pulse, (list, tuple)) or len(sensor_pulse) != 3:
+            raise InputValidationError("Supply offset (V), duration (ms) and timing shift (µs).")
+        request["scenario"] = substitute_opening(case["scenario"], *sensor_pulse)
+        request["pulse_monitor"] = run["result"]["fault_condition"]["backup"]
+        question = f"{name} · {point} · 접촉기가 닫힌 상태에서 전압 센서 펄스가 보호 검출과 실제 브리지 전환을 일으키는가?"
+        basis += " · sensor-only offset in place of the scheduled opening"
+    child.set_task("protection", request, question, basis=basis)
     return child
 
 

@@ -85,6 +85,8 @@ def add_commands(sub):
     p.add_argument("candidate")
     p.add_argument("out")
     p.add_argument("--line", help="customer operating point (required when multiple fault points were requested)")
+    p.add_argument("--sensor-pulse", nargs=3, type=float, metavar=("OFFSET_V", "WIDTH_MS", "SHIFT_US"),
+                   help="keep the contactor closed and perturb the voltage sensor at the scheduled opening plus SHIFT_US")
     p = command("ask", "answer from the latest current requirement evidence")
     p.add_argument("question")
     p = command("report", "export the records with source and scope")
@@ -271,7 +273,7 @@ def _handle(args):
         _show({"added_fault_points": points})
     elif op == "trajectory":
         from .system_design import candidate_trajectory
-        child = candidate_trajectory(study, args.candidate, args.line)
+        child = candidate_trajectory(study, args.candidate, args.line, sensor_pulse=args.sensor_pulse)
         child.run("protection")
         child.save(args.out, create=True)
         print(args.out)

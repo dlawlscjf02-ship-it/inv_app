@@ -115,14 +115,20 @@ def _protection(project, body):
     scenario, candidates = body.get("scenario"), body.get("candidates", [])
     if not isinstance(scenario, dict) or not scenario or "example" in scenario:
         raise InputValidationError("초기 상태와 고장 조건이 담긴 scenario 객체가 필요합니다.")
-    if set(body) - {"scenario", "candidates"}:
-        raise InputValidationError("고장 입력은 scenario와 candidates로 지정하세요.")
+    if set(body) - {"scenario", "candidates", "pulse_monitor"}:
+        raise InputValidationError("고장 입력 필드를 확인하세요.")
     section = api.fault_section(project, scenario.get("overrides"))
+    if "pulse_monitor" in body and not any(m.get("id") == body["pulse_monitor"] and m.get("kind") == "overvoltage_sw"
+                                           for m in section.get("mechanisms", [])):
+        raise InputValidationError("전압 센서 펄스를 관측할 소프트웨어 과전압 감시기가 필요합니다.", field="pulse_monitor")
     supported = set(CANDIDATES) | {s["id"] for s in section.get("strategies", [])}
     if (not isinstance(candidates, list) or any(not isinstance(x, str) or x not in supported for x in candidates)
             or len(set(candidates)) != len(candidates)):
         raise InputValidationError(f"서로 다른 보호 후보를 선택하세요: {sorted(supported)}")
     result = api.fault_sim(scenario, project)
+    if "pulse_monitor" in body:
+        from .sensor_pulse import observe
+        result["sensor_pulse"] = observe(result, body["pulse_monitor"])
     if candidates:
         result["comparison"] = api.fault_compare({**scenario, "candidates": candidates}, project)
     return result

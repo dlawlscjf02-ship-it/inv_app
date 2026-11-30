@@ -193,6 +193,24 @@ def _form_dialog(parent, title):
     return dlg, form
 
 
+def sensor_pulse_input(parent):
+    dlg, form = _form_dialog(parent, tr("전압 센서 펄스 시험", "Voltage sensor pulse test"))
+    note = QLabel(tr("선택한 운전점의 접촉기를 닫아 둔 채 전압 센서에 편차를 넣습니다. 시작 시각은 원래 개방 시각을 기준으로 합니다. 편차 0 V는 대조 시험입니다.",
+                     "Keep the contactor closed and offset the voltage sensor at the selected point. Timing is relative to the original opening. Use 0 V for a control."))
+    note.setWordWrap(True)
+    form.addRow(note)
+    offset, duration, shift = QLineEdit(), QLineEdit(), QLineEdit("0")
+    for name, field in ((tr("센서 편차 (V)", "Sensor offset (V)"), offset), (tr("유지시간 (ms)", "Duration (ms)"), duration),
+                        (tr("시작 시각 이동 (µs)", "Start shift (µs)"), shift)):
+        form.addRow(name, field)
+    if dlg.exec() != QDialog.Accepted:
+        return None
+    try:
+        return tuple(float(field.text()) for field in (offset, duration, shift))
+    except ValueError as exc:
+        raise InputValidationError(tr("편차, 유지시간, 시각 이동을 숫자로 입력하세요.", "Enter numeric offset, duration and start shift.")) from exc
+
+
 def input_summary(kind, body):
     if not body:
         return tr(

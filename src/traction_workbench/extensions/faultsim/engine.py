@@ -37,7 +37,7 @@ from ...modulation import duties as _duties
 from .control import CommandPath, ControlConfig, Controller, ReferenceTable
 from .plant import (E_BAT, E_BLEED, E_CU, E_INV, E_MECH, ID, IQ, PHASES, TH, VDC, WM, DcParams, ExternalEvent,
                     LegCommand, MachineParams, OutOfModel, Plant, ShootThrough, integrate, phase_currents)
-from .labels import exit_label, fault_text, reaction_label
+from .labels import FAULT_KINDS, exit_label, fault_text, reaction_label
 from .protection import (BRIDGE_REACTIONS, DEBOUNCE_TOLERANCE_S, REACTIONS, Detection, MechanismState, PathSpec, ResourceBook,
                          SafeStatePolicy, torque_window)
 from .sensors import make_sensor, unwrap_delta
@@ -52,39 +52,6 @@ REQUIRED_ROLES = ("current_a", "current_b", "current_c", "position_control", "vd
 EVENT_BATCH_TOLERANCE_S = 1e-12
 BRIDGE_CODES = {"pwm": 0, "asc_low": 1, "asc_high": 2, "six_switch_off": 3, "off": 4, "seq_asc_low": 5,
                 "seq_asc_high": 6}
-
-# fault kinds: description and parameters (name, kind, choices / default) - the UI builds its editors from this
-FAULT_KINDS = {
-    "sensor": ("a sensor's reading (offset / gain / stuck / stuck_last / lost / delay)",
-               (("target", "sensor", None), ("mode", ("offset", "gain", "stuck", "stuck_last", "lost", "delay"),
-                                              "offset"), ("value", "float", 0.0))),
-    "torque_command": ("the torque command message (stale / value / offset / sign_flip / loss) on the control's "
-                       "message, the monitor's copy or both (a common source, e.g. the sender)",
-                       (("mode", ("stale", "value", "offset", "sign_flip", "loss"), "value"), ("value", "float", 0.0),
-                        ("paths", ("control", "monitor", "both"), "control"))),
-    "control_task_stop": ("the control task stops (the PWM unit keeps its last compare values)", ()),
-    "mcu_reset": ("the MCU resets (PWM outputs take their reset state; software halted until booted)",
-                  (("duration_s", "float", 0.005),)),
-    "pwm_output": ("one leg's PWM output fails (stuck duty / off / upper_on / lower_on)",
-                   (("leg", ("a", "b", "c"), "a"), ("mode", ("stuck_duty", "off", "upper_on", "lower_on"), "off"),
-                    ("value", "float", 0.5))),
-    "switch_open": ("a power switch fails open", (("leg", ("a", "b", "c"), "a"), ("device", ("upper", "lower"), "upper"))),
-    "switch_short": ("a power switch fails short", (("leg", ("a", "b", "c"), "a"),
-                                                   ("device", ("upper", "lower"), "upper"))),
-    "diode_open": ("a freewheeling diode fails open", (("leg", ("a", "b", "c"), "a"),
-                                                      ("device", ("upper", "lower"), "upper"))),
-    "phase_open": ("a motor phase connection opens", (("phase", ("a", "b", "c"), "a"),)),
-    "gate_supply_loss": ("the gate-driver supply of one side is lost (resource GATE_UPPER / GATE_LOWER)",
-                         (("side", ("upper", "lower", "both"), "lower"),)),
-    "battery_disconnect": ("the main contactor opens", ()),
-    "contactor_stuck": ("the main contactor does not open when commanded (welded)", ()),
-    "charge_acceptance_loss": ("the battery stops accepting charge: the BMS charge-current limit drops",
-                               (("limit_A", "float", 0.0),)),
-    "mechanism_disabled": ("a safety mechanism is silently inactive (latent fault)", (("mechanism", "mechanism", None),)),
-    "path_lost": ("a reaction path cannot actuate (latent fault)", (("path", "path", None),)),
-    "resource_loss": ("a shared resource is lost (every sensor, mechanism and path that needs it)",
-                      (("resource", "resource", None),)),
-}
 
 
 @dataclass(frozen=True)

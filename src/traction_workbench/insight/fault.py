@@ -8,7 +8,7 @@ from a faulty measurement); they are not new verdicts.
 
 from __future__ import annotations
 
-from ..extensions.faultsim.labels import param_label, value_label
+from ..extensions.faultsim.labels import param_label, params_text
 from ..i18n import tr
 from . import Insight, esc, num, q
 
@@ -157,8 +157,7 @@ def scenario_text(sc: dict) -> str:
 
 
 def _fault_text(f: dict) -> str:
-    p = f.get("params") or {}
-    ps = ", ".join(f"{esc(param_label(a))}={esc(value_label(b))}" for a, b in p.items())
+    ps = esc(params_text(f.get("params"), f["kind"]))
     return esc(fault_word(f["kind"])) + (f" ({ps})" if ps else "")
 
 

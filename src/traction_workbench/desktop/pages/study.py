@@ -170,6 +170,7 @@ class StudyPage(QWidget):
         self.refine_design = _button(form, tr("다음 경계 후보 추가", "Add next boundary case"), self._add_boundary)
         self.cover_regen = _button(form, tr("미시험 회생점 추가", "Add untested regen points"), self._cover_regen)
         self.secondary = _button(form, "", self.secondary_action)
+        self.pulse_btn = _button(form, tr("선택 후보 전압 센서 펄스 시험", "Test voltage sensor pulse"), self._voltage_pulse)
         self.edit_points = _button(
             form,
             tr("고정 운전점과 목적", "Fixed points and objectives"),
@@ -474,22 +475,35 @@ class StudyPage(QWidget):
                                      tr(" · 현재 조건으로 계산하세요.", " · Evaluate the updated comparison."))
         self._perform(extend)
 
-    def export_trajectory(self, path=None):
+    def _voltage_pulse(self):
+        def run():
+            pulse = editors.sensor_pulse_input(self)
+            if pulse is not None:
+                self.export_trajectory(sensor_pulse=pulse)
+        self._perform(run)
+
+    def export_trajectory(self, path=None, *, sensor_pulse=None):
         from ...studies.system_design import candidate_trajectory
-        child = candidate_trajectory(self.study, self.target.currentData(), self.fault_point.currentData())
+        parent = self.study
+        source = parent.latest("system")
+        candidate, point = self.target.currentData(), self.fault_point.currentData()
+        child = candidate_trajectory(parent, candidate, point, sensor_pulse=sensor_pulse)
         if path is None:
             path, _ = QFileDialog.getSaveFileName(self, tr("후보의 고장 파형 연구 저장", "Save candidate fault trajectory"),
-                                                  "candidate" + SUFFIX, "Engineering study (*.twb-study.json)")
+                                                  ("sensor-pulse" if sensor_pulse is not None else "candidate") + SUFFIX, "Engineering study (*.twb-study.json)")
         if not path:
             return
         def compute(progress):
             progress(0, tr("선택한 설계와 초기조건으로 재계산", "Replaying candidate and its initial condition"))
-            child.run("protection")
+            run = child.run("protection")
             child.save(path, create=True)
-            return path
+            return str(path), (view(run)["summary"] if sensor_pulse is not None else "")
+        def show_saved(saved):
+            if (self.study is parent and self.kind == "system" and parent.latest("system") is source and
+                    self.target.currentData() == candidate and self.fault_point.currentData() == point and not parent.impact(source)):
+                self.next_action.setText(tr("파형 연구 저장 · ", "Trajectory saved · ") + " · ".join(filter(None, saved)))
         self.win.runner.run("system_trajectory", tr("후보 고장 파형", "Candidate trajectory"), compute,
-                            lambda saved: self.next_action.setText(tr("파형 연구 저장 · ", "Trajectory saved · ") + str(saved)),
-                            on_error=lambda msg, tb: self.show_error(msg))
+                            show_saved, on_error=lambda msg, tb: self.show_error(msg))
 
     def _edit_offer(self):
         from .offer_editor import edit_offer
@@ -688,6 +702,7 @@ class StudyPage(QWidget):
         self.tabs.setTabVisible(1, self.kind not in ("offer", "system"))
         self.system_table.setVisible(self.kind == "system" and run is not None)
         self.fault_point.setVisible(False)
+        self.pulse_btn.setVisible(False)
         self.fresh_faults.setVisible(bool(self.kind == "system" and body.get("fault") and run))
         receipt = self.study.last_execution
         archived = bool(run and receipt.get("run") != run["id"])
@@ -958,6 +973,8 @@ class StudyPage(QWidget):
         cases = fault_cases(candidate, run["result"]["fault_condition"])
         point = self.fault_point.currentData()
         self.secondary.setEnabled(bool(cases.get(point, {}).get("scenario")) and not self._changes[run["id"]])
+        self.pulse_btn.setVisible(bool(cases.get(point, {}).get("scenario")))
+        self.pulse_btn.setEnabled(self.secondary.isEnabled())
         self._evidence_rows = [r for r in self._system_evidence.get(index, [])
                                if r["path"][2:4] != ["fault", "cases"] or r["path"][4] == point]
         with QSignalBlocker(self.evidence):

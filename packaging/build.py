@@ -90,8 +90,19 @@ def verify_fault_coverage(cli: Path, run, work: Path) -> dict:
     if (refined["next_tests"] or edge["low_consecutive_samples"] != 4 or edge["high_consecutive_samples"] != 5
             or edge["low"][1] != "PASS" or edge["high"][1] != "FAIL"):
         raise RuntimeError("The frozen optimizer missed the adjacent passing and failing debounce counts")
+    pulses = {}
+    for name, expected in (("B", True), (edge["low"][2], False)):
+        path = work / f"pulse-{len(pulses)}.twb-study.json"
+        run("trajectory", str(study), name, str(path), "--line", "HIGH", "--sensor-pulse", "170", ".25", "-1")
+        record = json.loads(path.read_text(encoding="utf-8"))["runs"][-1]
+        observation = record["result"]["sensor_pulse"]
+        reproduced = json.loads(run("replay", str(path), record["id"]))
+        if (observation["status"] != "OBSERVED" or observation["detected"] != expected
+                or observation["bridge_changed"] != expected or not reproduced["identical_record"]):
+            raise RuntimeError("The frozen voltage-pulse study failed the detection, physical-state or replay check")
+        pulses[name] = {"observation": observation, "replay": reproduced}
     return {"limit_V": limit, "peaks_V": peaks, "joint": row["status"], "limiting_point": "HIGH",
-            "execution": receipt, "replay": replay, "debounce_boundary": edge}
+            "execution": receipt, "replay": replay, "debounce_boundary": edge, "sensor_pulses": pulses}
 
 
 def verify_system_selection(cli: Path, out: Path, env: dict) -> None:

@@ -480,7 +480,7 @@ def test_system_editor_switching_model_and_electrical_angle_roundtrip(win):
     assert reopened.body["fault"]["match_torque_Nm"] == 2
 
 
-def test_extend_fault_coverage_from_native_worker_and_reopen_selected_waveform(win, tmp_path):
+def test_extend_fault_coverage_from_native_worker_and_reopen_selected_waveform(win, tmp_path, monkeypatch):
     import json
     from PySide6.QtCore import QTimer
     from traction_workbench.desktop.pages.system_editor import SystemEditor
@@ -523,3 +523,18 @@ def test_extend_fault_coverage_from_native_worker_and_reopen_selected_waveform(w
     low = page.study.latest("system")["result"]["candidates"][0]["fault"]["cases"]["LOW"]
     assert saved.latest("protection")["result"]["metrics"]["v_dc_max_V"] == low["fine"]["peak_V"]
     assert "LOW" in saved.tasks["protection"]["basis"]
+    pulse_file = tmp_path / "closed-contactor.twb-study.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(pulse_file), ""))
+    def enter_pulse():
+        from PySide6.QtWidgets import QLineEdit
+        dialog = QApplication.activeModalWidget()
+        for field, value in zip(dialog.findChildren(QLineEdit), ("170", ".55", "-1"), strict=True):
+            field.setText(value)
+        dialog.accept()
+    assert page.pulse_btn.isVisible() and page.pulse_btn.isEnabled()
+    QTimer.singleShot(0, enter_pulse)
+    page.pulse_btn.click()
+    drain(lambda: pulse_file.is_file() and not win.runner.busy())
+    result = Study.load(pulse_file).latest("protection")["result"]
+    assert result["sensor_pulse"]["detected"] and result["sensor_pulse"]["bridge_changed"]
+    assert "실제 브리지 전환" in page.next_action.text()

@@ -85,6 +85,8 @@ FSR마다 FDTI·FRTI·FHTI가 FTTI 예산과 같은 축에 그려집니다.
 
 ## 실행 (Windows)
 
+`local/engineering-study`에 푸시하면 GitHub Actions가 Windows 실행판을 자동으로 만듭니다. **Actions → build**에서 해당 커밋의 실행을 열어 하단의 **Artifacts**를 확인하세요.
+
 1. `TractionWorkbench-<버전>-windows-x64.zip`을 받습니다 — GitHub **Actions → build → Artifacts**
    (`TractionWorkbench-windows-x64`) 또는 `v*` 태그를 올리면 자동 생성되는 **Releases**.
 2. 압축을 풀고 `TractionWorkbench\TractionWorkbench.exe`를 실행합니다. 설치·관리자 권한이 필요 없습니다(휴대용 폴더).

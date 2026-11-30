@@ -411,6 +411,12 @@ def test_system_selection_from_current_rfq_runs_in_real_worker_and_reopens(win, 
     assert page.system_table.item(1, 1).text() == "FAIL"
     assert page.system_table.item(1, 2).text().strip(" ·")
     assert not page.secondary.isEnabled()
+    page.system_table.setCurrentCell(1, 0)
+    assert page.target.currentData() == "10 A design"
+    assert page.evidence.item(0, 0).text().startswith("10 A design")
+    assert "candidates → 1" in page.details.toPlainText() and '"FAIL"' in page.details.toPlainText()
+    page.target.setCurrentIndex(0)
+    assert page.system_table.currentRow() == 0 and "candidates → 0" in page.details.toPlainText()
     path = tmp_path / "selected.twb-study.json"
     assert page.save_study(path)
     saved = Study.load(path)

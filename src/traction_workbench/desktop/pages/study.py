@@ -130,6 +130,7 @@ class StudyPage(QWidget):
         self.kind = "offer"
         self.file_path = None
         self._shown = None
+        self._evidence_rows = []
         self._restoring = False
         self._generation = 0
         self.chart = None
@@ -210,7 +211,7 @@ class StudyPage(QWidget):
         self.system_table = _table([tr("설계", "Design"), tr("고객 요구", "RFQ"), tr("고장 시 전압", "Fault voltage"),
                                     tr("피크 (V)", "Peak (V)"), tr("전압 여유 (V)", "Margin (V)"), tr("검토 범위 종합", "Combined")])
         self.system_table.setMaximumHeight(190)
-        self.system_table.cellClicked.connect(lambda i, _: self.target.setCurrentIndex(i))
+        self.system_table.currentCellChanged.connect(lambda row, *_: self._select_system_row(row))
         fl.addWidget(self.system_table)
         self.evidence = _table([tr("근거", "Evidence"), tr("관측값", "Observed value")])
         fl.addWidget(self.evidence, 3)
@@ -290,7 +291,7 @@ class StudyPage(QWidget):
         self.question.textChanged.connect(lambda: self._edit_question(self.question.toPlainText()))
         self.reason.textChanged.connect(self._note_changed)
         self.target.currentIndexChanged.connect(self._enable_continue)
-        self.target.currentIndexChanged.connect(self._trajectory_available)
+        self.target.currentIndexChanged.connect(self._show_system_candidate)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.graph_metric.currentIndexChanged.connect(self._plot)
         self.history.cellClicked.connect(self._inspect_history)
@@ -671,6 +672,7 @@ class StudyPage(QWidget):
                                  tr("같은 요구로 대안 비교", "Compare designs for this requirement"))
         self.query.setVisible(self.kind == "requirement")
         self.answer_btn.setVisible(self.kind == "requirement")
+        self._evidence_rows = []
         self.evidence.clearContents()
         self.evidence.setRowCount(0)
         self.details.clear()
@@ -686,7 +688,9 @@ class StudyPage(QWidget):
             self.next_action.setText(
                 (tr("재계산 필요 · ", "Re-evaluate · ") + ", ".join(changes[:4])) if changes else v["next"]
             )
-            _rows(self.evidence, [(r["label"], evidence_text(r)) for r in v["rows"]])
+            if self.kind != "system":
+                self._evidence_rows = v["rows"]
+                _rows(self.evidence, [(r["label"], evidence_text(r)) for r in self._evidence_rows])
             for target in choices_for(run):
                 self.target.addItem(LABELS.get(target, target), target)
             options = self.study.current_choices(run["id"])
@@ -736,7 +740,9 @@ class StudyPage(QWidget):
                         values.append((c["name"], c["nominal"], ch.get("line_id","") + " · " + ch.get("label",""),
                                        ch.get("actual"), ch.get("limit"), ch.get("unit")))
                 self.system_table.setHorizontalHeaderLabels(headers)
-                _rows(self.system_table, values)
+                with QSignalBlocker(self.system_table):
+                    _rows(self.system_table, values)
+                self._show_system_candidate()
                 obs = tr("검토 조건을 충족한 후보", "Candidates meeting the selected conditions") + " · " + (", ".join(result["passing"]) or "—")
             elif self.kind == "offer":
                 obs = v.get("observation") or result["rfq_id"]
@@ -775,7 +781,7 @@ class StudyPage(QWidget):
     def _inspect_evidence(self, row, *_):
         if self._shown is None or row < 0:
             return
-        rows = view(self._shown)["rows"]
+        rows = self._evidence_rows
         if row >= len(rows):
             return
         p = rows[row]["path"]
@@ -864,13 +870,28 @@ class StudyPage(QWidget):
         parts.append("<p>SHA-256 · " + e(r["id"]) + "</p>")
         self.impact_text.setHtml("".join(parts))
 
-    def _trajectory_available(self, *_):
+    def _select_system_row(self, row):
+        if self.kind == "system" and 0 <= row < self.target.count():
+            self.target.setCurrentIndex(row)
+
+    def _show_system_candidate(self, *_):
         if self.kind != "system":
             return
         run = self._shown
-        name = self.target.currentData()
-        row = next((c for c in run["result"]["candidates"] if c["name"] == name), {}) if run else {}
-        self.secondary.setEnabled(bool((row.get("fault") or {}).get("scenario")) and not self._changes.get(run["id"], []) if run else False)
+        index = self.target.currentIndex()
+        candidates = run["result"]["candidates"] if run else []
+        if index < 0 or index >= len(candidates):
+            self.secondary.setEnabled(False)
+            return
+        candidate = candidates[index]
+        self.secondary.setEnabled(bool((candidate["fault"] or {}).get("scenario")) and not self._changes[run["id"]])
+        with QSignalBlocker(self.system_table):
+            self.system_table.selectRow(index)
+        self._evidence_rows = [r for r in view(run)["rows"] if r["path"][:2] == ["candidates", index]]
+        with QSignalBlocker(self.evidence):
+            _rows(self.evidence, [(r["label"], evidence_text(r)) for r in self._evidence_rows])
+            self.evidence.selectRow(0)
+        self._inspect_evidence(0)
 
     def _enable_continue(self):
         show = self.kind == "experiment" and self._shown is not None

@@ -76,6 +76,33 @@ def test_invalid_point_selections_rejected(points):
         sd.compare(spec, builtin_project())
 
 
+def test_refinement_stops_between_adjacent_real_monitor_counts_and_names_the_phase_test(tmp_path):
+    spec = design()
+    spec["fault"].pop("line_id")
+    spec["fault"]["line_ids"] = ["LOW", "HIGH"]
+    spec["candidates"].append({**spec["candidates"][0], "name": "B", "debounce_ms": .2})
+    study = Study(builtin_project())
+    study.set_task("system", spec)
+    first = study.run("system")
+    assert first["result"]["next_tests"][0]["test_value"] == pytest.approx(.3125)
+    middle = sd.add_next_test(study, 0)
+    updated = study.run("system")
+    assert study.last_execution["computed_fault_cases"] == [[middle,"LOW"],[middle,"HIGH"]]
+    result = updated["result"]
+    assert not result["next_tests"]
+    edge, = result["resolved_debounce_intervals"]
+    assert edge["period_ms"] == pytest.approx(.1)
+    assert edge["low"] == [.3125, "PASS", middle] and edge["high"] == [.425, "FAIL", "A"]
+    assert (edge["low_consecutive_samples"], edge["high_consecutive_samples"]) == (4, 5)
+    assert "ADC" in view(updated)["next"] and "4회 PASS, 5회 FAIL" in view(updated)["next"]
+    path = tmp_path / "resolved.twb-study.json"
+    study.save(path)
+    opened = Study.load(path)
+    assert opened.latest("system") == updated and "4회 PASS, 5회 FAIL" in html_report(opened)
+    with pytest.raises(InputValidationError):
+        sd.add_next_test(opened, 0)
+
+
 def test_ambiguous_selection_rejected_and_regen_detection_uses_signed_physical_ports():
     spec = design()
     spec["fault"]["line_ids"] = ["HIGH"]

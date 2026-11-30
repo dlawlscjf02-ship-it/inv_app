@@ -33,6 +33,14 @@ from ...errors import InputValidationError
 
 SW_KINDS = ("torque_monitor", "current_plausibility", "overcurrent_sw", "overvoltage_sw", "undervoltage_sw",
             "position_los", "command_timeout")
+DEBOUNCE_TOLERANCE_S = 1e-12
+
+
+def debounce_activations(debounce_s, period_s):
+    """The first violating activation credits one period, including when debounce is zero."""
+    return max(1, math.ceil((debounce_s - DEBOUNCE_TOLERANCE_S) / period_s))
+
+
 HW_KINDS = ("overcurrent_hw", "overvoltage_hw", "desat", "gate_uvlo", "watchdog")
 REACTIONS = ("safe_state", "asc_low", "asc_high", "six_switch_off", "torque_zero", "report_only")
 BRIDGE_REACTIONS = ("asc_low", "asc_high", "six_switch_off")

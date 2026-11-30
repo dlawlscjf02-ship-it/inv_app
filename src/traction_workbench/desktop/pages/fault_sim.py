@@ -670,12 +670,12 @@ class FaultSimPage(QWidget):
             "undetected faults."))
         v.addWidget(self.case_tabs, 1)
         v.addWidget(ConceptNote(tr(
-            "<b>정적 검토</b>는 선언된 데이터끼리의 일관성(ASIL 상속, FDTI+FRTI ≤ FTTI, 큰 계단 고장의 검출 지연 상한 = 주기 + 디바운스 + "
-            "센서 지연 ≤ FDTI 예산, 반응 경로 지연 + 전략의 시간 부분 ≤ FRTI 예산, 잠재 고장 시험, 선언된 공통 원인)을 봅니다. "
+            "<b>정적 검토</b>는 선언된 데이터끼리의 일관성(ASIL 상속, FDTI+FRTI ≤ FTTI, ADC·감시 주기와 연속 위반 표본 수에 따른 "
+            "검출 지연 범위와 FDTI 예산, 반응 경로 지연 + 전략의 시간 부분 ≤ FRTI 예산, 잠재 고장 시험, 선언된 공통 원인)을 봅니다. "
             "<b>검증 매트릭스</b>는 대표 시나리오를 이 설계 하나로 실행해 요구 × 시나리오 판정을 모읍니다 — PASS는 그 궤적들에 대한 진술, "
             "FAIL은 재현 가능한 반례입니다. 보고서는 두 결과와 설계 변형·요구·전략·공통 원인·한계를 한 HTML 파일로 묶습니다.",
             "The <b>static review</b> checks the declared data against each other (ASIL inheritance, FDTI + FRTI ≤ FTTI, "
-            "the detection latency bound of a gross step fault = period + debounce + sensor delay ≤ the FDTI budget, "
+            "ADC and monitor clock phasing, consecutive samples and detection bounds against the FDTI budget, "
             "path delay + the timed part of a strategy ≤ the FRTI budget, latent tests, declared common causes). The "
             "<b>verification matrix</b> runs the catalog scenarios on this one design and collects requirement x "
             "scenario verdicts — a PASS is a statement about those trajectories, a FAIL a reproducible "
@@ -953,11 +953,15 @@ class FaultSimPage(QWidget):
         for i, r in enumerate(res["latency"]):
             hi, lo, bud = r["detection_s"], r.get("detection_min_s"), r["fdti_budget_s"]
             span = ms(hi) if lo is None or hi is None or abs(hi - lo) < 1e-12 else f"{ms(lo)}…{ms(hi)}"
+            if hi is None and lo is not None:
+                span = f"≥ {ms(lo)} · " + tr("상한 미확정", "upper open")
             rows.append((r["fsr"], r["mechanism"], tr(KIND_KO.get(r["kind"], r["kind"]), r["kind"]), r["path"],
                          span, ms(r["path_delay_s"]), ms(bud), r["detection_basis"]))
-            if hi is not None and bud is not None:
-                cols[(i, 4)] = (VCOLOR["OK"] if hi <= bud + 1e-12 else
-                                VCOLOR["INCONSISTENT"] if lo is not None and lo > bud + 1e-12 else VCOLOR["WARNING"])
+            if bud is not None:
+                if lo is not None and lo > bud + 1e-12:
+                    cols[(i, 4)] = VCOLOR["INCONSISTENT"]
+                elif hi is not None:
+                    cols[(i, 4)] = VCOLOR["OK"] if hi <= bud + 1e-12 else VCOLOR["WARNING"]
         self.t_lat.set_rows(rows, colors=cols)
         c = res["counts"]
         self.case_state.setText(tr(f"정적 검토: 모순 {c['INCONSISTENT']} · 누락 {c['MISSING']} · 경고 {c['WARNING']} · 참고 "

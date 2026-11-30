@@ -590,16 +590,21 @@ def safety_case_insight(review: dict | None, matrix: dict | None = None) -> Insi
         budgets.setdefault(r["fsr"], (r.get("fdti_budget_s"), r.get("frti_budget_s")))
     s3 = ins.section(tr("검출 지연 범위 (선언된 매개변수, 큰 계단 고장)", "detection latency bounds (declared parameters, "
                                                                 "gross step fault)"),
-                     tr("디바운스 + 센서 지연(+ 시간 제한) … 여기에 태스크 주기 하나(+ 창 지연)까지. 최소가 예산을 넘으면 모순, 최대만 "
-                        "넘으면 고장 시점에 따라 늦음(경고). 경계 근처 고장은 더 늦게 검출됩니다(캠페인).",
-                        "debounce + sensor delay (+ timeout) … plus up to one task period (+ window delay). The minimum "
-                        "above the budget is a contradiction, only the maximum a warning (the fault instant decides). "
-                        "A marginal fault is detected later (campaign)."))
+                     tr("지속된 계단 입력에 대해 ADC 변환과 감시 태스크의 위상, 연속 위반 표본 수, 신호 경로 지연을 확인합니다. "
+                        "문턱 도달 전까지의 시간과 실제 반응은 고장 파형에서 확인하세요.",
+                        "For a persistent step, inspect conversion and monitor timing, consecutive samples and signal delay. "
+                        "Check time to threshold and physical response in the fault trajectory."))
     for r in review.get("latency") or []:
         hi, lo, bud = r["detection_s"], r.get("detection_min_s", r["detection_s"]), r["fdti_budget_s"]
-        level = ("ok" if hi is None or bud is None or hi <= bud + 1e-12 else
-                 "bad" if lo is not None and lo > bud + 1e-12 else "warn")
-        span = _ms(hi) if lo is None or abs(hi - lo) < 1e-12 else f"{_ms(lo)} … {_ms(hi)}"
+        level = "warn"
+        if bud is not None and lo is not None and lo > bud + 1e-12:
+            level = "bad"
+        elif hi is not None and bud is not None and hi <= bud + 1e-12:
+            level = "ok"
+        if hi is None and lo is not None:
+            span = f"≥ {_ms(lo)} · " + tr("상한 미확정", "upper open")
+        else:
+            span = _ms(hi) if lo is None or abs(hi - lo) < 1e-12 else f"{_ms(lo)} … {_ms(hi)}"
         s3.add(f"{esc(r['fsr'])} / <b>{esc(r['mechanism'])}</b>: {span} "
                + tr(f"(FDTI 예산 {_ms(bud)})", f"(FDTI budget {_ms(bud)})"), level, esc(r["detection_basis"]))
     if rows:

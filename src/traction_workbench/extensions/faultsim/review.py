@@ -13,9 +13,9 @@ Every finding names the element, the check, a status and why:
                 resource removing every mechanism of an FSR);
   NOTE          information (an unallocated mechanism, a declared-only attribute).
 
-The latency figures are BOUNDS from the declared parameters for a gross step fault: a software mechanism detects it
-between debounce + sensor delay (the fault just before a task activation) and that plus one task period (just after
-it), a hardware comparator after its filter + sensor delay.  Only the lower bound above the FDTI budget is a
+The latency bounds apply to a persistent gross step. The digital path converts on the ADC clock and checks on
+the specified monitor clock and phase. The first violating activation counts toward debounce. The analog
+comparators use their own glitch filter. Only the lower bound above the FDTI budget is a
 contradiction (every such fault is detected too late); the upper bound above it depends on the fault instant (a
 warning).  For a reaction strategy the time before its final step (declared exits: time values exactly, ramps at
 least their ramp time, other exits up to their maximum time) is compared with the FRTI budget as a warning only - the
@@ -26,9 +26,14 @@ not the product.
 
 from __future__ import annotations
 
+import math
+from fractions import Fraction
+
+from ...errors import InputValidationError
 from .configure import mechanisms_from, paths_from, policy_from, sensors_from
+from .engine import ROLE_DEFAULTS
 from .labels import exit_label, reaction_label
-from .protection import BRIDGE_REACTIONS
+from .protection import BRIDGE_REACTIONS, debounce_activations
 from .safety import ASIL_LEVELS, requirements_from_dict
 from .strategy import MEASURED_EXITS, action_kind, strategies_from
 
@@ -37,11 +42,9 @@ RANK = {INCONSISTENT: 4, MISSING: 3, WARNING: 2, NOTE: 1, OK: 0}
 _ASIL_ORDER = {a: i for i, a in enumerate(ASIL_LEVELS)}
 
 # the sensor role each mechanism kind reads (its conversion delay adds to the detection latency)
-_READS = {"torque_monitor": "current_mon_a", "current_plausibility": "current_mon_a", "overcurrent_sw": "current_mon_a",
-          "overvoltage_sw": "vdc_monitor", "undervoltage_sw": "vdc_monitor", "position_los": "position_monitor",
-          "overcurrent_hw": "current_hw_a", "overvoltage_hw": "vdc_hw"}
-_ROLE_DEFAULTS = {"current_hw_a": "current_a", "current_mon_a": "current_a", "position_monitor": "position_control",
-                  "vdc_monitor": "vdc_control", "vdc_hw": "vdc_control"}
+_CURRENTS = ("current_mon_a", "current_mon_b", "current_mon_c")
+_DIGITAL_INPUTS = {"current_plausibility": _CURRENTS, "overcurrent_sw": _CURRENTS,
+                   "overvoltage_sw": ("vdc_monitor",), "undervoltage_sw": ("vdc_monitor",)}
 
 
 def _f(status, element, check, detail, **kw) -> dict:
@@ -52,18 +55,23 @@ def _ms(s) -> str:
     return "-" if s is None else f"{s * 1e3:.4g} ms"
 
 
-def detection_latency(mech, sensors: dict, roles: dict) -> tuple[float | None, str, float | None]:
+def _adc_to_monitor(adc_s, period_s, phase):
+    """Range from a step to the first monitor reading it, on two periodic clocks with ADC first at a tie."""
+    adc, monitor = Fraction(str(adc_s)), Fraction(str(period_s))
+    # Waiting from an ADC edge to the next monitor edge takes values separated by this common interval.
+    spacing = adc / (monitor / adc).denominator
+    first = (Fraction(str(phase)) * monitor) % spacing
+    # A step just after a conversion also waits up to one ADC period for the next conversion.
+    return float(first), float(adc + first + monitor - spacing)
+
+
+def detection_latency(mech, sensors: dict, roles: dict, adc_period_s=None) -> tuple[float | None, str, float | None]:
     """Detection latency bounds for a gross step fault (seconds): (upper bound, how it is composed, lower bound)."""
     P = mech.params
-    role = _READS.get(mech.kind)
-    sen = None
-    if role:
-        sen = sensors.get(roles.get(role) or roles.get(_ROLE_DEFAULTS.get(role, ""), ""))
-    d_sen = sen.delay_s if sen is not None else 0.0
     if mech.hardware:
         if mech.kind == "watchdog":
             t = float(P.get("timeout_s", 0.0))
-            return t, f"watchdog timeout {_ms(t)}", t
+            return t, f"watchdog timeout {_ms(t)} from the last alive indication", t
         if mech.kind == "gate_uvlo":
             t = float(P.get("delay_s", 2e-6))
             return t, f"report delay {_ms(t)}", t
@@ -71,25 +79,49 @@ def detection_latency(mech, sensors: dict, roles: dict) -> tuple[float | None, s
             t = float(P.get("turnoff_s", 2e-6))
             return t, f"desaturation turn-off {_ms(t)}", t
         f = float(P.get("filter_s", 0.0))
-        return f + d_sen, f"glitch filter {_ms(f)} + sensor delay {_ms(d_sen)}", f + d_sen
-    per = float(mech.period_s or 0.0)
+        return f, f"analog threshold crossing plus glitch filter {_ms(f)}", f
+    per = mech.period_s
     deb = float(P.get("debounce_s", 0.0) or 0.0)
-    extra, why, window = 0.0, "", 0.0
-    if mech.kind == "torque_monitor":
-        window = float(P.get("delay_s", 0.0) or 0.0)       # the window follows a request change this much later
-        why = f" (+ window delay allowance {_ms(window)} after a request change)"
+    count = debounce_activations(deb, per)
+    span = (count - 1) * per
+    unit = "activation" if count == 1 else "activations"
+    why = f"{count} consecutive monitor {unit}, first to last {_ms(span)} at period {_ms(per)}"
+
+    def sensor(role):
+        return sensors.get(roles.get(role) or roles.get(ROLE_DEFAULTS.get(role, ""), ""))
+
     if mech.kind == "command_timeout":
-        extra = float(P.get("timeout_s", 0.0))
-        why = f" + timeout {_ms(extra)}"
-    if mech.kind == "position_los" and sen is not None and sen.los_detect_s:
-        extra = float(sen.los_detect_s)
-        why = f" + converter loss-of-signal detection {_ms(extra)}"
-    lo = deb + d_sen + extra
-    return (lo + per + window, f"debounce {_ms(deb)} + sensor delay {_ms(d_sen)}{why} + up to one task period "
-                               f"{_ms(per)}", lo)
+        timeout = float(P["timeout_s"])
+        return timeout + span + per, f"from last command timestamp with timeout {_ms(timeout)}, {why}", timeout + span
+    if mech.kind == "position_los":
+        position = sensor("position_monitor")
+        if position is None or position.los_detect_s is None:
+            return None, "position converter loss-of-signal flag timing is missing", None
+        lo = position.los_detect_s + span
+        return lo + per, f"converter loss-of-signal flag after {_ms(position.los_detect_s)}, {why}", lo
+    window = 0.0
+    if mech.kind == "torque_monitor":
+        reads = (*(_CURRENTS if P.get("three_sensors") else _CURRENTS[:2]), "position_monitor")
+        window = float(P.get("delay_s", 0.0))
+        why += f", request-change window allowance {_ms(window)}"
+    else:
+        reads = _DIGITAL_INPUTS[mech.kind]
+    inputs = [sensor(role) for role in reads]
+    if any(s is None for s in inputs):
+        return None, why + ", required digital input is missing", span
+    if adc_period_s is None:
+        return None, why + ", ADC conversion period is missing", span
+    if not math.isfinite(adc_period_s) or adc_period_s <= 0:
+        raise InputValidationError("The ADC conversion period must be finite and positive", field="adc_period_s")
+    earliest, latest = _adc_to_monitor(adc_period_s, per, mech.phase)
+    # A step in the sensor's own output can bypass physical-signal transport delay.
+    transport = max(s.delay_s for s in inputs)
+    why += (f", step to first observation {_ms(earliest)} ... {_ms(latest)} "
+            f"(ADC {_ms(adc_period_s)}, monitor phase {mech.phase:g}), digital transport up to {_ms(transport)}")
+    return span + latest + transport + window, why, span + earliest
 
 
-def review_section(data: dict, independence: dict | None = None) -> dict:
+def review_section(data: dict, independence: dict | None = None, *, adc_period_s=None) -> dict:
     """Findings of the static review of one ``fault_sim`` section (see the module note)."""
     out = []
     reqs = requirements_from_dict(data.get("requirements") or {})
@@ -155,23 +187,27 @@ def review_section(data: dict, independence: dict | None = None) -> dict:
                 continue
             if not spec.enabled:
                 out.append(_f(WARNING, el, "allocated mechanisms", f"{m} is allocated but disabled"))
-            lat, how, lat_lo = detection_latency(spec, sensors, roles)
+                lat, how, lat_lo = None, "disabled mechanism cannot detect the fault", None
+            else:
+                lat, how, lat_lo = detection_latency(spec, sensors, roles, adc_period_s)
             path = paths.get(spec.path)
             p_del = path.delay_s if path else 0.0
             row = {"fsr": el, "mechanism": m, "kind": spec.kind, "path": spec.path, "detection_s": lat,
                    "detection_min_s": lat_lo, "detection_basis": how, "path_delay_s": p_del,
                    "fdti_budget_s": f.fdti_budget_s, "frti_budget_s": f.frti_budget_s}
             latency_rows.append(row)
-            if f.fdti_budget_s is not None and lat is not None:
+            if f.fdti_budget_s is not None:
                 b = f.fdti_budget_s + 1e-12
-                if lat_lo > b:
+                if lat_lo is not None and lat_lo > b:
                     out.append(_f(INCONSISTENT, f"{el}/{m}", "detection latency vs FDTI budget",
                                   f"gross step fault: detected no earlier than {_ms(lat_lo)} ({how}) > FDTI budget "
                                   f"{_ms(f.fdti_budget_s)} - every such fault is detected too late"))
+                elif lat is None:
+                    out.append(_f(MISSING, f"{el}/{m}", "detection latency vs FDTI budget", how))
                 elif lat > b:
                     out.append(_f(WARNING, f"{el}/{m}", "detection latency vs FDTI budget",
-                                  f"gross step fault: {_ms(lat_lo)} ... {_ms(lat)} ({how}); above the FDTI budget "
-                                  f"{_ms(f.fdti_budget_s)} when the fault falls just after a task activation"))
+                                  f"gross step fault: {_ms(lat_lo)} ... {_ms(lat)} ({how}); FDTI budget "
+                                  f"{_ms(f.fdti_budget_s)} may be exceeded depending on timing and sensor delays"))
                 else:
                     out.append(_f(OK, f"{el}/{m}", "detection latency vs FDTI budget",
                                   f"gross step fault: <= {_ms(lat)} ({how}) <= FDTI budget {_ms(f.fdti_budget_s)}"))

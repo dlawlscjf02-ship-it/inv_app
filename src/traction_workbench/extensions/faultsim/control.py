@@ -136,6 +136,10 @@ class ReferenceTable:
 
 # --------------------------------------------------------------------------------------------------- controller
 
+def update_period_s(fsw_Hz, updates_per_period):
+    return 1.0 / (fsw_Hz * updates_per_period)
+
+
 @dataclass
 class ControlConfig:
     fsw_Hz: float
@@ -175,7 +179,7 @@ class ControlConfig:
 
     @property
     def Ts(self) -> float:
-        return 1.0 / (self.fsw_Hz * self.updates_per_period)
+        return update_period_s(self.fsw_Hz, self.updates_per_period)
 
 
 @dataclass

@@ -38,7 +38,7 @@ from .control import CommandPath, ControlConfig, Controller, ReferenceTable
 from .plant import (E_BAT, E_BLEED, E_CU, E_INV, E_MECH, ID, IQ, PHASES, TH, VDC, WM, DcParams, ExternalEvent,
                     LegCommand, MachineParams, OutOfModel, Plant, ShootThrough, integrate, phase_currents)
 from .labels import exit_label, fault_text, reaction_label
-from .protection import (BRIDGE_REACTIONS, REACTIONS, Detection, MechanismState, PathSpec, ResourceBook,
+from .protection import (BRIDGE_REACTIONS, DEBOUNCE_TOLERANCE_S, REACTIONS, Detection, MechanismState, PathSpec, ResourceBook,
                          SafeStatePolicy, torque_window)
 from .sensors import make_sensor, unwrap_delta
 from .strategy import MEASURED_EXITS, StrategySpec, action_kind
@@ -1083,7 +1083,7 @@ class _Sim:
         if viol:
             m.count_s += spec.period_s
             m.cleared_since = None
-            if not m.tripped and m.count_s >= float(P.get("debounce_s", 0.0)) - 1e-12:
+            if not m.tripped and m.count_s >= float(P.get("debounce_s", 0.0)) - DEBOUNCE_TOLERANCE_S:
                 m.tripped, m.t_trip = True, t
                 self.request(t, m, detail)
         else:

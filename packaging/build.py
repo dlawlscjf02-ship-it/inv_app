@@ -78,8 +78,20 @@ def verify_fault_coverage(cli: Path, run, work: Path) -> dict:
     replay = json.loads(run("replay", str(study), joint["id"]))
     if not (peaks["LOW"] < limit < peaks["HIGH"] and replay["identical_record"] and replay["equal_observations"]):
         raise RuntimeError("A fresh replay failed to reproduce the decision at both operating points")
+    spec = joint["task"]["input"]
+    spec["candidates"].append({**spec["candidates"][0], "name": "B", "debounce_ms": .2})
+    design = work / "changed-design.json"
+    design.write_text(json.dumps(spec), encoding="utf-8")
+    run("run", str(study), "system", "--input", str(design))
+    run("refine", str(study), "0")
+    run("run", str(study), "system")
+    refined = json.loads(study.read_text(encoding="utf-8"))["runs"][-1]["result"]
+    edge, = refined["resolved_debounce_intervals"]
+    if (refined["next_tests"] or edge["low_consecutive_samples"] != 4 or edge["high_consecutive_samples"] != 5
+            or edge["low"][1] != "PASS" or edge["high"][1] != "FAIL"):
+        raise RuntimeError("The frozen optimizer missed the adjacent passing and failing debounce counts")
     return {"limit_V": limit, "peaks_V": peaks, "joint": row["status"], "limiting_point": "HIGH",
-            "execution": receipt, "replay": replay}
+            "execution": receipt, "replay": replay, "debounce_boundary": edge}
 
 
 def verify_system_selection(cli: Path, out: Path, env: dict) -> None:

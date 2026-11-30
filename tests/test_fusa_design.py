@@ -191,7 +191,8 @@ def test_a_reaction_that_names_an_undeclared_strategy_is_refused():
 
 # ------------------------------------------------------------------------------------------------ static review
 def _review(d):
-    return review_section(d, independence_data(d))
+    # The example controller converts once per 10 kHz period.
+    return review_section(d, independence_data(d), adc_period_s=100e-6)
 
 
 def _find(rv, status, check, element=None):
@@ -204,10 +205,11 @@ def test_the_example_design_has_no_contradiction_or_gap_and_names_its_weak_point
     assert rv["counts"]["INCONSISTENT"] == 0 and rv["counts"]["MISSING"] == 0
     assert _find(rv, "WARNING", "latent-fault test", "SM-OVSW")          # no latent test declared on purpose
     assert _find(rv, "WARNING", "bounded step", "ASC_THEN_6SO")          # a measured exit without a maximum time
-    # the latency bound of the torque monitor: period + debounce + sensor delay + window delay
+    # Three 1 ms activations are 2 ms apart from first to last. The aligned monitor can wait
+    # up to 1 ms for a sample; rotor position transport takes 20 µs and the request window allows 1 ms.
     row = next(r for r in rv["latency"] if r["mechanism"] == "SM-TQ")
-    m = next(x for x in FAULT_SIM_EXAMPLE["mechanisms"] if x["id"] == "SM-TQ")
-    assert row["detection_s"] >= (m["period_ms"] + m["params"]["debounce_ms"] + m["params"]["delay_ms"]) * 1e-3
+    assert row["detection_min_s"] == pytest.approx(.002)
+    assert row["detection_s"] == pytest.approx(.00402)
     assert row["detection_s"] <= row["fdti_budget_s"]
     assert [g["sg"] for g in rv["trace"]] == ["SG-01", "SG-02", "SG-03"]
     # budgets that no timing TSR judges on the trajectories are named (FSR-02: component protection, bounds only)
@@ -232,14 +234,16 @@ def test_the_review_finds_contradictions_between_declared_values():
 def test_a_detection_bound_is_a_contradiction_only_when_its_minimum_exceeds_the_budget():
     d = copy.deepcopy(FAULT_SIM_EXAMPLE)
     m = next(x for x in d["mechanisms"] if x["id"] == "SM-TQ")
-    # FDTI budget 20 ms: debounce 19 ms + up to one 1 ms period + 1 ms window delay -> 19 ... 21 ms
+    # Nineteen consecutive 1 ms activations span 18 ms. The last admissible time includes the ADC and window.
     m["params"]["debounce_ms"] = 19.0
     rv = _review(d)
     row = next(r for r in rv["latency"] if r["mechanism"] == "SM-TQ")
-    assert row["detection_min_s"] == pytest.approx(0.019, abs=1e-6) and row["detection_s"] > row["fdti_budget_s"]
+    assert row["detection_min_s"] == pytest.approx(0.018) and row["detection_s"] > row["fdti_budget_s"]
     assert _find(rv, "WARNING", "detection latency vs FDTI budget", "FSR-01/SM-TQ")
     assert not _find(rv, "INCONSISTENT", "detection latency vs FDTI budget")
     m["params"]["debounce_ms"] = 20.5
+    assert _find(_review(d), "WARNING", "detection latency vs FDTI budget", "FSR-01/SM-TQ")
+    m["params"]["debounce_ms"] = 21.5
     assert _find(_review(d), "INCONSISTENT", "detection latency vs FDTI budget", "FSR-01/SM-TQ")
 
 

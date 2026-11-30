@@ -169,11 +169,15 @@ def safety_case_html(data: dict, *, project: dict, code: dict, changes: list | N
                         [(_tag(f["status"]), _e(f["element"]), _e(f["check"]), _e(f["detail"]))
                          for f in review["findings"] if f["status"] != "OK"]))
         P.append("<h3>검출 지연 범위 (큰 계단 고장 기준, 선언된 매개변수)</h3>")
-        P.append("<p class='meta'>최소 = 디바운스 + 센서 지연(+ 시간 제한), 최대 = 여기에 태스크 주기 하나(+ 창 지연). 최소가 FDTI "
-                 "예산을 넘으면 모순, 최대만 넘으면 고장 시점에 따른 경고입니다.</p>")
-        span = lambda r: (_ms(r["detection_s"]) if r.get("detection_min_s") is None or r["detection_s"] is None  # noqa: E731
-                          or abs(r["detection_s"] - r["detection_min_s"]) < 1e-12
-                          else f"{_ms(r['detection_min_s'])} … {_ms(r['detection_s'])}")
+        P.append("<p class='meta'>소프트웨어 감시기는 연속 위반을 처음 읽은 시점에 1회를 셉니다. 표에는 ADC 변환과 감시 태스크의 "
+                 "주기·위상, 입력 지연 및 연속 표본 수를 반영합니다. 지속적인 계단 입력이 보호 문턱을 넘은 때부터의 범위입니다. "
+                 "고장 발생에서 문턱 도달까지 걸리는 시간은 파형에서 확인하세요.</p>")
+
+        def span(r):
+            lo, hi = r.get("detection_min_s"), r["detection_s"]
+            if hi is None and lo is not None:
+                return f"{_ms(lo)} 이상 · 상한 미확정"
+            return _ms(hi) if lo is None or abs(hi - lo) < 1e-12 else f"{_ms(lo)} … {_ms(hi)}"
         P.append(_table(["FSR", "메커니즘", "종류", "경로", "검출", "구성", "경로 지연", "FDTI 예산"],
                         [(_e(r["fsr"]), _e(r["mechanism"]), _e(r["kind"]), _e(r["path"]), span(r),
                           _e(r["detection_basis"]), _ms(r["path_delay_s"]), _ms(r["fdti_budget_s"]))

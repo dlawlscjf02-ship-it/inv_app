@@ -1964,10 +1964,11 @@ def fault_design(body=None, project=None) -> dict:
 
 def fault_review(body=None, project=None) -> dict:
     """Static review of the protection architecture and requirements (with a design variant, ``overrides``)."""
+    from .extensions.faultsim.configure import declared_adc_period
     from .extensions.faultsim.review import review_section
     from .extensions.faultsim.study import independence_data
     data = fault_section(project, (body or {}).get("overrides"))
-    return review_section(data, independence_data(data))
+    return review_section(data, independence_data(data), adc_period_s=declared_adc_period(project or PROJECT))
 
 
 def fault_verification(body=None, project=None) -> dict:
@@ -1993,7 +1994,7 @@ def fault_report(body=None, project=None) -> str:
     from .extensions.faultsim.report import safety_case_html
     from .extensions.faultsim.review import review_section
     from .extensions.faultsim.study import independence_data, precision_notes
-    from .extensions.faultsim.configure import build_setup
+    from .extensions.faultsim.configure import build_setup, declared_adc_period
     b = dict(body or {})
     pr = project or PROJECT
     ov = b.get("overrides")
@@ -2012,7 +2013,7 @@ def fault_report(body=None, project=None) -> str:
             reasons.append("계산 코드")
         matrix = {**matrix, "stale_reasons": reasons}
     return safety_case_html(data, project={"label": pr.label, "digest": pr.digest()}, code=code,
-                            changes=change_rows(base, ov), review=review_section(data, ind),
+                            changes=change_rows(base, ov), review=review_section(data, ind, adc_period_s=declared_adc_period(pr)),
                             matrix=matrix, independence=ind, precision_notes=precision_notes(setup),
                             counterexamples=b.get("counterexamples"))
 

@@ -143,6 +143,20 @@ def _view(run) -> dict:
         if r["next_tests"]:
             t = r["next_tests"][0]
             next_action = f"{t['field']} · {t['low'][0]:g}와 {t['high'][0]:g} 사이의 {t['test_value']:g}에서 같은 요구를 다시 시험하세요."
+        intervals = r.get("resolved_debounce_intervals", [])
+        if intervals:
+            for i, interval in enumerate(intervals):
+                for key, title in (("low", "낮은 설정"), ("high", "높은 설정"), ("period_ms", "감시 주기 (ms)"),
+                                   ("low_consecutive_samples", "낮은 설정의 연속 표본 수"),
+                                   ("high_consecutive_samples", "높은 설정의 연속 표본 수")):
+                    add(f"디바운스 경계 {i+1} · {title}", "resolved_debounce_intervals", i, key)
+            if not r["next_tests"]:
+                it = intervals[0]
+                next_action = (f"{condition['backup']} · {it['period_ms']:g} ms 주기에서 연속 "
+                               f"{it['low_consecutive_samples']}회 {it['low'][1]}, {it['high_consecutive_samples']}회 {it['high'][1]}. "
+                               "다음 시험은 ADC 변환 전후로 고장 시각을 바꿔 실제 검출과 브리지 전환 시간을 기록하세요.")
+                if it["low_consecutive_samples"] == it["high_consecutive_samples"]:
+                    next_action = "같은 연속 표본 수에서 서로 다른 판정이 나왔습니다. 두 후보의 실제 파형과 초기조건을 대조하세요."
         if untested:
             summary += " · 미시험 회생점 " + ", ".join(untested)
             if r["passing"]:

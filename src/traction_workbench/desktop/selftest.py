@@ -302,6 +302,22 @@ def run_self_test(app, out_dir) -> int:
         cnt = (fs.last_review or {}).get("counts") or {}
         check("fault:review", cnt.get("INCONSISTENT") == 0 and cnt.get("MISSING") == 0 and cnt.get("WARNING", 0) >= 1,
               cnt)
+        # A persistent sensor step on either side of the ADC tick can meet or miss the same 415 µs budget.
+        clock_variant = {"mechanisms.SM-OVSW.params.debounce_ms": .425, "requirements.fsr.FSR-02.fdti_budget_ms": .415}
+        clock_review = api.fault_review({"overrides": clock_variant}, win.state.project)
+        timing = next(r for r in clock_review["latency"] if r["mechanism"] == "SM-OVSW")
+        status = next(f["status"] for f in clock_review["findings"] if f["element"] == "FSR-02/SM-OVSW"
+                      and f["check"] == "detection latency vs FDTI budget")
+        measured = []
+        for instant in (1.099, 1.101):
+            trace = api.fault_sim({"speed_rpm": 2000, "torque_Nm": 20, "horizon_ms": 3, "h_max_us": 5,
+                                   "overrides": clock_variant, "faults": [{"kind":"sensor", "t_ms":instant,
+                                   "params":{"target":"vdc_monitor", "mode":"offset", "value":300}}]}, win.state.project)
+            detection = next(e["t"] for e in trace["events"] if e["kind"] == "detection" and e["source"] == "SM-OVSW")
+            measured.append(detection - instant * .001)
+        check("fault:sampled_detection_budget", status == "WARNING" and
+              timing["detection_min_s"] <= measured[0] < timing["fdti_budget_s"] < measured[1] <= timing["detection_s"],
+              {"bounds_s":[timing["detection_min_s"],timing["detection_s"]], "measured_s":measured, "status":status})
         subset = ("step_ok", "false_trip", "cs_offset", "ov_regen", "res_lost", "sw_short")
         for i in range(fs.verif_list.count()):
             it = fs.verif_list.item(i)

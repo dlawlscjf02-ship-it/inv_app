@@ -21,7 +21,7 @@ import math
 from dataclasses import dataclass
 
 from ...errors import InputValidationError
-from .control import ControlConfig, ReferenceTable
+from .control import ControlConfig, ReferenceTable, update_period_s
 from .engine import FAULT_KINDS, FaultSpec, RequestProfile, SimSetup
 from .plant import DcParams, MachineParams
 from .protection import KIND_PARAMS, REACTIONS, MechanismSpec, PathSpec, SafeStatePolicy
@@ -212,6 +212,16 @@ class ProductData:
 _TABLES: dict = {}
 
 
+def _controller_clock(ctrl):
+    return float(ctrl.get("fsw_kHz", 10.0)) * 1e3, int((ctrl.get("timing") or {}).get("updates_per_period") or 1)
+
+
+def declared_adc_period(project):
+    """The plant converts on the control grid. A standalone architecture may lack a declared clock."""
+    ctrl = project.data("controller") if project.has("controller") else {}
+    return update_period_s(*_controller_clock(ctrl)) if ctrl.get("fsw_kHz") is not None else None
+
+
 def _table(drive, speed: float, vdc: float, tmag, twind, limits) -> ReferenceTable:
     """The controller's reference table: the kernel's minimum-current policy under the project's declared limits
     (current, voltage, DC source) at the operating speed and battery voltage - what the drive is set up to deliver."""
@@ -325,9 +335,8 @@ def build_setup(product: ProductData, scenario: dict) -> tuple:
                   charge_accepting=bool(bat.get("charge_accepting", True)))
     ctrl = project.data("controller") if project.has("controller") else {}
     cl = ctrl.get("current_loop") or {}
-    timing = ctrl.get("timing") or {}
     cc = data.get("control") or {}
-    fsw = float(ctrl.get("fsw_kHz", 10.0)) * 1e3
+    fsw, updates = _controller_clock(ctrl)
     w_bw = 2 * math.pi * float(cl.get("bandwidth_Hz", 450.0))
     Ld_des = float(cl.get("Ld_uH", m.Ld * 1e6)) * 1e-6
     Lq_des = float(cl.get("Lq_uH", m.Lq * 1e6)) * 1e-6
@@ -337,7 +346,7 @@ def build_setup(product: ProductData, scenario: dict) -> tuple:
     control = ControlConfig(
         fsw_Hz=fsw, Kp_d=w_bw * Ld_des, Ki_d=w_bw * R_des, Kp_q=w_bw * Lq_des, Ki_q=w_bw * R_des,
         Ld=Ld_des, Lq=Lq_des, psi=psi_des, Rs=R_des, p=m.p,
-        updates_per_period=int(timing.get("updates_per_period") or 1),
+        updates_per_period=updates,
         v_limit_frac=float(cc.get("v_limit_fraction", 1.0)), modulation=str(ctrl.get("modulation", "svpwm")),
         angle_comp_periods=float(cc.get("angle_comp_periods", 1.5)),
         angle_delay_comp_s=_f(cc, "angle_delay_comp_us", 1e-6, None) if cc.get("angle_delay_comp_us") is not None

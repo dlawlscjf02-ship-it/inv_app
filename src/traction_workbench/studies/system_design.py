@@ -12,6 +12,7 @@ import numpy as np
 from .. import api, progress
 from ..errors import InputValidationError, OutsideModelDomain
 from ..extensions.faultsim.engine import EVENT_BATCH_TOLERANCE_S, PWM_MODELS
+from ..extensions.faultsim.protection import debounce_activations
 from ..identity import content_sha256
 from ..project import Project
 from .supplier_offer import GEAR_CHANGES, example_offer, offer_sections, run_offer
@@ -679,7 +680,7 @@ def compare(body, project, *, previous=None, execution=None):
     prior_cases = _prior_cases(previous, body, fingerprint(project.to_dict()), runtime()) if previous and points else {}
     calculated, reused = [], []
     customer = {k: base.get(k) for k in ("customer", "rfq_id", "revision", "boundary", "components", "lines")}
-    rows, names = [], set()
+    rows, names, monitor_periods = [], set(), {}
     with progress.span(len(candidates), "System design candidates") as span:
         for cand in candidates:
             product = _candidate(cand, project, base)
@@ -716,6 +717,10 @@ def compare(body, project, *, previous=None, execution=None):
                 dynamic = _evaluate_fault_points(fault, cand, product, offer, result["lines"], prior_cases,
                                                  calculated, reused)
                 statuses.append(dynamic["status"])
+                if "debounce_ms" in cand and product.has("fault_sim"):
+                    mechanisms = product.data("fault_sim")["mechanisms"]
+                    monitor_periods[name] = next((m.get("period_ms") for m in mechanisms if m["id"] == fault["backup"]
+                                                  and m["kind"] == "overvoltage_sw"), None)
             rows.append(
                 {
                     "name": name,
@@ -743,10 +748,11 @@ def compare(body, project, *, previous=None, execution=None):
         scope = ("Every declared RFQ row and the selected post-opening capacitor-voltage and named requirements "
                  "at each of the specified operating points. " + fault.get("pwm_model", "averaged") +
                  " PWM, ideal switches and constant machine parameters.")
+    next_tests, resolved = _next_tests(candidates, rows, monitor_periods)
     result = {
         "boundary": base["boundary"],
         "customer_requirements_sha256": content_sha256(customer),
-        "next_tests": _next_tests(candidates, rows),
+        "next_tests": next_tests,
         "fault_condition": copy.deepcopy(fault),
         "scope": scope,
         "candidates": rows,
@@ -755,6 +761,8 @@ def compare(body, project, *, previous=None, execution=None):
     untested = untested_regen_lines(base, fault)
     if untested:
         result["untested_regen_points"] = untested
+    if resolved:
+        result["resolved_debounce_intervals"] = resolved
     return result
 
 
@@ -800,7 +808,7 @@ def add_untested_regen_points(study):
     return remaining
 
 
-def _next_tests(candidates, rows):
+def _next_tests(candidates, rows, monitor_periods):
     """Adjacent sampled designs that differ on a single physical dimension and reverse a scoped decision."""
     groups = defaultdict(list)
     for candidate, result in zip(candidates, rows):
@@ -815,13 +823,25 @@ def _next_tests(candidates, rows):
                 del (fixed if source == "candidate" else fixed["offer_changes"])[key]
                 group = (source, key, content_sha256(fixed))
                 groups[group].append((value, result["status"], result["name"]))
-    suggestions = []
+    suggestions, resolved = [], []
     for (source, key, _), samples in groups.items():
         ordered = sorted(samples)
         for left, right in zip(ordered, ordered[1:]):
             if left[0] == right[0] or {left[1], right[1]} != {"PASS", "FAIL"}:
                 continue
             midpoint = left[0] / 2 + right[0] / 2
+            period = monitor_periods.get(left[2])
+            if key == "debounce_ms" and period and period == monitor_periods.get(right[2]):
+                low_count, high_count = (debounce_activations(value * .001, period * .001)
+                                         for value in (left[0], right[0]))
+                if high_count <= low_count + 1:
+                    resolved.append({"period_ms": period, "low": list(left), "high": list(right),
+                                     "low_consecutive_samples": low_count, "high_consecutive_samples": high_count})
+                    continue
+                if high_count > low_count + 1:
+                    middle_count = debounce_activations(midpoint * .001, period * .001)
+                    if middle_count in (low_count, high_count):
+                        midpoint = ((low_count + high_count) // 2) * period
             if left[0] < midpoint < right[0]:
                 suggestions.append(
                     {
@@ -832,7 +852,7 @@ def _next_tests(candidates, rows):
                         "test_value": midpoint,
                     }
                 )
-    return suggestions
+    return suggestions, resolved
 
 
 def add_next_test(study, index):
@@ -848,7 +868,9 @@ def add_next_test(study, index):
     cand = copy.deepcopy(next(c for c in body["candidates"] if c["name"] == test["low"][2]))
     target = cand if test["source"] == "candidate" else cand["offer_changes"]
     target[test["field"]] = test["test_value"]
-    stem = f"{test['low'][2]} · {test['field']}={test['test_value']:.6g}"
+    marker = f" · {test['field']}="
+    base_name = test["low"][2].partition(marker)[0]
+    stem = f"{base_name}{marker}{test['test_value']:.6g}"
     cand["name"] = stem
     existing = {c["name"] for c in body["candidates"]}
     i = 1

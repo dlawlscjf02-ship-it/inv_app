@@ -10,7 +10,7 @@ from ..errors import InputValidationError
 from ..i18n import constraint_label
 
 LABELS = {"requirement": "요구 적합성", "experiment": "설계 대안 비교",
-          "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험", "offer": "공급 범위·고객 RFQ"}
+          "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험", "offer": "공급 범위·고객 RFQ", "system": "시스템 설계 선택"}
 STATUS = {"PASS": "충족", "FAIL": "위반", "UNKNOWN": "미확정", "NOT_APPLICABLE": "적용 제외",
           "INPUT_REQUIRED": "입력 보완", "NOT_RUN": "미실행", "COMPARED": "비교 완료"}
 ACTIONS = {"adopt": "채택", "reject": "기각", "defer": "판단 보류", "withdraw": "이전 선택 철회"}
@@ -35,6 +35,7 @@ METRICS = {"i_phase_peak_A": "상전류 피크 (A)", "v_dc_max_V": "DC 링크 �
 LAYERS = {"mathematical": "수치 해", "model": "모델 판정", "requirement": "전체 요구",
           "qualification": "실기 검증 수준", "robustness": "불확실성에 대한 여유"}
 DETAIL_FIELDS = {
+    "system": (("검토 범위", ("scope",)), ("공통 고장 조건", ("fault_condition",)), ("고정 고객 요구 SHA-256", ("customer_requirements_sha256",))),
     "offer": (("공급 경계", ("boundary",)), ("계산에 사용한 자료", ("source",)), ("실물 검증 수준", ("qualification",))),
     "requirement": (("적용 범위", ("scope",)), ("모델·데이터 출처", ("source",)),
                     ("계산 가정", ("record", "assumptions")), ("미평가 항목", ("record", "not_evaluated")),
@@ -87,6 +88,8 @@ def choices_for(run):
     if kind == "offer":
         from .offer_review import offer_choices
         return offer_choices(run)
+    if kind == "system":
+        return [c["name"] for c in result["candidates"]]
     if kind == "experiment":
         return [c["id"] for c in result["candidates"]]
     if kind == "protection":
@@ -116,7 +119,42 @@ def _view(run) -> dict:
         rows.append({"label": label, "value": value, "path": list(path)})
 
     kind = run["kind"]
-    if kind == "requirement":
+    if kind == "system":
+        candidates = r["candidates"]
+        status = "COMPARED"
+        summary = f"같은 고객 요구 · 설계 {len(candidates)}개 중 검토 조건 충족 {len(r['passing'])}개"
+        next_action = "충족 후보의 제약 여유와 다른 안전 요구를 확인한 뒤 설계 또는 다음 시험을 선택하세요."
+        if r["next_tests"]:
+            t = r["next_tests"][0]
+            next_action = f"{t['field']} · {t['low'][0]:g}와 {t['high'][0]:g} 사이의 {t['test_value']:g}에서 같은 요구를 다시 시험하세요."
+        for i, candidate in enumerate(candidates):
+            key = ("candidates", i)
+            title = candidate["name"] + " · "
+            add(title + "검토 범위 종합", *key, "status")
+            add(title + "고객 운전점 전체", *key, "nominal")
+            if candidate["limiting_check"]:
+                check = candidate["limiting_check"]
+                for field, label in (("actual","계산값"), ("limit","제약값"), ("relative_margin","상대 여유")):
+                    add(title + check["line_id"] + " · " + check["label"] + " · " + label, *key, "limiting_check", field)
+            for j, line in enumerate(candidate["lines"]):
+                add(title + line["id"] + " 요구", *key, "lines", j, "status")
+                for k,ch in enumerate(line["checks"]):
+                    if ch["status"] in ("FAIL", "UNKNOWN", "INPUT_REQUIRED"):
+                        add(title + line["id"] + " · " + ch["label"], *key, "lines", j, "checks", k, "status")
+                if line["regen_cap_status"] != "NOT_APPLICABLE":
+                    add(title + line["id"] + " 회생 토크 보존", *key, "lines", j, "regen_cap_status")
+            fault = candidate["fault"]
+            if fault:
+                add(title + "전원 단절 시 전압", *key, "fault", "status")
+                if "peak_V" in fault.get("fine", {}):
+                    for metric, label in (("peak_V", "DC 링크 피크 (V)"), ("headroom_J", "개방 시 에너지 여유 (J)"),
+                                          ("energy_to_peak_J", "피크까지 축적된 에너지 (J)"),
+                                          ("integrated_net_input_J", "독립 순전력 적분 (J)"),
+                                          ("actual_bridge_change_ms", "실제 브리지 변경 (ms)"),
+                                          ("other_failed", "모델에서 관측한 전체 요구 위반")):
+                        add(title + label, *key, "fault", "fine", metric)
+                add(title + "판정 근거", *key, "fault", "reason")
+    elif kind == "requirement":
         status, summary = r["verdict"], r["summary"]
         add("요구 판정", "verdict")
         rec = r.get("record") or {}

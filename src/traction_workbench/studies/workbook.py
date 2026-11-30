@@ -26,13 +26,16 @@ from ..project import Project
 SCHEMA = "twb-engineering-study/1"
 SUFFIX = ".twb-study.json"
 DEPENDENCIES = {
+    "system": (),  # selected customer boundary and linked transient determine the sections
     "requirement": ("drive", "dc_source"),
     "experiment": ("drive", "dc_source"),
     "protection": ("drive", "dc_source", "dc_link", "controller", "driveline", "fault_sim"),
     "correlation": (),  # the observation file declares its source, boundaries and independent runs
     "offer": ("drive", "dc_source", "driveline", "module", "controller"),
 }
+PARENTS = {"experiment": {"requirement", "correlation"}, "system": {"offer"}}
 QUESTIONS = {
+    "system": "같은 고객 운전점과 고장 조건을 함께 만족하는 설계는 무엇인가?",
     "requirement": "이 운전점에서 고객의 축 토크 요구를 충족하는가?",
     "experiment": "고정한 운전 조건에서 어떤 설계가 제약을 만족하고 무엇을 희생하는가?",
     "protection": "고장 검출 이후 실제 전압·전류·토크가 안전 요구를 충족하는가?",
@@ -42,6 +45,9 @@ QUESTIONS = {
 
 
 def sections_for(kind, body):
+    if kind == "system":
+        from .system_design import sections
+        return sections(body)
     if kind == "offer":
         from .supplier_offer import offer_sections
         return offer_sections(body)
@@ -69,6 +75,9 @@ def runtime() -> dict:
 
 
 def example_input(kind: str) -> dict:
+    if kind == "system":
+        from .system_design import example
+        return example()
     if kind == "offer":
         from .supplier_offer import example_offer
         return example_offer()
@@ -120,6 +129,9 @@ def _protection(project, body):
 
 
 def compute(kind: str, body: dict, project: Project) -> dict:
+    if kind == "system":
+        from .system_design import compare
+        return compare(body, project)
     if kind == "offer":
         from .supplier_offer import run_offer
         from .business_case import revenue_case
@@ -207,7 +219,7 @@ class Study:
                 raise InputValidationError("입력 출처를 텍스트로 지정하세요.")
             task["basis"] = basis
         if sources:
-            if kind != "experiment" or set(sources) - {"requirement", "correlation"}:
+            if set(sources) - PARENTS.get(kind, set()):
                 raise InputValidationError("지원하지 않는 분석 간 연결입니다.")
             task["sources"] = dict(sources)
         self.tasks[kind] = task
@@ -219,6 +231,9 @@ class Study:
             if run["kind"] != parent:
                 raise InputValidationError("참조가 선언한 분석과 일치하지 않습니다.")
             changes.extend(f"{parent}.{p}" for p in self.impact(run, project_doc))
+            if parent == "offer":
+                fixed = {k:v for k,v in run["task"]["input"].items() if k != "commercial"}
+                changes.extend("offer." + p for p in changed_paths(fixed, task["input"].get("offer"), "contract"))
         return changes
 
     def arguments(self, kind):
@@ -380,7 +395,7 @@ class Study:
             archived_tasks = ((run["kind"], run["task"]) for run in study.runs)
             for kind, task in chain(study.tasks.items(), archived_tasks):
                 for parent, ref in task.get("sources", {}).items():
-                    if (kind != "experiment" or parent not in ("requirement", "correlation")
+                    if (parent not in PARENTS.get(kind, set())
                             or _single_run(study.runs, ref)["kind"] != parent):
                         raise InputValidationError("저장된 분석 참조가 올바르지 않습니다.")
             for c in doc["choices"]:
@@ -511,3 +526,13 @@ def apply_correlated_source(study):
         raise InputValidationError("OCV 운전점이 있는 설계 실험을 먼저 준비하세요.")
     body = {**task["input"], "source_model": copy.deepcopy(run["result"]["source_model"])}
     study.set_task("experiment", body, task["question"], {**task.get("sources", {}), "correlation": run["id"]})
+
+def system_from_offer(study):
+    """Carry the entire evaluated RFQ forward. Any later customer edit invalidates the linked comparison."""
+    run = study.latest("offer")
+    if not run or study.impact(run):
+        raise InputValidationError("현재 고객 RFQ를 먼저 계산하세요.")
+    body = copy.deepcopy(study.tasks.get("system", {}).get("input", {}))
+    body["offer"] = {k: copy.deepcopy(v) for k,v in run["task"]["input"].items() if k != "commercial"}
+    body.setdefault("candidates", [{"name": body["offer"]["design"]["name"]}])
+    study.set_task("system", body, sources={"offer":run["id"]}, basis=run["result"]["rfq_id"])

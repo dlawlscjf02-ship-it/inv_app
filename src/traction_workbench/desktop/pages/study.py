@@ -54,6 +54,7 @@ from ...studies.workbook import (
     experiment_from_requirement,
     fingerprint,
     sections_for,
+    system_from_offer,
 )
 from ..widgets import PlotPanel, combo, confirm, primary_button
 from . import study_conditions as editors
@@ -64,6 +65,7 @@ ENGLISH = {
     "protection": "Fault response",
     "correlation": "Measurement correlation",
     "offer": "Component RFQ response",
+    "system": "System design selection",
 }
 PROJECT_ORIGIN = {
     "synthetic": "합성 예제",
@@ -160,6 +162,7 @@ class StudyPage(QWidget):
         self.conditions.setMinimumHeight(84)
         form.addWidget(self.conditions)
         self.quick = _button(form, "", self.quick_edit)
+        self.refine_design = _button(form, tr("다음 경계 후보 추가", "Add next boundary case"), self._add_boundary)
         self.secondary = _button(form, "", self.secondary_action)
         self.edit_points = _button(
             form,
@@ -176,7 +179,7 @@ class StudyPage(QWidget):
         self.compare_req = _button(
             form,
             tr("같은 요구로 대안 비교", "Compare designs for this requirement"),
-            lambda: self._perform(lambda: self._confirm_transfer(experiment_from_requirement)),
+            lambda: self._perform(self._compare_from_current),
         )
         self.to_tool = _button(form, tr("전문 분석 화면 열기", "Open specialist tool"), self.specialist)
         form.addStretch(1)
@@ -204,6 +207,11 @@ class StudyPage(QWidget):
         rv.addWidget(self.tabs, 1)
         facts = QWidget()
         fl = QVBoxLayout(facts)
+        self.system_table = _table([tr("설계", "Design"), tr("고객 요구", "RFQ"), tr("고장 시 전압", "Fault voltage"),
+                                    tr("피크 (V)", "Peak (V)"), tr("전압 여유 (V)", "Margin (V)"), tr("검토 범위 종합", "Combined")])
+        self.system_table.setMaximumHeight(190)
+        self.system_table.cellClicked.connect(lambda i, _: self.target.setCurrentIndex(i))
+        fl.addWidget(self.system_table)
         self.evidence = _table([tr("근거", "Evidence"), tr("관측값", "Observed value")])
         fl.addWidget(self.evidence, 3)
         self.details = QPlainTextEdit()
@@ -282,6 +290,7 @@ class StudyPage(QWidget):
         self.question.textChanged.connect(lambda: self._edit_question(self.question.toPlainText()))
         self.reason.textChanged.connect(self._note_changed)
         self.target.currentIndexChanged.connect(self._enable_continue)
+        self.target.currentIndexChanged.connect(self._trajectory_available)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.graph_metric.currentIndexChanged.connect(self._plot)
         self.history.cellClicked.connect(self._inspect_history)
@@ -388,6 +397,7 @@ class StudyPage(QWidget):
                 "protection": self._from_fault_page,
                 "correlation": self._import_observations,
                 "offer": self._edit_offer,
+                "system": self._edit_system,
             }[self.kind]
         )
 
@@ -401,10 +411,63 @@ class StudyPage(QWidget):
                 editors.choose_fault(self)
             elif self.kind == "offer":
                 self.export_customer()
+            elif self.kind == "system":
+                self.export_trajectory()
             else:
                 self._confirm_transfer(apply_correlated_source)
 
         self._perform(action)
+
+    def _add_boundary(self):
+        from PySide6.QtWidgets import QInputDialog
+        from ...studies.system_design import add_next_test
+        run = self.study.latest("system")
+        if not run:
+            return
+        tests = run["result"]["next_tests"]
+        options = [f"{i+1}. {t['field']} = {t['test_value']:.6g} · {t['low'][2]} / {t['high'][2]}" for i,t in enumerate(tests)]
+        if options:
+            label, ok = QInputDialog.getItem(self, tr("다음 경계 시험", "Next boundary test"),
+                                             tr("다른 설계값을 고정한 후보", "Candidate with other inputs held fixed"), options, 0, False)
+            if ok and self._perform(lambda: add_next_test(self.study, options.index(label))):
+                self.input_changed()
+
+    def _compare_from_current(self):
+        if self.kind == "offer":
+            system_from_offer(self.study)
+            self.select_kind("system")
+            self.input_changed()
+        else:
+            self._confirm_transfer(experiment_from_requirement)
+
+    def _edit_system(self):
+        from .system_editor import SystemEditor
+        task = self.study.tasks.get("system", {})
+        body = task.get("input", {})
+        if not body.get("offer"):
+            system_from_offer(self.study)
+            task = self.study.tasks["system"]
+            body = task["input"]
+        dlg = SystemEditor(self, body)
+        if dlg.exec():
+            self.set_input("system", dlg.body, task.get("question"), task.get("sources"), task.get("basis"))
+
+    def export_trajectory(self, path=None):
+        from ...studies.system_design import candidate_trajectory
+        child = candidate_trajectory(self.study, self.target.currentData())
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, tr("후보의 고장 파형 연구 저장", "Save candidate fault trajectory"),
+                                                  "candidate" + SUFFIX, "Engineering study (*.twb-study.json)")
+        if not path:
+            return
+        def compute(progress):
+            progress(0, tr("선택한 설계와 초기조건으로 재계산", "Replaying candidate and its initial condition"))
+            child.run("protection")
+            child.save(path, create=True)
+            return path
+        self.win.runner.run("system_trajectory", tr("후보 고장 파형", "Candidate trajectory"), compute,
+                            lambda saved: self.next_action.setText(tr("파형 연구 저장 · ", "Trajectory saved · ") + str(saved)),
+                            on_error=lambda msg, tb: self.show_error(msg))
 
     def _edit_offer(self):
         from .offer_editor import edit_offer
@@ -476,6 +539,7 @@ class StudyPage(QWidget):
             "protection": "fault_sim",
             "correlation": "project",
             "offer": "project",
+            "system": "project",
         }[self.kind]
         if self.kind == "protection" and self.kind in self.study.tasks and not self.win.page_unavailable(key):
             sc = self.study.tasks[self.kind]["input"].get("scenario")
@@ -586,19 +650,25 @@ class StudyPage(QWidget):
                 "Import observation CSV",
                 "Use fitted source",
             ),
+            "system": ("시스템 설계 후보 편집", "선택 후보 파형 연구 저장", "Edit design candidates", "Save candidate trajectory"),
             "offer": ("고객 RFQ·공급 경계 편집", "고객용 기술 회신 저장", "Edit RFQ and supply boundary", "Export customer response"),
         }
         a, b, c, d = actions[self.kind]
         self.quick.setText(tr(a, c))
         self.secondary.setText(tr(b, d))
-        self.to_tool.setText(tr("프로젝트 자료 열기", "Open project data") if self.kind in ("offer", "correlation")
+        self.to_tool.setText(tr("프로젝트 자료 열기", "Open project data") if self.kind in ("offer", "correlation", "system")
                              else tr("전문 분석 화면 열기", "Open specialist analysis"))
         run = self.study.latest(self.kind)
         self._shown = run
         self.secondary.setEnabled(self.kind != "offer" or (run is not None and not self._changes[run["id"]]))
-        self.tabs.setTabVisible(1, self.kind != "offer")
+        self.tabs.setTabVisible(1, self.kind not in ("offer", "system"))
+        self.system_table.setVisible(self.kind == "system" and run is not None)
+        self.refine_design.setVisible(self.kind == "system" and bool(run and run["result"].get("next_tests")))
+        self.refine_design.setEnabled(bool(run and not self._changes.get(run["id"])))
         self.edit_points.setVisible(self.kind == "experiment")
-        self.compare_req.setVisible(self.kind == "requirement" and run is not None)
+        self.compare_req.setVisible(self.kind in ("requirement", "offer") and run is not None)
+        self.compare_req.setText(tr("이 고객 요구로 시스템 설계 비교", "Compare systems on this RFQ") if self.kind == "offer" else
+                                 tr("같은 요구로 대안 비교", "Compare designs for this requirement"))
         self.query.setVisible(self.kind == "requirement")
         self.answer_btn.setVisible(self.kind == "requirement")
         self.evidence.clearContents()
@@ -650,6 +720,24 @@ class StudyPage(QWidget):
                     + display(result["metrics"]["i_phase_peak_A"])
                     + " A"
                 )
+            elif self.kind == "system":
+                candidates = result["candidates"]
+                if result["fault_condition"]:
+                    headers = [tr("설계","Design"), tr("고객 요구","RFQ"), tr("고장 조건","Fault case"),
+                               tr("전압 피크 (V)","Peak (V)"), tr("전압 여유 (V)","Margin (V)"), tr("검토 범위 종합","Combined")]
+                    values = [(c["name"], c["nominal"], c["fault"]["status"], c["fault"].get("fine", {}).get("peak_V"),
+                               c["fault"].get("margin_V"), c["status"]) for c in candidates]
+                else:
+                    headers = [tr("설계","Design"), tr("고객 요구","RFQ"), tr("제약 · 운전점","Constraint · point"),
+                               tr("계산값","Observed"), tr("요구값","Limit"), tr("단위","Unit")]
+                    values = []
+                    for c in candidates:
+                        ch = c["limiting_check"] or {}
+                        values.append((c["name"], c["nominal"], ch.get("line_id","") + " · " + ch.get("label",""),
+                                       ch.get("actual"), ch.get("limit"), ch.get("unit")))
+                self.system_table.setHorizontalHeaderLabels(headers)
+                _rows(self.system_table, values)
+                obs = tr("검토 조건을 충족한 후보", "Candidates meeting the selected conditions") + " · " + (", ".join(result["passing"]) or "—")
             elif self.kind == "offer":
                 obs = v.get("observation") or result["rfq_id"]
             else:
@@ -775,6 +863,14 @@ class StudyPage(QWidget):
                 parts.append(f"<p>{e(ACTIONS[c['action']])} · {e(c['target'])} · {e(c['reason'])}</p>")
         parts.append("<p>SHA-256 · " + e(r["id"]) + "</p>")
         self.impact_text.setHtml("".join(parts))
+
+    def _trajectory_available(self, *_):
+        if self.kind != "system":
+            return
+        run = self._shown
+        name = self.target.currentData()
+        row = next((c for c in run["result"]["candidates"] if c["name"] == name), {}) if run else {}
+        self.secondary.setEnabled(bool((row.get("fault") or {}).get("scenario")) and not self._changes.get(run["id"], []) if run else False)
 
     def _enable_continue(self):
         show = self.kind == "experiment" and self._shown is not None

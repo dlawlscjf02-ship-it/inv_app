@@ -1547,7 +1547,7 @@ class _Recorder:
     samples; the plots draw them)."""
     KEYS = ("t", "i_a", "i_b", "i_c", "i_a_meas", "i_b_meas", "i_c_meas", "i_d", "i_q", "T_em", "T_shaft", "T_request",
             "T_cmd",
-            "T_used", "T_est_mon", "mon_lo", "mon_hi", "v_dc", "v_dc_meas", "i_bat", "i_dc", "speed_rpm",
+            "T_used", "T_est_mon", "mon_lo", "mon_hi", "v_dc", "v_dc_meas", "dc_net_energy_J", "i_bat", "i_dc", "speed_rpm",
             "speed_est_rpm", "theta_err_deg", "d_a", "d_b", "d_c", "bridge", "bridge_actual", "mcu", "strategy_step")
 
     def __init__(self, sim: _Sim):
@@ -1585,6 +1585,8 @@ class _Recorder:
         d["mon_lo"].append(sim.mon_view["lo"])
         d["mon_hi"].append(sim.mon_view["hi"])
         d["v_dc"].append(x[VDC])
+        # Independent integrated power balance at the DC capacitor (positive into storage).
+        d["dc_net_energy_J"].append(x[E_BAT] - x[E_BLEED] - x[E_INV])
         d["v_dc_meas"].append(sim.sensor("vdc_control").analog(x[VDC]))
         d["i_bat"].append(pl.battery_current(x))
         try:

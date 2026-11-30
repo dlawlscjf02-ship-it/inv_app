@@ -198,6 +198,10 @@ def input_summary(kind, body):
         return tr(
             "입력이 비어 있습니다. 예제를 열거나 조건을 입력하세요.", "Open an example or enter the study conditions."
         )
+    if kind == "system":
+        rfq = body.get("offer", {})
+        scope = tr("회생 전원 단절 포함", "Includes loss of the regen sink") if body.get("fault") else tr("지정 고객 운전점", "Specified customer points")
+        return f"{rfq.get('rfq_id', '')} · {rfq.get('boundary', '')} · {scope}\n" + ", ".join(c.get("name","") for c in body.get("candidates", []))
     if kind == "offer":
         from .offer_editor import offer_summary
         return offer_summary(body)
@@ -286,7 +290,9 @@ def edit_json(page):
     inp.setMinimumSize(520, 340)
     form.addRow(tr("단위·조건·출처를 포함한 입력", "Inputs, units and sources"), inp)
     if dlg.exec() == QDialog.Accepted:
-        page._perform(lambda: page.set_input(page.kind, parse_json(inp.toPlainText())))
+        task = page.study.tasks.get(page.kind, {}) if page.kind == "system" else {}
+        page._perform(lambda: page.set_input(page.kind, parse_json(inp.toPlainText()), sources=task.get("sources"),
+                                             basis=task.get("basis")))
 
 
 def edit_experiment(page):

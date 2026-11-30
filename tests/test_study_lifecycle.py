@@ -376,3 +376,44 @@ def test_unrelated_revision_keeps_draft_inputs_and_relying_page_updates(win):
     link = p.data("dc_link")
     win.state.set_project(win.state.project.with_section("dc_link", {**link, "C_uF": link["C_uF"] + 17}))
     assert power.r_C.value() == link["C_uF"] + 17
+
+
+def test_system_selection_from_current_rfq_runs_in_real_worker_and_reopens(win, tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QTableWidgetItem
+    from traction_workbench.desktop.pages.system_editor import SystemEditor
+    from traction_workbench.studies.workbook import Study
+
+    page = win.pages["study"]
+    win.show_page("study")
+    page.select_kind("offer")
+    page.start()
+    drain(lambda: page.study.latest("offer") is not None and not win.runner.busy())
+    page.compare_req.click()
+    assert page.kind == "system"
+    source = page.study.tasks["system"]["sources"]["offer"]
+    editor = SystemEditor(page, page.study.tasks["system"]["input"])
+    editor.add_row({"name": "Lower current", "offer_changes": {"inverter_current_peak_A": 10.}})
+    name_col = next(j for j,(key, _) in enumerate(editor.keys) if key == "name")
+    editor.table.setItem(1, name_col, QTableWidgetItem("10 A design"))
+    editor.apply()
+    assert editor.result() == editor.DialogCode.Accepted
+    page.set_input("system", editor.body, sources={"offer": source})
+    beats = []
+    timer = QTimer()
+    timer.setInterval(1)
+    timer.timeout.connect(lambda: beats.append(1))
+    timer.start()
+    page.start()
+    drain(lambda: page.study.latest("system") is not None and not win.runner.busy())
+    timer.stop()
+    assert beats and page.system_table.rowCount() == 2
+    assert page.system_table.item(1, 1).text() == "FAIL"
+    assert page.system_table.item(1, 2).text().strip(" ·")
+    assert not page.secondary.isEnabled()
+    path = tmp_path / "selected.twb-study.json"
+    assert page.save_study(path)
+    saved = Study.load(path)
+    assert saved.tasks["system"]["sources"]["offer"] == source
+    assert page.open_study(path) and page.kind == "system"
+    assert page.system_table.rowCount() == 2

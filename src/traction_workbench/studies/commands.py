@@ -16,6 +16,7 @@ from .workbook import (
     changed_paths,
     example_input,
     experiment_from_requirement,
+    system_from_offer,
 )
 
 
@@ -74,7 +75,12 @@ def add_commands(sub):
         "link",
         "carry an evaluated requirement or fitted source into a design experiment",
     )
-    p.add_argument("source", choices=["requirement", "correlation"])
+    p.add_argument("source", choices=["requirement", "correlation", "offer"])
+    p = command("refine", "add the midpoint of a sampled single-variable PASS/FAIL interval for retesting")
+    p.add_argument("index", type=int, help="zero-based index in next_tests")
+    p = command("trajectory", "rerun a linked design candidate and save its full fault trajectory")
+    p.add_argument("candidate")
+    p.add_argument("out")
     p = command("ask", "answer from the latest current requirement evidence")
     p.add_argument("question")
     p = command("report", "export the records with source and scope")
@@ -165,7 +171,8 @@ def _handle(args):
         study.project = load_project(args.project)
     if op == "run":
         if args.input:
-            study.set_task(args.kind, load_json_file(args.input), args.question)
+            task = study.tasks.get(args.kind, {}) if args.kind == "system" else {}
+            study.set_task(args.kind, load_json_file(args.input), args.question, task.get("sources"), task.get("basis"))
         elif args.question:
             if args.kind not in study.tasks:
                 raise InputValidationError("분석 입력이 없습니다.")
@@ -232,10 +239,21 @@ def _handle(args):
         study.save(path)
         _show(study.tasks[kind])
     elif op == "link":
-        link = experiment_from_requirement if args.source == "requirement" else apply_correlated_source
+        link = {"requirement": experiment_from_requirement, "correlation": apply_correlated_source, "offer": system_from_offer}[args.source]
         link(study)
         study.save(path)
-        _show(study.tasks["experiment"])
+        _show(study.tasks["system" if args.source == "offer" else "experiment"])
+    elif op == "refine":
+        from .system_design import add_next_test
+        name = add_next_test(study, args.index)
+        study.save(path)
+        print(name)
+    elif op == "trajectory":
+        from .system_design import candidate_trajectory
+        child = candidate_trajectory(study, args.candidate)
+        child.run("protection")
+        child.save(args.out, create=True)
+        print(args.out)
     elif op == "ask":
         from .requirement_study import answer_requirement
 

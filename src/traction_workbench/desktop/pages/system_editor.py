@@ -26,7 +26,7 @@ from ...errors import InputValidationError
 from ...i18n import tr
 from ...project import load_project
 from ...studies.supplier_offer import offer_sections
-from ...studies.system_design import _validate_fault
+from ...studies.system_design import validate_fault_condition
 
 
 class SystemEditor(QDialog):
@@ -254,7 +254,7 @@ class SystemEditor(QDialog):
                 fault.pop("source_ocv_range_V", None)
                 if voltage:
                     fault["source_ocv_range_V"] = [float(x.strip()) for x in voltage.split(",")]
-                _validate_fault(fault, self.body["offer"])
+                validate_fault_condition(fault, self.body["offer"])
             if fault is None and any("debounce_ms" in c for c in candidates):
                 raise InputValidationError(
                     tr(

@@ -83,7 +83,8 @@ def example():
     }
 
 
-def _validate_fault(fault, offer):
+def validate_fault_condition(fault, offer):
+    """Validate the shared transient conditions used by the desktop and calculation."""
     _object(
         fault,
         {
@@ -537,7 +538,7 @@ def compare(body, project):
     if any(not isinstance(line, dict) or not isinstance(line.get("id"), str) for line in base["lines"]):
         raise InputValidationError("Each customer requirement needs an ID", field="offer.lines")
     if fault is not None:
-        _validate_fault(fault, base)
+        validate_fault_condition(fault, base)
     customer = {k: base.get(k) for k in ("customer", "rfq_id", "revision", "boundary", "components", "lines")}
     rows, names = [], set()
     with progress.span(len(candidates), "System design candidates") as span:

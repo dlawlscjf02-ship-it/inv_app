@@ -91,18 +91,54 @@ def verify_fault_coverage(cli: Path, run, work: Path) -> dict:
             or edge["low"][1] != "PASS" or edge["high"][1] != "FAIL"):
         raise RuntimeError("The frozen optimizer missed the adjacent passing and failing debounce counts")
     pulses = {}
+    service = work / "customer-output.json"
+    service.write_text(json.dumps({"mode": "sensor_pulse", "port": "motor_shaft", "target_Nm": -80.,
+                                   "tolerance_Nm": 5., "prehold_ms": .25, "observe_ms": 10.,
+                                   "max_interruption_ms": .5, "max_sample_gap_ms": .05,
+                                   "basis": "Synthetic customer continuity acceptance at the HIGH motor shaft point."}),
+                       encoding="utf-8")
     for name, expected in (("B", True), (edge["low"][2], False)):
         path = work / f"pulse-{len(pulses)}.twb-study.json"
-        run("trajectory", str(study), name, str(path), "--line", "HIGH", "--sensor-pulse", "170", ".25", "-1")
+        run("trajectory", str(study), name, str(path), "--line", "HIGH", "--sensor-pulse", "170", ".25", "-1",
+            "--output-service", str(service))
         record = json.loads(path.read_text(encoding="utf-8"))["runs"][-1]
         observation = record["result"]["sensor_pulse"]
         reproduced = json.loads(run("replay", str(path), record["id"]))
+        service_result = record["result"]["output_service"]
+        if service_result["status"] != "FAIL" or service_result["evidence"]["longest_interruption_bounds_ms"][0] <= .5:
+            raise RuntimeError("The frozen study missed the measured model torque interruption")
         if (observation["status"] != "OBSERVED" or observation["detected"] != expected
                 or observation["bridge_changed"] != expected or not reproduced["identical_record"]):
             raise RuntimeError("The frozen voltage-pulse study failed the detection, physical-state or replay check")
-        pulses[name] = {"observation": observation, "replay": reproduced}
+        pulses[name] = {"observation": observation, "customer_torque": service_result["evidence"], "replay": reproduced}
     return {"limit_V": limit, "peaks_V": peaks, "joint": row["status"], "limiting_point": "HIGH",
             "execution": receipt, "replay": replay, "debounce_boundary": edge, "sensor_pulses": pulses}
+
+
+def verify_pe_decisions(cli: Path, out: Path, env: dict) -> None:
+    """Make the distributed executable solve and reopen the PE catalogue, bus, evidence and test-card examples."""
+    with tempfile.TemporaryDirectory(dir=out) as name:
+        path = Path(name) / "pe.twb-study.json"
+        kinds = ("inverse_design", "bus_energy", "peak_evidence", "decision_campaign")
+        def study(*args):
+            return subprocess.run([str(cli), "study", *args], cwd=name, env=env, check=True, stdout=subprocess.PIPE).stdout
+        study("new", str(path), *(arg for kind in kinds for arg in ("--example", kind)))
+        for kind in kinds:
+            study("run", str(path), kind)
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        runs = {r["kind"]: r for r in saved["runs"]}
+        bus = runs["bus_energy"]["result"]["candidates"][0]["runs"][0]
+        campaign = runs["decision_campaign"]["result"]
+        if (runs["inverse_design"]["result"]["feasible"] != ["M140 / I280 / G9 / C30"]
+                or abs(bus["available_headroom_J"] - 90.625) > 1e-9 or bus["status"] != "FAIL"
+                or runs["peak_evidence"]["result"]["status"] != "UNKNOWN"
+                or campaign["status"] != "EVIDENCE_REQUIRED" or campaign["scheduled_min"] != 20):
+            raise RuntimeError("Frozen PE decisions disagree with the synthetic controls")
+        for record in runs.values():
+            replay = json.loads(study("replay", str(path), record["id"]))
+            if not replay["identical_record"]:
+                raise RuntimeError("The installed executable could not replay " + record["kind"])
+        (out / "pe-decisions.json").write_text(json.dumps({k: r["id"] for k, r in runs.items()}, indent=2), encoding="utf-8")
 
 
 def verify_system_selection(cli: Path, out: Path, env: dict) -> None:
@@ -175,6 +211,7 @@ def main() -> int:
         print(f"frozen self-test failed (see {out / 'selftest.json'})", file=sys.stderr)
         return r.returncode
     verify_system_selection(cli, out, env)
+    verify_pe_decisions(cli, out, env)
     arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine())
     osname = "windows" if win else ("macos" if sys.platform == "darwin" else "linux")
     zpath = dist / f"TractionWorkbench-{ver}-{osname}-{arch}.zip"

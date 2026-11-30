@@ -32,8 +32,13 @@ DEPENDENCIES = {
     "protection": ("drive", "dc_source", "dc_link", "controller", "driveline", "fault_sim"),
     "correlation": (),  # the observation file declares its source, boundaries and independent runs
     "offer": ("drive", "dc_source", "driveline", "module", "controller"),
+    "inverse_design": ("dc_source",),
+    "bus_energy": (),
+    "peak_evidence": (),
+    "decision_campaign": (),
 }
-PARENTS = {"experiment": {"requirement", "correlation"}, "system": {"offer"}}
+PARENTS = {"experiment": {"requirement", "correlation"}, "system": {"offer"},
+           "inverse_design": {"offer"}, "peak_evidence": {"system"}, "decision_campaign": {"system", "bus_energy"}}
 QUESTIONS = {
     "system": "같은 고객 운전점과 고장 조건을 함께 만족하는 설계는 무엇인가?",
     "requirement": "이 운전점에서 고객의 축 토크 요구를 충족하는가?",
@@ -41,10 +46,33 @@ QUESTIONS = {
     "protection": "고장 검출 이후 실제 전압·전류·토크가 안전 요구를 충족하는가?",
     "correlation": "다른 시험에서도 단자 전압 강하를 설명할 수 있는가?",
     "offer": "고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?",
+    "inverse_design": "고객 요구를 동시에 충족하는 모터·인버터·감속기·냉각 조합은 무엇인가?",
+    "bus_energy": "공통 DC 링크에서 어디로 에너지가 흐르며 어느 설계가 전압 한계를 지키는가?",
+    "peak_evidence": "계산한 피크 전압의 여유를 이 운전 조건의 실물에도 적용할 수 있는가?",
+    "decision_campaign": "남은 시험 시간 안에 어떤 관측으로 두 설계의 채택 여부를 결정할 수 있는가?",
 }
 
 
+def decision_module(kind):
+    if kind == "inverse_design":
+        from . import inverse_design
+        return inverse_design
+    if kind == "bus_energy":
+        from . import bus_energy
+        return bus_energy
+    if kind == "peak_evidence":
+        from . import peak_evidence
+        return peak_evidence
+    if kind == "decision_campaign":
+        from . import decision_campaign
+        return decision_campaign
+    return None
+
+
 def sections_for(kind, body):
+    if kind == "bus_energy":
+        from .bus_energy import sections
+        return sections(body)
     if kind == "system":
         from .system_design import sections
         return sections(body)
@@ -75,6 +103,9 @@ def runtime() -> dict:
 
 
 def example_input(kind: str) -> dict:
+    module = decision_module(kind)
+    if module:
+        return module.example()
     if kind == "system":
         from .system_design import example
         return example()
@@ -115,7 +146,7 @@ def _protection(project, body):
     scenario, candidates = body.get("scenario"), body.get("candidates", [])
     if not isinstance(scenario, dict) or not scenario or "example" in scenario:
         raise InputValidationError("초기 상태와 고장 조건이 담긴 scenario 객체가 필요합니다.")
-    if set(body) - {"scenario", "candidates", "pulse_monitor"}:
+    if set(body) - {"scenario", "candidates", "pulse_monitor", "output_service"}:
         raise InputValidationError("고장 입력 필드를 확인하세요.")
     section = api.fault_section(project, scenario.get("overrides"))
     if "pulse_monitor" in body and not any(m.get("id") == body["pulse_monitor"] and m.get("kind") == "overvoltage_sw"
@@ -125,16 +156,24 @@ def _protection(project, body):
     if (not isinstance(candidates, list) or any(not isinstance(x, str) or x not in supported for x in candidates)
             or len(set(candidates)) != len(candidates)):
         raise InputValidationError(f"서로 다른 보호 후보를 선택하세요: {sorted(supported)}")
+    if "output_service" in body:
+        from .output_service import evaluate, validate
+        validate(body["output_service"])
     result = api.fault_sim(scenario, project)
     if "pulse_monitor" in body:
         from .sensor_pulse import observe
         result["sensor_pulse"] = observe(result, body["pulse_monitor"])
+    if "output_service" in body:
+        result["output_service"] = evaluate(result, body["output_service"], project, monitor=body.get("pulse_monitor"))
     if candidates:
         result["comparison"] = api.fault_compare({**scenario, "candidates": candidates}, project)
     return result
 
 
 def compute(kind: str, body: dict, project: Project, *, previous_system=None, execution=None) -> dict:
+    module = decision_module(kind)
+    if module:
+        return module.evaluate(body, project)
     if kind == "system":
         from .system_design import compare
         return compare(body, project, previous=previous_system, execution=execution)
@@ -168,7 +207,7 @@ def _binding(kind: str, task: dict, project_doc: dict, environment: dict) -> dic
          "environment": {k: environment[k] for k in ("source_sha256", "software", "python", "numpy", "scipy")}}
     if not b["environment"]["source_sha256"]:
         b["environment"]["source_revision"] = environment["source_revision"]
-    if consumed:
+    if consumed or kind == "peak_evidence":
         b["project"] = {k: project_doc["project"][k] for k in ("id", "origin")}
     return b
 
@@ -233,7 +272,7 @@ class Study:
             task["sources"] = dict(sources)
         self.tasks[kind] = task
 
-    def source_changes(self, task, project_doc=None):
+    def source_changes(self, task, project_doc=None, kind=None):
         changes = []
         for parent, ref in task.get("sources", {}).items():
             run = _single_run(self.runs, ref)
@@ -243,6 +282,12 @@ class Study:
             if parent == "offer":
                 fixed = {k:v for k,v in run["task"]["input"].items() if k != "commercial"}
                 changes.extend("offer." + p for p in changed_paths(fixed, task["input"].get("offer"), "contract"))
+            if parent == "system" and kind == "peak_evidence":
+                from .peak_evidence import system_link_changes
+                changes.extend("system." + p for p in system_link_changes(task["input"], run))
+            if kind == "decision_campaign":
+                from .decision_campaign import source_changes
+                changes.extend(parent + "." + p for p in source_changes(task["input"], run))
         return changes
 
     def arguments(self, kind):
@@ -250,9 +295,15 @@ class Study:
             raise InputValidationError("분석 입력을 먼저 준비하세요.", field=kind)
         if not self.tasks[kind]["question"].strip():
             raise InputValidationError("결정할 질문을 입력하세요.")
-        changes = self.source_changes(self.tasks[kind])
+        changes = self.source_changes(self.tasks[kind], kind=kind)
         if changes:
             raise InputValidationError("연결한 분석의 입력이 변경되었습니다. 근거를 다시 연결하세요: " + ", ".join(changes))
+        if kind == "decision_campaign" and self.tasks[kind]["input"].get("observations"):
+            from .decision_campaign import seal
+            plan_id = seal(self.tasks[kind]["input"])["plan_sha256"]
+            if not any(r["kind"] == kind and r["result"]["plan_sha256"] == plan_id and
+                       not r["task"]["input"].get("observations") for r in self.runs):
+                raise InputValidationError("관측을 반입하기 전에 같은 조건과 예측으로 시험 계획을 계산해 기록하세요.")
         return kind, copy.deepcopy(self.tasks[kind]), self.project.to_dict()
 
     def add_run(self, run, project_doc, execution=None):
@@ -295,7 +346,7 @@ class Study:
                 if path in changes:
                     changes.remove(path)
                     changes.extend(changed_paths(previous["sections"].get(name), current["sections"].get(name), path))
-        return changes + self.source_changes(task, current)
+        return changes + self.source_changes(task, current, kind)
 
     def impacts_by_run(self):
         """Compare the entire history against one consistent snapshot of the editable project."""

@@ -10,9 +10,13 @@ from ..errors import InputValidationError
 from ..i18n import constraint_label
 
 LABELS = {"requirement": "요구 적합성", "experiment": "설계 대안 비교",
-          "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험", "offer": "공급 범위·고객 RFQ", "system": "시스템 설계 선택"}
+          "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험", "offer": "공급 범위·고객 RFQ", "system": "시스템 설계 선택",
+          "inverse_design": "고객 요구로 PE 부품 역설계", "bus_energy": "공통 DC 링크 에너지 경로",
+          "peak_evidence": "전압 여유와 실물 근거", "decision_campaign": "후보 선택을 위한 시험 계획"}
 STATUS = {"PASS": "충족", "FAIL": "위반", "UNKNOWN": "미확정", "NOT_APPLICABLE": "적용 제외",
           "INPUT_REQUIRED": "입력 보완", "NOT_RUN": "미실행", "COMPARED": "비교 완료"}
+STATUS.update(REVERSAL="선택 변경", SUPPORTED="시험 조건에서 선택 지지", ALL_EXCLUDED="모든 후보 기각",
+              EVIDENCE_REQUIRED="시험 근거 필요")
 ACTIONS = {"adopt": "채택", "reject": "기각", "defer": "판단 보류", "withdraw": "이전 선택 철회"}
 EVIDENCE_TERMS = {
     **STATUS, "COMPATIBLE_WITH_SAMPLES": "관측과 양립", "REFUTED": "독립 관측으로 반증", "UNTESTED": "미시험",
@@ -85,6 +89,9 @@ def at_path(obj, path):
 
 def choices_for(run):
     kind, result = run["kind"], run["result"]
+    from . import pe_review
+    if kind in pe_review.KINDS:
+        return pe_review.choices(run)
     if kind == "offer":
         from .offer_review import offer_choices
         return offer_choices(run)
@@ -106,6 +113,9 @@ def view(run) -> dict:
 
 
 def _view(run) -> dict:
+    from . import pe_review
+    if run["kind"] in pe_review.KINDS:
+        return pe_review.build(run)
     if run["kind"] == "offer":
         from .offer_review import build
         return build(run)
@@ -341,6 +351,17 @@ def _view(run) -> dict:
             add(c["candidate"] + " · 요구 종합", "comparison", "rows", i, "overall")
             add(c["candidate"] + " · DC 링크 최대 전압 (V)", "comparison", "rows", i, "metrics", "v_dc_max_V")
         next_action = "요구별 위반 시점과 실제 작동을 확인하고 보호 전략을 비교하세요."
+        if "output_service" in r:
+            service = r["output_service"]
+            other_rows = rows[:]
+            rows.clear()
+            pe_review.protection_rows(r, add)
+            rows.extend(other_rows)
+            summary = (f"고객 출력 토크 {service['status']} · {service['summary']} · "
+                       f"인버터 보호 요구 {STATUS.get(status, status)} · DC 링크 최대 {display(r['metrics']['v_dc_max_V'])} V")
+            next_action = service["next_action"]
+            applicable = {s for s in (status, service["status"]) if s != "NOT_APPLICABLE"}
+            status = next((s for s in ("FAIL", "UNKNOWN", "PASS") if s in applicable), "NOT_APPLICABLE")
     else:
         raise InputValidationError("지원하지 않는 분석 종류입니다.", field="run.kind")
     if status not in STATUS:
@@ -383,7 +404,7 @@ def html_report(study):
         rows = [[x["label"], evidence_text(x)] for x in v["rows"]]
         sources = {n: project["sections"].get(n) for n in run["binding"]["sections"]}
         fields = []
-        for name, path in DETAIL_FIELDS[kind]:
+        for name, path in DETAIL_FIELDS.get(kind, ()):
             try:
                 value = at_path(run["result"], path)
             except (KeyError, TypeError):
@@ -404,17 +425,41 @@ def html_report(study):
                      for candidate, point in reuse[key]]
             lineage = ('<h3>최초 저장 시 고장 계산</h3>' + _table(["후보", "고객 운전점", "근거"], items)
                        + f'<p>재사용한 원본 실행 <a href="#run-{source_id}">{source_id}</a></p>')
+        matrix = v.get("matrix", {})
+        comparison = _table(matrix["headers"], matrix["rows"]) if matrix.get("rows") else ""
+        evidence_table = _table(["근거", "값"], rows)
+        if "matrix" in v or "output_service" in run["result"]:
+            # Keep every traceable field available online; a design review prints the decision and the physical witnesses.
+            prefix = ("output_service",) if kind == "protection" else (
+                "nominal_peak_V", "limit_V", "empirical_band_V", "conditional_band_V", "physical_band_V",
+                "prior_choice", "selected", "excluded", "scope")
+            witnesses = [[x["label"], evidence_text(x)] for x in v["rows"] if x["path"][0] in prefix]
+            if kind == "inverse_design":
+                key_fields = ("witness_output_torque_Nm", "witness_current_peak_A", "witness_voltage_margin_V", "winding_peak_C")
+                operating = [[c["id"], p["line_id"], *(p["metrics"].get(k, "—") for k in key_fields)]
+                             for c in run["result"]["candidates"] if c["status"] == "PASS" for p in c["points"]]
+                if operating:
+                    comparison += "<h3>충족 조합의 운전점</h3>" + _table(
+                        ["설계", "요구", "출력축 (N·m)", "상 피크 (A)", "전압 여유 (V)", "권선 피크 (°C)"], operating)
+            if kind == "bus_energy":
+                energy = [[c["name"], p["corner"], p.get("net_port_energy_J"), p.get("capacitor_delta_J"), p.get("unserved_regen_J")]
+                          for c in run["result"]["candidates"] for p in c["runs"]]
+                if energy:
+                    comparison += "<h3>전압 보호와 회생 성능</h3>" + _table(
+                        ["설계", "편차 조건", "포트 순유입 (J)", "축적량 변화 (J)", "회생 미전달 (J)"], energy)
+            evidence_table = ((_table(["판정 근거", "값"], witnesses) if witnesses else "") +
+                              f"<details><summary>전체 계산 근거 ({len(rows)})</summary>{evidence_table}</details>")
         sections.append(f"""<article id="run-{_e(run['id'])}"><p class="kicker">{_e(LABELS[kind])} · {_e(meta['id'])} ·
 {_e(meta['revision'])} · {_e(EVIDENCE_TERMS.get(origin, origin))}</p><h2>{_e(run['task']['question'])}</h2>
 <p><strong>{_e(outcome)}</strong> · {_e(summary)}</p>
 <p>{_e('재계산 필요 · ' + ', '.join(changes) if changes else '현재 입력과 일치')}</p>
-{_table(['근거', '값'], rows)}<p>{_e(v['next'])}</p>{lineage}
+{comparison}{evidence_table}<p>{_e(v['next'])}</p>{lineage}
 <h3>설계 선택</h3>{_table(['선택', '대상', '이유', '기록 시각'], actions) if actions else '<p>미기록</p>'}
 <details><summary>적용 범위·가정·미평가 항목</summary>{_table(['항목', '모델 근거'], fields)}</details>
 <details><summary>실행 입력·수치 설정·출처</summary><pre>{_e(json.dumps(run['task']['input'], ensure_ascii=False, indent=2))}</pre>
 <h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{_e(json.dumps(sources, ensure_ascii=False, indent=2))}</pre>
 <h3>구현·실행 환경</h3><pre>{_e(run['environment'])}</pre>
-<p>실행 SHA-256 <code>{_e(run['id'])}</code></p></details></article>""")
+</details><p class="stamp">실행 SHA-256 <code>{_e(run['id'])}</code></p></article>""")
     if not sections:
         sections.append("<p>저장된 계산이 없습니다.</p>")
     return """<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -423,5 +468,7 @@ def html_report(study):
 h1{border-bottom:3px solid #126066}h2{font-size:1.4em;margin:.3em 0}h3{font-size:1em}.kicker{color:#24656c}
 article{margin:24px 0 40px}table{border-collapse:collapse;width:100%;font-size:90%}th,td{text-align:left;vertical-align:top;
 padding:5px 9px;border-bottom:1px solid #c9d4d8;overflow-wrap:anywhere}th{background:#eef4f4}pre,code{white-space:pre-wrap;
-overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}@media print{h2,th{break-after:avoid}tr{break-inside:avoid}}
+overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}.stamp{color:#39545b;font-size:82%}
+table:has(th:nth-child(2):last-child){table-layout:fixed}table:has(th:nth-child(2):last-child) th:first-child{width:35%}
+@media print{details{display:none!important}h2,h3,th{break-after:avoid}tr{break-inside:avoid}article{margin:10px 0 16px}th,td{padding:3px 5px}}
 </style><h1>설계 판단 기록</h1>""" + "".join(sections) + "</html>"

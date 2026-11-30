@@ -11,6 +11,7 @@ from ...extensions.faultsim.safety import quantity_signal
 from ...extensions.faultsim.labels import reaction_label
 from ...i18n import tr
 from ...plots import style
+from . import decision_plot
 
 METRICS = {
     "system_loss_W": ("팩에서 축까지 손실", "Pack-to-shaft loss", "W"),
@@ -71,6 +72,8 @@ def _fmt(value):
 
 def quantities(run):
     kind, r = run["kind"], run["result"]
+    if kind == "bus_energy":
+        return decision_plot.quantities(run)
     if kind == "experiment":
         choices = []
         n = len(r["candidates"])
@@ -85,7 +88,7 @@ def quantities(run):
         return [(tr("보정 전후 전압 잔차", "Voltage residual before and after fit"), "residual"),
                 (tr("관측 단자전압", "Observed terminal voltage"), "observed")]
     if kind == "protection":
-        choices = [(_axis_label(label), k) for k, label in TRACE.items() if k in r.get("trace", {})]
+        choices = decision_plot.quantities(run) + [(_axis_label(label), k) for k, label in TRACE.items() if k in r.get("trace", {})]
         alternatives = (r.get("comparison") or {}).get("rows", [])
         for channel in ("v_dc", "T_shaft", "i_a"):
             if alternatives and all(channel in row["trace"] for row in alternatives):
@@ -314,6 +317,8 @@ def _corr_plot(ax, r, key):
 def draw(figure, run, key):
     figure.clear()
     ax = figure.add_subplot(111)
+    if run["kind"] == "bus_energy" or key == "customer_torque":
+        return decision_plot.draw(ax, run, key)
     r = run["result"]
     {"requirement": _req_plot, "experiment": _design_plot,
      "protection": _protection_plot, "correlation": _corr_plot}[run["kind"]](ax, r, key)
@@ -322,6 +327,8 @@ def draw(figure, run, key):
 def inspect_point(run, key, x, y):
     if not _valid(x) or not _valid(y):
         return ""
+    if run["kind"] == "bus_energy" or key == "customer_torque":
+        return decision_plot.inspect(run, key, x, y)
     r, kind = run["result"], run["kind"]
     if kind == "experiment":
         metric, start = key.split("/")
@@ -404,6 +411,8 @@ def inspect_point(run, key, x, y):
 def columns(run, key):
     """Plotted observations for PlotPanel's CSV export, with their original identities."""
     r, kind = run["result"], run["kind"]
+    if kind == "bus_energy" or key == "customer_torque":
+        return decision_plot.columns(run, key)
     if kind == "experiment":
         metric, start = key.split("/")
         rows = r["candidates"][int(start):int(start) + PAGE_SIZE]

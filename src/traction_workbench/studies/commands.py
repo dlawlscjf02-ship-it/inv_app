@@ -40,6 +40,7 @@ def add_commands(sub):
         help="product project JSON (default is the built-in synthetic project)",
     )
     p.add_argument("--example", action="append", choices=list(DEPENDENCIES), default=[])
+    p.add_argument("--energy-mode", choices=["driving", "parked_charging"], help="operating mode for the bus_energy example")
     p = command(
         "run",
         "run the saved request or replace it with a supplied input; append the new evidence",
@@ -87,6 +88,27 @@ def add_commands(sub):
     p.add_argument("--line", help="customer operating point (required when multiple fault points were requested)")
     p.add_argument("--sensor-pulse", nargs=3, type=float, metavar=("OFFSET_V", "WIDTH_MS", "SHIFT_US"),
                    help="keep the contactor closed and perturb the voltage sensor at the scheduled opening plus SHIFT_US")
+    p.add_argument("--output-service", metavar="CONTRACT.json", help="customer torque, port and timing acceptance criteria")
+    p = command("inverse", "search a parts catalogue against the current evaluated e-axle RFQ")
+    p.add_argument("catalog", help="parts catalogue JSON (motors, inverters, gears, cooling)")
+    p = command("materialize", "save a selected catalogue combination as a separate product and RFQ study")
+    p.add_argument("candidate")
+    p.add_argument("out")
+    p = command("peak", "carry a candidate's physical capacitor voltage into an evidence study")
+    p.add_argument("candidate")
+    p.add_argument("point", help="RFQ line ID")
+    p = command("campaign", "plan discriminating trials for two previously simulated candidates")
+    p.add_argument("source", choices=["system", "bus_energy"])
+    p.add_argument("candidates", nargs=2, metavar="CANDIDATE")
+    p.add_argument("--corner", help="shared DC link corner to compare")
+    p = command("plan", "export the current preregistered trial cards for a mapped test harness")
+    p.add_argument("out")
+    p = command("observe", "attach observed traces to their previously registered campaign")
+    p.add_argument("observations", help="observation or batch JSON returned by the harness or bench")
+    p = command("run-cards", "run a local mapped MATLAB harness and evaluate the returned observations")
+    p.add_argument("factory", help="installed .m factory function receiving the registered plan file")
+    p.add_argument("directory", help="existing directory for a new run folder, log and original observations")
+    p.add_argument("--runtime", choices=["matlab", "octave"], default="matlab", help="Octave supports synthetic replay only")
     p = command("ask", "answer from the latest current requirement evidence")
     p.add_argument("question")
     p = command("report", "export the records with source and scope")
@@ -166,8 +188,15 @@ def _handle(args):
         if path.exists():
             raise InputValidationError("같은 이름의 연구 파일이 있습니다.", field="file")
         study = Study(load_project(args.project) if args.project else builtin_project())
+        if args.energy_mode and "bus_energy" not in args.example:
+            raise InputValidationError("--energy-mode requires --example bus_energy")
         for kind in args.example:
-            study.set_task(kind, example_input(kind), basis="합성 예제 조건")
+            if kind == "bus_energy" and args.energy_mode:
+                from .bus_energy import example
+                body = example(args.energy_mode)
+            else:
+                body = example_input(kind)
+            study.set_task(kind, body, basis="합성 예제 조건")
         study.save(path, create=True)
         _show(
             {
@@ -179,13 +208,13 @@ def _handle(args):
         )
         return 0
     study = Study.load(path)
-    if op in ("report", "offer") and Path(args.out).resolve() == path.resolve():
+    if op in ("report", "offer", "plan", "materialize") and Path(args.out).resolve() == path.resolve():
         raise InputValidationError("연구 원본과 다른 보고서 파일을 선택하세요.", field="out")
     if getattr(args, "project", None):
         study.project = load_project(args.project)
     if op == "run":
         if args.input:
-            task = study.tasks.get(args.kind, {}) if args.kind == "system" else {}
+            task = study.tasks.get(args.kind, {}) if args.kind in ("system", "inverse_design", "peak_evidence", "decision_campaign") else {}
             study.set_task(args.kind, load_json_file(args.input), args.question, task.get("sources"), task.get("basis"))
         elif args.question:
             if args.kind not in study.tasks:
@@ -274,9 +303,53 @@ def _handle(args):
     elif op == "trajectory":
         from .system_design import candidate_trajectory
         child = candidate_trajectory(study, args.candidate, args.line, sensor_pulse=args.sensor_pulse)
+        if args.output_service:
+            from .decision_flows import apply_service
+            apply_service(child, load_json_file(args.output_service))
         child.run("protection")
         child.save(args.out, create=True)
         print(args.out)
+    elif op in ("inverse", "peak", "campaign", "observe", "plan", "materialize", "run-cards"):
+        from . import decision_flows as flows
+        if op == "plan":
+            from ..mathworks.fault_link import save_new_json
+            plan = flows.current(study, "decision_campaign")["result"]["plan"]
+            save_new_json(plan, args.out)
+            print(args.out)
+            return 0
+        if op == "materialize":
+            child = flows.fork_inverse_candidate(study, args.candidate)
+            child.run("inverse_design")
+            child.save(args.out, create=True)
+            print(args.out)
+            return 0
+        if op == "run-cards":
+            from ..mathworks.campaign_runner import run_registered
+            plan = flows.current(study, "decision_campaign")["result"]["plan"]
+            batch_file, batch = run_registered(plan, args.factory, args.directory, runtime=args.runtime)
+            if not batch.get("observations"):
+                _show({"observations_file": str(batch_file), "attempts": batch.get("attempts", []), "status": "NOT_RUN"})
+                return 2
+            flows.update_campaign(study, batch)
+            updated = study.run("decision_campaign")
+            study.save(path)
+            _show({"run": updated["id"], "observations_file": str(batch_file), "status": updated["result"]["status"],
+                   "selected": updated["result"]["selected"], "attempts": batch.get("attempts", [])})
+            return 0
+        if op == "inverse":
+            flows.inverse_from_offer(study, load_json_file(args.catalog))
+            kind = "inverse_design"
+        elif op == "peak":
+            flows.peak_from_system(study, args.candidate, args.point)
+            kind = "peak_evidence"
+        elif op == "campaign":
+            flows.campaign_from_run(study, args.source, args.candidates, args.corner)
+            kind = "decision_campaign"
+        else:
+            flows.update_campaign(study, load_json_file(args.observations))
+            kind = "decision_campaign"
+        study.save(path)
+        _show({"prepared": kind, "sources": study.tasks[kind].get("sources", {}), "next": f"study run FILE {kind}"})
     elif op == "ask":
         from .requirement_study import answer_requirement
 

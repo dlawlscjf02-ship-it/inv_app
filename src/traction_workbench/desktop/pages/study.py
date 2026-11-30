@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -58,8 +59,10 @@ from ...studies.workbook import (
     sections_for,
     system_from_offer,
 )
+from ...studies.pe_review import KINDS as DECISION_KINDS
 from ..widgets import PlotPanel, combo, confirm, primary_button
 from . import study_conditions as editors
+from . import decision_actions
 
 ENGLISH = {
     "requirement": "Requirement fit",
@@ -68,6 +71,10 @@ ENGLISH = {
     "correlation": "Measurement correlation",
     "offer": "Component RFQ response",
     "system": "System design selection",
+    "inverse_design": "PE parts from customer RFQ",
+    "bus_energy": "Common DC link energy paths",
+    "peak_evidence": "Voltage margin and bench evidence",
+    "decision_campaign": "Design selection trials",
 }
 PROJECT_ORIGIN = {
     "synthetic": "합성 예제",
@@ -170,6 +177,16 @@ class StudyPage(QWidget):
         self.refine_design = _button(form, tr("다음 경계 후보 추가", "Add next boundary case"), self._add_boundary)
         self.cover_regen = _button(form, tr("미시험 회생점 추가", "Add untested regen points"), self._cover_regen)
         self.secondary = _button(form, "", self.secondary_action)
+        self.transfer = _button(form, "", self._related_action)
+        self.harness = _button(form, tr("연결된 MATLAB 하니스 실행", "Run local MATLAB harness"),
+                               lambda: self._perform(lambda: decision_actions.run_harness(self)))
+        self.related_menu = QMenu(self.transfer)
+        for title, en, fn in (
+            ("출력축 토크 인수시험", "Delivery torque test", lambda: decision_actions.service(self, from_system=True)),
+            ("선택 피크를 실물 근거와 비교", "Assess peak against bench evidence", lambda: decision_actions.link_peak(self)),
+            ("두 후보를 구분할 시험 선택", "Plan discriminating trials", lambda: decision_actions.link_campaign(self)),
+        ):
+            self.related_menu.addAction(tr(title, en)).triggered.connect(lambda checked=False, action=fn: self._perform(action))
         self.pulse_btn = _button(form, tr("선택 후보 전압 센서 펄스 시험", "Test voltage sensor pulse"), self._voltage_pulse)
         self.edit_points = _button(
             form,
@@ -177,7 +194,8 @@ class StudyPage(QWidget):
             lambda: editors.edit_experiment(self),
         )
         more = QHBoxLayout()
-        _button(more, tr("예제 조건", "Example"), self.load_example)
+        self.example_btn = _button(more, tr("예제 조건", "Example"), self.load_example)
+        self.charge_example = _button(more, tr("정차 충전 예제", "Charging example"), lambda: self.load_example("parked_charging"))
         _button(more, tr("입력 전체", "Edit inputs"), lambda: editors.edit_json(self))
         form.addLayout(more)
         self.run_btn = primary_button(tr("현재 조건으로 계산", "Evaluate conditions"))
@@ -223,6 +241,11 @@ class StudyPage(QWidget):
         self.system_table.setMaximumHeight(190)
         self.system_table.currentCellChanged.connect(lambda row, *_: self._select_system_row(row))
         fl.addWidget(self.system_table)
+        self.decision_table = _table([])
+        self.decision_table.setMinimumHeight(100)
+        self.decision_table.setMaximumHeight(200)
+        self.decision_table.currentCellChanged.connect(self._select_decision_row)
+        fl.addWidget(self.decision_table)
         self.fault_point = QComboBox()
         self.fault_point.setAccessibleName(tr("근거와 저장할 파형의 고장 운전점", "Fault point for evidence and waveform export"))
         self.fault_point.currentIndexChanged.connect(self._show_fault_point)
@@ -306,6 +329,7 @@ class StudyPage(QWidget):
         self.reason.textChanged.connect(self._note_changed)
         self.target.currentIndexChanged.connect(self._enable_continue)
         self.target.currentIndexChanged.connect(self._show_system_candidate)
+        self.target.currentIndexChanged.connect(self._decision_evidence)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.graph_metric.currentIndexChanged.connect(self._plot)
         self.history.cellClicked.connect(self._inspect_history)
@@ -375,7 +399,7 @@ class StudyPage(QWidget):
         self.select_kind(kind)
         self.input_changed()
 
-    def load_example(self):
+    def load_example(self, energy_mode=None):
         if self.kind in self.study.tasks and not confirm(
             self,
             tr("조건 교체", "Replace inputs"),
@@ -385,9 +409,14 @@ class StudyPage(QWidget):
             ),
         ):
             return
+        if self.kind == "bus_energy" and energy_mode:
+            from ...studies.bus_energy import example
+            body = example(energy_mode)
+        else:
+            body = example_input(self.kind)
         self.set_input(
             self.kind,
-            example_input(self.kind),
+            body,
             QUESTIONS[self.kind],
             basis="합성 예제 조건",
         )
@@ -405,6 +434,8 @@ class StudyPage(QWidget):
         self.record_btn.setEnabled(False)
 
     def quick_edit(self):
+        if self.kind in DECISION_KINDS:
+            return self._perform(lambda: decision_actions.edit(self))
         self._perform(
             {
                 "requirement": lambda: editors.edit_requirement(self),
@@ -428,10 +459,20 @@ class StudyPage(QWidget):
                 self.export_customer()
             elif self.kind == "system":
                 self.export_trajectory()
+            elif self.kind in DECISION_KINDS:
+                fn = {"inverse_design": decision_actions.fork_candidate, "bus_energy": decision_actions.link_campaign,
+                      "peak_evidence": decision_actions.add_capture, "decision_campaign": decision_actions.export_plan}[self.kind]
+                fn(self)
             else:
                 self._confirm_transfer(apply_correlated_source)
 
         self._perform(action)
+
+    def _related_action(self):
+        action = {"offer": decision_actions.start_inverse, "protection": decision_actions.service,
+                  "decision_campaign": decision_actions.import_observations}.get(self.kind)
+        if action:
+            self._perform(lambda: action(self))
 
     def _add_boundary(self):
         from PySide6.QtWidgets import QInputDialog
@@ -482,12 +523,15 @@ class StudyPage(QWidget):
                 self.export_trajectory(sensor_pulse=pulse)
         self._perform(run)
 
-    def export_trajectory(self, path=None, *, sensor_pulse=None):
+    def export_trajectory(self, path=None, *, sensor_pulse=None, output_service=None):
         from ...studies.system_design import candidate_trajectory
         parent = self.study
         source = parent.latest("system")
         candidate, point = self.target.currentData(), self.fault_point.currentData()
         child = candidate_trajectory(parent, candidate, point, sensor_pulse=sensor_pulse)
+        if output_service is not None:
+            from ...studies.decision_flows import apply_service
+            apply_service(child, output_service)
         if path is None:
             path, _ = QFileDialog.getSaveFileName(self, tr("후보의 고장 파형 연구 저장", "Save candidate fault trajectory"),
                                                   ("sensor-pulse" if sensor_pulse is not None else "candidate") + SUFFIX, "Engineering study (*.twb-study.json)")
@@ -497,7 +541,7 @@ class StudyPage(QWidget):
             progress(0, tr("선택한 설계와 초기조건으로 재계산", "Replaying candidate and its initial condition"))
             run = child.run("protection")
             child.save(path, create=True)
-            return str(path), (view(run)["summary"] if sensor_pulse is not None else "")
+            return str(path), (view(run)["summary"] if sensor_pulse is not None or output_service is not None else "")
         def show_saved(saved):
             if (self.study is parent and self.kind == "system" and parent.latest("system") is source and
                     self.target.currentData() == candidate and self.fault_point.currentData() == point and not parent.impact(source)):
@@ -576,7 +620,7 @@ class StudyPage(QWidget):
             "correlation": "project",
             "offer": "project",
             "system": "project",
-        }[self.kind]
+        }.get(self.kind, "project")
         if self.kind == "protection" and self.kind in self.study.tasks and not self.win.page_unavailable(key):
             sc = self.study.tasks[self.kind]["input"].get("scenario")
             if sc:
@@ -690,17 +734,37 @@ class StudyPage(QWidget):
             ),
             "system": ("시스템 설계 후보 편집", "선택 후보 파형 연구 저장", "Edit design candidates", "Save candidate trajectory"),
             "offer": ("고객 RFQ·공급 경계 편집", "고객용 기술 회신 저장", "Edit RFQ and supply boundary", "Export customer response"),
+            "inverse_design": ("부품 카탈로그·고객 조건 편집", "선택한 조합의 제품 연구 저장", "Edit parts and RFQ", "Save selected product study"),
+            "bus_energy": ("전력 포트·보호 개입 편집", "두 후보를 구분할 시험 선택", "Edit power ports and interventions", "Plan discriminating trials"),
+            "peak_evidence": ("피크·계측 오차 근거 편집", "시험 파형 CSV 추가", "Edit peak and error bounds", "Add measured CSV"),
+            "decision_campaign": ("후보별 예측·시험 시간 편집", "등록한 시험 카드 내보내기", "Edit predictions and time budget", "Export preregistered cards"),
         }
         a, b, c, d = actions[self.kind]
         self.quick.setText(tr(a, c))
         self.secondary.setText(tr(b, d))
-        self.to_tool.setText(tr("프로젝트 자료 열기", "Open project data") if self.kind in ("offer", "correlation", "system")
+        self.charge_example.setVisible(self.kind == "bus_energy")
+        self.example_btn.setText(tr("구동 예제", "Drive example") if self.kind == "bus_energy" else tr("예제 조건", "Example"))
+        self.to_tool.setText(tr("프로젝트 자료 열기", "Open project data") if self.kind in {"offer", "correlation", "system"} | DECISION_KINDS
                              else tr("전문 분석 화면 열기", "Open specialist analysis"))
         run = self.study.latest(self.kind)
         self._shown = run
-        self.secondary.setEnabled(self.kind != "offer" or (run is not None and not self._changes[run["id"]]))
-        self.tabs.setTabVisible(1, self.kind not in ("offer", "system"))
+        current_run = bool(run and not self._changes[run["id"]])
+        self.secondary.setEnabled(current_run if self.kind in ("inverse_design", "bus_energy", "decision_campaign", "offer") else True)
+        self.tabs.setTabVisible(1, self.kind not in ("offer", "system", "inverse_design", "decision_campaign", "peak_evidence"))
+        self.transfer.setMenu(self.related_menu if self.kind == "system" else None)
+        related = {"offer": ("이 RFQ로 PE 부품 역설계", "Search PE parts for this RFQ"),
+                   "protection": ("고객 출력축 토크 요구 편집", "Edit delivered torque criteria"),
+                   "decision_campaign": ("시험 결과 가져와 판정", "Import and judge test results"),
+                   "system": ("선택 후보로 후속 시험", "Follow up on selected design")}
+        self.transfer.setVisible(self.kind in related and (self.kind != "offer" or body.get("boundary") == "e_axle"))
+        if self.kind in related:
+            self.transfer.setText(tr(*related[self.kind]))
+        self.transfer.setEnabled(bool(body) if self.kind == "protection" else current_run)
+        self.harness.setVisible(self.kind == "decision_campaign")
+        self.harness.setEnabled(bool(self.kind == "decision_campaign" and current_run and
+                                      run["result"]["origin"] != "bench" and any(c.get("mapping") for c in run["result"]["cards"])))
         self.system_table.setVisible(self.kind == "system" and run is not None)
+        self.decision_table.hide()
         self.fault_point.setVisible(False)
         self.pulse_btn.setVisible(False)
         self.fresh_faults.setVisible(bool(self.kind == "system" and body.get("fault") and run))
@@ -727,6 +791,8 @@ class StudyPage(QWidget):
         self.query.setVisible(self.kind == "requirement")
         self.answer_btn.setVisible(self.kind == "requirement")
         self._evidence_rows = []
+        self._decision_rows = []
+        self._decision_targets = []
         self._system_evidence = {}
         self.evidence.clearContents()
         self.evidence.setRowCount(0)
@@ -747,7 +813,7 @@ class StudyPage(QWidget):
             self.next_action.setText(
                 (tr("재계산 필요 · ", "Re-evaluate · ") + ", ".join(changes[:4])) if changes else v["next"]
             )
-            if self.kind != "system":
+            if self.kind != "system" and self.kind not in DECISION_KINDS:
                 self._evidence_rows = v["rows"]
                 _rows(self.evidence, [(r["label"], evidence_text(r)) for r in self._evidence_rows])
             for target in choices_for(run):
@@ -763,7 +829,29 @@ class StudyPage(QWidget):
             if keep is not None:
                 self.target.setCurrentIndex(self.target.findData(keep))
             result = run["result"]
-            if self.kind == "requirement":
+            if self.kind in DECISION_KINDS:
+                matrix = v["matrix"]
+                if matrix["rows"]:
+                    self.decision_table.setVisible(True)
+                    with QSignalBlocker(self.decision_table):
+                        self.decision_table.setColumnCount(len(matrix["headers"]))
+                        self.decision_table.setHorizontalHeaderLabels(matrix["headers"])
+                        _rows(self.decision_table, matrix["rows"])
+                        head = self.decision_table.horizontalHeader()
+                        head.setSectionResizeMode(QHeaderView.Stretch)
+                        if self.kind == "inverse_design":
+                            head.setSectionResizeMode(0, QHeaderView.Interactive)
+                            self.decision_table.setColumnWidth(0, 212)
+                            head.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+                            head.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+                            head.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+                self._decision_targets = matrix["targets"]
+                self._decision_rows = v["rows"]
+                if selected is None and not options and self.kind == "inverse_design" and result["feasible"]:
+                    self.target.setCurrentIndex(self.target.findData(result["feasible"][0]))
+                self._decision_evidence()
+                obs = v.get("observation", "")
+            elif self.kind == "requirement":
                 cs = result.get("conditions") or []
                 obs = (
                     tr("축 토크 능력 여유", "Shaft torque margin") + "   " + display(cs[0]["margin_Nm"]) + " N·m"
@@ -777,7 +865,8 @@ class StudyPage(QWidget):
                     + tr("건 · 선언한 조건 범위", " · declared study conditions")
                 )
             elif self.kind == "protection":
-                obs = (
+                service = result.get("output_service")
+                obs = (service["port"] if service else
                     tr("실제 상전류 피크", "Actual phase current peak")
                     + "   "
                     + display(result["metrics"]["i_phase_peak_A"])
@@ -853,6 +942,43 @@ class StudyPage(QWidget):
         p = rows[row]["path"]
         value = at_path(self._shown["result"], p)
         self.details.setPlainText(" → ".join(map(str, p)) + "\n" + json.dumps(value, ensure_ascii=False, indent=2))
+
+    def _select_decision_row(self, row, *_):
+        targets = getattr(self, "_decision_targets", [])
+        if self.kind in DECISION_KINDS and 0 <= row < len(targets):
+            self.target.setCurrentIndex(self.target.findData(targets[row]))
+            self._follow_bus_row(row)
+
+    def _follow_bus_row(self, row):
+        if self.kind != "bus_energy" or self._shown is None or row < 0:
+            return
+        for i, candidate in enumerate(self._shown["result"]["candidates"]):
+            if row < len(candidate["runs"]):
+                self._pending_bus_curve = (self._shown["id"], i, row)
+                if self.tabs.currentWidget() is self.graph_page:
+                    self._tab_changed()
+                return
+            row -= len(candidate["runs"])
+
+    def _decision_evidence(self, *_):
+        if self.kind not in DECISION_KINDS or self._shown is None:
+            return
+        choice = self.target.currentData()
+        source = self._shown["result"]
+        rows = getattr(self, "_decision_rows", [])
+        if self.kind in ("inverse_design", "bus_energy"):
+            key = "id" if self.kind == "inverse_design" else "name"
+            rows = [r for r in rows if r["path"][0] != "candidates" or source["candidates"][r["path"][1]][key] == choice]
+        self._evidence_rows = rows
+        targets = getattr(self, "_decision_targets", [])
+        if choice in targets and self.decision_table.currentRow() not in [i for i, name in enumerate(targets) if name == choice]:
+            with QSignalBlocker(self.decision_table):
+                self.decision_table.selectRow(targets.index(choice))
+            self._follow_bus_row(targets.index(choice))
+        with QSignalBlocker(self.evidence):
+            _rows(self.evidence, [(r["label"], evidence_text(r)) for r in rows])
+            self.evidence.selectRow(0)
+        self._inspect_evidence(0)
 
     def _refresh_history(self):
         self._affected = self.study.impacts_by_input(self._changes)
@@ -1048,6 +1174,11 @@ class StudyPage(QWidget):
         if self._shown:
             for label, key in quantities(self._shown):
                 self.graph_metric.addItem(label, key)
+            pending = getattr(self, "_pending_bus_curve", None)
+            if self.kind == "bus_energy" and pending and pending[0] == self._shown["id"]:
+                series = "power" if str(previous).startswith("power/") else "voltage"
+                previous = f"{series}/{pending[1]}/{pending[2]}"
+                self._pending_bus_curve = None
             idx = self.graph_metric.findData(previous)
             if idx >= 0:
                 self.graph_metric.setCurrentIndex(idx)

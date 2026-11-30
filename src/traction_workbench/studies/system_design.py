@@ -407,6 +407,7 @@ def _observed(run, sc, f, requested_dc, desired_torque, capacitance):
         np.isfinite(a).all() for a in (pre_voltage, pre_torque, pre_speed, pre_current)
     ) or not math.isfinite(net_energy):
         return {"status": "UNKNOWN", "reason": "Missing finite pre-fault or net energy evidence."}
+    window_complete = bool(run["status"] == "completed" and t[-1] + EVENT_BATCH_TOLERANCE_S >= sc["horizon_ms"] * 1e-3)
     row = {
         "open_V": v0,
         "open_torque_Nm": shaft,
@@ -452,8 +453,9 @@ def _observed(run, sc, f, requested_dc, desired_torque, capacitance):
             "reason": "The independent DC energy balance does not resolve the margin to the limit.",
         }
     if peak > vlim:
-        return {**row, "status": "FAIL", "reason": "Observed capacitor voltage exceeded the design limit."}
-    if run["status"] != "completed" or t[-1] + EVENT_BATCH_TOLERANCE_S < sc["horizon_ms"] * 1e-3:
+        return {**row, "status": "FAIL", "window_complete": window_complete,
+                "reason": "Observed capacitor voltage exceeded the design limit."}
+    if not window_complete:
         return {
             **row,
             "status": "UNKNOWN",

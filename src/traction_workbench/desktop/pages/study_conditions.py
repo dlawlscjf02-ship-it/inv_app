@@ -216,6 +216,26 @@ def input_summary(kind, body):
         return tr(
             "입력이 비어 있습니다. 예제를 열거나 조건을 입력하세요.", "Open an example or enter the study conditions."
         )
+    if kind == "inverse_design":
+        rfq, cat = body.get("offer", {}), body.get("catalog", {})
+        return (f"{rfq.get('rfq_id', '')} · {rfq.get('revision','')}\n" + tr("출력축 요구", "Output shaft requirements") +
+                f" {len(rfq.get('lines', []))}\n" +
+                " · ".join(f"{label} {len(cat.get(key, []))}" for key, label in
+                           (("motors", tr("모터", "Motors")), ("inverters", tr("인버터", "Inverters")),
+                            ("gears", tr("감속기", "Gears")), ("cooling", tr("냉각", "Cooling")))))
+    if kind == "bus_energy":
+        return (f"{body.get('mode', '')} · {body.get('initial_V', '?')} V  →  {body.get('max_V', '?')} V\n" +
+                " · ".join(p.get("id","") for p in body.get("ports", [])) +
+                f"\n{len(body.get('candidates', []))} " + tr("설계", "designs"))
+    if kind == "peak_evidence":
+        target = body.get("target", {})
+        return (f"{target.get('point_id', '')} · {target.get('port', '')}\n" +
+                tr("전압 한계", "Voltage limit") + f" {body.get('limit', {}).get('value_V', '?')} V · " +
+                tr("계측 기록", "Acquisitions") + f" {len(body.get('captures', []))}")
+    if kind == "decision_campaign":
+        return (f"{body.get('id', '')} · {body.get('revision', '')} · {body.get('origin', '')}\n" +
+                tr("시험 예산", "Budget") + f" {body.get('budget_min', '?')} min\n" +
+                " / ".join(c.get("id", "") for c in body.get("candidates", [])))
     if kind == "system":
         rfq = body.get("offer", {})
         fault = body.get("fault")
@@ -313,7 +333,7 @@ def edit_json(page):
     inp.setMinimumSize(520, 340)
     form.addRow(tr("단위·조건·출처를 포함한 입력", "Inputs, units and sources"), inp)
     if dlg.exec() == QDialog.Accepted:
-        task = page.study.tasks.get(page.kind, {}) if page.kind == "system" else {}
+        task = page.study.tasks.get(page.kind, {}) if page.kind in ("system", "inverse_design", "peak_evidence", "decision_campaign") else {}
         page._perform(lambda: page.set_input(page.kind, parse_json(inp.toPlainText()), sources=task.get("sources"),
                                              basis=task.get("basis")))
 

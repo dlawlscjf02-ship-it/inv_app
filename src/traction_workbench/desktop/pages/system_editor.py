@@ -45,17 +45,38 @@ class SystemEditor(QDialog):
         )
         self.keys = [("name", tr("설계", "Design"))]
         bounds = offer["boundary"]
-        if bounds in ("e_axle", "integrated"):
-            self.keys.append(("gear_ratio", tr("기어비", "Gear ratio")))
-        if "drive" in offer_sections(offer) or bounds == "inverter":
+        sections = offer_sections(offer)
+        if "driveline" in sections:
+            self.keys.extend([
+                ("gear_ratio", tr("기어비", "Gear ratio")),
+                ("gear_eta_forward", tr("감속기 구동 효율", "Gear motoring efficiency")),
+                ("gear_eta_reverse", tr("감속기 회생 효율", "Gear regen efficiency")),
+            ])
+        if "drive" in sections or bounds == "inverter":
             self.keys.append(("inverter_current_peak_A", tr("인버터 한계 (A pk)", "Inverter limit (A pk)")))
         if bounds == "integrated":
-            self.keys.append(("lv_efficiency", tr("DC/DC 효율 (0–1)", "DC/DC efficiency (0–1)")))
-        self.keys += [
-            ("capacitance_uF", tr("유효 C (µF)", "Effective C (µF)")),
-            ("debounce_ms", tr("백업 지연 (ms)", "Debounce (ms)")),
-            ("regen_limit_Nm", tr("회생 한계 |N·m|", "Regen cap |N·m|")),
-        ]
+            self.keys.extend([
+                ("lv_max_output_A", tr("LV 출력 (A)", "LV output (A)")),
+                ("lv_max_output_W", tr("LV 출력 (W)", "LV output (W)")),
+                ("lv_efficiency", tr("DC/DC 효율 (0–1)", "DC/DC efficiency (0–1)")),
+            ])
+            if any(r.get("mode") == "parked_charge" for r in offer["lines"]):
+                self.keys.extend([
+                    ("obc_max_output_W", tr("OBC HV 출력 (W)", "OBC HV output (W)")),
+                    ("obc_max_output_A", tr("OBC HV 출력 (A)", "OBC HV output (A)")),
+                    ("obc_efficiency", tr("OBC 효율 (0–1)", "OBC efficiency (0–1)")),
+                    ("pdu_max_current_A", tr("PDU 전류 정격 (A)", "PDU rating (A)")),
+                    ("pdu_resistance_ohm", tr("PDU 가지 저항 (Ω)", "PDU branch resistance (Ω)")),
+                ])
+        self.offer_keys = {key for key, _ in self.keys if key != "name"}
+        drives_fault_plant = bounds in ("drive_unit", "e_axle")
+        if drives_fault_plant or body.get("fault"):
+            self.keys.extend([
+                ("capacitance_uF", tr("유효 C (µF)", "Effective C (µF)")),
+                ("debounce_ms", tr("백업 지연 (ms)", "Debounce (ms)")),
+            ])
+        if "drive" in sections and bounds != "inverter":
+            self.keys.append(("regen_limit_Nm", tr("회생 한계 |N·m|", "Regen cap |N·m|")))
         self.table = QTableWidget(0, len(self.keys) + 1)
         self.table.setHorizontalHeaderLabels(
             [label for _, label in self.keys] + [tr("제품 자료", "Product revision")]
@@ -86,17 +107,27 @@ class SystemEditor(QDialog):
         self.fault_box = QWidget()
         form = QFormLayout(self.fault_box)
         existing = body.get("fault") or {}
+        self.enable_fault.setEnabled(drives_fault_plant or bool(existing))
+        if not drives_fault_plant:
+            self.enable_fault.setToolTip(tr("이 과도 모델에는 독립된 구동 DC 링크와 모터축이 필요합니다.",
+                                            "This transient model requires an isolated traction DC link and a motor shaft."))
         self.line = QComboBox()
         self.line.addItems([r["id"] for r in offer["lines"]])
         self.line.setCurrentText(existing.get("line_id", ""))
         form.addRow(tr("고장 전 고객 운전점", "Pre-fault RFQ point"), self.line)
+        self.pwm = QComboBox()
+        self.pwm.addItem(tr("PWM 평균 모델", "Averaged PWM"), "averaged")
+        self.pwm.addItem(tr("캐리어 스위칭 모델", "Explicit carrier switching"), "switched")
+        self.pwm.setCurrentIndex(self.pwm.findData(existing.get("pwm_model", "averaged")))
+        form.addRow(tr("인버터 모델", "Inverter model"), self.pwm)
         self.fields = {}
         for key, label in [
             ("backup", tr("백업 과전압 메커니즘", "Backup OV mechanism")),
             ("disable", tr("상실시킬 주 비교기 (선택)", "Primary comparator to disable (optional)")),
             ("limit_V", tr("DC 링크 한계 (V)", "DC-link limit (V)")),
-            ("match_voltage_V", tr("단자 초기조건 일치 ±V", "Terminal matching band ±V")),
-            ("match_torque_Nm", tr("축 초기조건 일치 ±N·m", "Shaft matching band ±N·m")),
+            ("match_voltage_V", tr("단자전압 각 샘플 허용폭 ±V", "Terminal band for every sample ±V")),
+            ("match_torque_Nm", tr("축토크 각 샘플 허용폭 ±N·m", "Shaft band for every sample ±N·m")),
+            ("theta0_deg", tr("초기 전기각 (°, 선택)", "Initial electrical angle (°, optional)")),
             ("match_hold_ms", tr("고장 전 일치 유지 (ms)", "Pre-fault matching window (ms)")),
             ("conditioning_ms", tr("시험 시계 시작 전 준비 시간 (ms)", "Pre-roll before test time zero (ms)")),
             ("open_ms", tr("접촉기 개방 (ms)", "Contactor opens (ms)")),
@@ -182,7 +213,7 @@ class SystemEditor(QDialog):
             for i, c in enumerate(copy.deepcopy(self.originals)):
                 changes = c.setdefault("offer_changes", {})
                 for j, (key, _) in enumerate(self.keys):
-                    dest = changes if key in ("gear_ratio", "inverter_current_peak_A", "lv_efficiency") else c
+                    dest = changes if key in self.offer_keys else c
                     text = self.table.item(i, j).text().strip()
                     if key == "name":
                         if not text or any(old["name"] == text for old in candidates):
@@ -208,9 +239,11 @@ class SystemEditor(QDialog):
                     if k in ("additional_requirements", "source_ocv_range_V")
                 }
                 fault["line_id"] = self.line.currentText()
+                if self.pwm.currentData() == "switched" or "pwm_model" in (self.body.get("fault") or {}):
+                    fault["pwm_model"] = self.pwm.currentData()
                 for k, edit in self.fields.items():
                     text = (edit.currentText() if isinstance(edit, QComboBox) else edit.text()).strip()
-                    if k in ("disable", "conditioning_ms") and not text:
+                    if k in ("disable", "conditioning_ms", "theta0_deg") and not text:
                         continue
                     fault[k] = text if k in ("backup", "disable", "basis") else float(text)
                 ids = [x.strip() for x in self.extra_ids.text().split(",") if x.strip()]

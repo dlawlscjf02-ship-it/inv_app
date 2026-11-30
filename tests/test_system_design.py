@@ -129,6 +129,62 @@ def test_all_supply_boundaries_use_original_rfq_engine(boundary):
     assert rfq == fixed
 
 
+def test_candidate_charger_and_distribution_changes_balance_at_the_same_ports():
+    from traction_workbench.studies.charging_offer import parked_example
+
+    rfq = parked_example()
+    original = copy.deepcopy(rfq)
+    options = [
+        {"name": "reference"},
+        {"name": "5.5 kW OBC", "offer_changes": {"obc_max_output_W": 5500}},
+        {"name": "95% OBC", "offer_changes": {"obc_efficiency": 0.95}},
+        {"name": "0.04 ohm PDU", "offer_changes": {"pdu_resistance_ohm": 0.04}},
+        {"name": "9 A PDU", "offer_changes": {"pdu_max_current_A": 9}},
+        {"name": "13 A OBC", "offer_changes": {"obc_max_output_A": 13}},
+    ]
+    result = compare({"offer": rfq, "candidates": options}, builtin_project())
+    assert rfq == original
+    assert [r["status"] for r in result["candidates"]] == ["PASS", "FAIL", "PASS", "PASS", "FAIL", "FAIL"]
+    metrics = [r["lines"][0]["metrics"] for r in result["candidates"]]
+    assert metrics[2]["grid_input_power_W"] == pytest.approx(5610 / 0.95)
+    assert metrics[3]["pdu_loss_W"] == pytest.approx(10**2 * 0.04)
+    assert metrics[3]["obc_output_power_W"] == pytest.approx(4000 + 1400 / 0.875 + 4)
+    for index in (0, 2, 3, 4):
+        m = metrics[index]
+        assert m["grid_input_power_W"] == pytest.approx(4000 + 1400 + m["loss_W"])
+    for index in (1, 5):
+        # Beyond the OBC rating its efficiency model cannot establish grid input power.
+        assert "grid_input_power_W" not in metrics[index]
+    raw = {**rfq, "design": {"name": "alternative", "changes": {"obc_efficiency": .95}}}
+    assert "obc_efficiency" in run_offer(raw, builtin_project())["lines"][0]["evidence"]["obc_basis"]
+    raw["obc"] = {k: v for k, v in rfq["obc"].items() if k != "basis"}
+    assert run_offer(raw, builtin_project())["verdict"] == "UNKNOWN"
+    for field, value in (("obc_efficiency", 1.01), ("pdu_resistance_ohm", -0.01)):
+        raw["design"]["changes"] = {field: value}
+        with pytest.raises(InputValidationError):
+            run_offer(raw, builtin_project())
+
+
+def test_explicit_switching_preserves_real_ripple_as_unmatched_precondition():
+    spec = example()
+    spec["candidates"] = [spec["candidates"][1]]
+    spec["fault"].update(pwm_model="switched", theta0_deg=60.0, step_us=5.0)
+    result = compare(spec, builtin_project())
+    row = result["candidates"][0]
+    f = row["fault"]
+    assert f["scenario"]["pwm_model"] == "switched" and f["scenario"]["theta0_deg"] == 60
+    assert "explicit carrier switching" in result["scope"]
+    assert row["status"] == f["status"] == "UNKNOWN"
+    assert f["fine"]["peak_V"] < spec["fault"]["limit_V"]
+    low, high = f["fine"]["pre_torque_range_Nm"]
+    assert high - low > 2 * spec["fault"]["match_torque_Nm"]
+    for key, value in (("pwm_model", "ideal"), ("theta0_deg", float("nan"))):
+        invalid = copy.deepcopy(spec)
+        invalid["fault"][key] = value
+        with pytest.raises(InputValidationError):
+            compare(invalid, builtin_project())
+
+
 def test_unknown_and_staleness_prevent_cross_port_or_changed_customer_claims(full):
     study, _ = full
     local = Study.from_dict(study.to_dict())

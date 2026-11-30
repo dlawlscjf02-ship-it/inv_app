@@ -27,6 +27,7 @@ from ..scenario import DcSourceLimits
 from ..settings import DEFAULT_SETTINGS
 from ..units import Conversions
 from ..validation import finite, interval
+from .charging_offer import OBC_CHANGES, PDU_CHANGES
 
 BOUNDARIES = {
     "inverter": ("단품 인버터", ("drive", "dc_source", "module", "controller")),
@@ -712,10 +713,15 @@ def _design(body, boundary, project):
         allowed.update(GEAR_CHANGES)
     if boundary == "integrated":
         allowed.update(LV_CHANGES)
+        if any(isinstance(line, dict) and line.get("mode") == "parked_charge" for line in body["lines"]):
+            allowed.update(OBC_CHANGES)
+            allowed.update(PDU_CHANGES)
     _object(changed, allowed, "design.changes")
     for key in changed:
-        if _number(changed, key, low=0, positive=key not in {*LIMIT_KEYS, "lv_max_output_W", "lv_max_output_A"},
-                   high=1 if key in ("gear_eta_forward", "gear_eta_reverse", "lv_efficiency") else None) is None:
+        positive = key in {"inverter_current_peak_A", "gear_ratio", "gear_eta_forward", "gear_eta_reverse",
+                           "lv_efficiency", "obc_efficiency"}
+        if _number(changed, key, low=0, positive=positive,
+                   high=1 if key in ("gear_eta_forward", "gear_eta_reverse", "lv_efficiency", "obc_efficiency") else None) is None:
             raise InputValidationError("변경할 수치가 필요합니다.", field=key)
     drive = drive_from_dict(project.data("drive")) if "drive" in used and project.has("drive") else None
     inv = drive.inverter if drive is not None else None

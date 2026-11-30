@@ -11,7 +11,7 @@ import numpy as np
 
 from .. import api, progress
 from ..errors import InputValidationError, OutsideModelDomain
-from ..extensions.faultsim.engine import EVENT_BATCH_TOLERANCE_S
+from ..extensions.faultsim.engine import EVENT_BATCH_TOLERANCE_S, PWM_MODELS
 from ..identity import content_sha256
 from ..project import Project
 from .supplier_offer import GEAR_CHANGES, example_offer, offer_sections, run_offer
@@ -101,6 +101,8 @@ def _validate_fault(fault, offer):
             "conditioning_ms",
             "match_hold_ms",
             "additional_requirements",
+            "pwm_model",
+            "theta0_deg",
         },
         "fault",
     )
@@ -119,6 +121,10 @@ def _validate_fault(fault, offer):
         _number(fault, key)
     if "conditioning_ms" in fault:
         _number(fault, "conditioning_ms")
+    if fault.get("pwm_model", "averaged") not in PWM_MODELS:
+        raise InputValidationError("Choose averaged or switched PWM", field="pwm_model")
+    if "theta0_deg" in fault and (type(fault["theta0_deg"]) not in (int, float) or not math.isfinite(fault["theta0_deg"])):
+        raise InputValidationError("Specify a finite initial electrical angle in degrees", field="theta0_deg")
     hold_ms = _number(fault, "match_hold_ms", positive=True)
     if hold_ms > fault["open_ms"] + fault.get("conditioning_ms", 0.0):
         raise InputValidationError("Pre-fault matching window exceeds time to opening", field="match_hold_ms")
@@ -256,6 +262,9 @@ def _setup(f, candidate, project, offer, line):
         "h_max_us": f["step_us"],
         "faults": faults,
     }
+    for key in ("pwm_model", "theta0_deg"):
+        if key in f:
+            sc[key] = f[key]
     if "debounce_ms" in candidate:
         sc["overrides"] = {"mechanisms." + f["backup"] + ".params.debounce_ms": candidate["debounce_ms"]}
     raw = next(x for x in offer["lines"] if x["id"] == f["line_id"])
@@ -583,12 +592,19 @@ def compare(body, project):
                 }
             )
             span.step(name)
+    # Preserve the stored scope for earlier studies using the default averaged plant.
+    scope = ("Declared RFQ rows and optionally the selected post-opening capacitor-voltage case and named "
+             "requirements; averaged PWM, ideal semiconductor switches, constant machine parameters.")
+    if fault is not None and fault.get("pwm_model") == "switched":
+        scope = ("Declared RFQ ports, post-opening capacitor voltage and named requirements under explicit carrier "
+                 "switching with ideal switches and constant machine parameters. Every observed pre-fault shaft "
+                 "torque and terminal voltage sample must meet its band.")
     return {
         "boundary": base["boundary"],
         "customer_requirements_sha256": content_sha256(customer),
         "next_tests": _next_tests(candidates, rows),
         "fault_condition": copy.deepcopy(fault),
-        "scope": "Declared RFQ rows and optionally the selected post-opening capacitor-voltage case and named requirements; averaged PWM, ideal semiconductor switches, constant machine parameters.",
+        "scope": scope,
         "candidates": rows,
         "passing": [r["name"] for r in rows if r["status"] == "PASS"],
     }

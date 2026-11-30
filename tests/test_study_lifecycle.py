@@ -423,3 +423,58 @@ def test_system_selection_from_current_rfq_runs_in_real_worker_and_reopens(win, 
     assert saved.tasks["system"]["sources"]["offer"] == source
     assert page.open_study(path) and page.kind == "system"
     assert page.system_table.rowCount() == 2
+
+
+def test_parked_charger_ratings_can_be_changed_in_native_system_editor(win, tmp_path):
+    from traction_workbench.desktop.pages.system_editor import SystemEditor
+    from traction_workbench.studies.charging_offer import parked_example
+    from traction_workbench.studies.workbook import Study
+
+    page = win.pages["study"]
+    win.show_page("study")
+    offer = parked_example()
+    line = offer["lines"][0]
+    line.update(lv_output_W=2100, text=line["text"].replace("1,400 W", "2,100 W"))
+    page.set_input("offer", offer)
+    page.start()
+    drain(lambda: page.study.latest("offer") is not None and not win.runner.busy())
+    page.compare_req.click()
+    editor = SystemEditor(page, page.study.tasks["system"]["input"])
+    columns = {k: i for i, (k, _) in enumerate(editor.keys)}
+    assert "gear_ratio" not in columns and not editor.enable_fault.isEnabled()
+    for name, changes in [
+        ("180 A", {"lv_max_output_A": 180}),
+        ("180 A, 2.3 kW", {"lv_max_output_A": 180, "lv_max_output_W": 2300}),
+        ("5.5 kW OBC", {"lv_max_output_A": 180, "lv_max_output_W": 2300, "obc_max_output_W": 5500}),
+    ]:
+        editor.add_row({})
+        i = editor.table.rowCount() - 1
+        editor.table.item(i, columns["name"]).setText(name)
+        for key, value in changes.items():
+            editor.table.item(i, columns[key]).setText(str(value))
+    editor.apply()
+    assert editor.result() == editor.DialogCode.Accepted
+    page.set_input("system", editor.body, sources=page.study.tasks["system"]["sources"])
+    page.start()
+    drain(lambda: page.study.latest("system") is not None and not win.runner.busy())
+    assert [page.system_table.item(i, 1).text() for i in range(4)] == ["FAIL", "FAIL", "PASS", "FAIL"]
+    path = tmp_path / "two-ports.twb-study.json"
+    assert page.save_study(path) and page.open_study(path)
+    record = Study.load(path).latest("system")
+    assert record["result"]["candidates"][-1]["limiting_check"]["id"] == "obc_dc_power"
+    assert record["task"]["input"]["offer"]["lines"][0]["lv_output_W"] == 2100
+
+
+def test_system_editor_switching_model_and_electrical_angle_roundtrip(win):
+    from traction_workbench.desktop.pages.system_editor import SystemEditor
+    from traction_workbench.studies.system_design import example
+
+    page = win.pages["study"]
+    editor = SystemEditor(page, example())
+    editor.pwm.setCurrentIndex(editor.pwm.findData("switched"))
+    editor.fields["theta0_deg"].setText("-60")
+    editor.apply()
+    assert editor.result() == editor.DialogCode.Accepted
+    reopened = SystemEditor(page, editor.body)
+    assert reopened.pwm.currentData() == "switched" and float(reopened.fields["theta0_deg"].text()) == -60
+    assert reopened.body["fault"]["match_torque_Nm"] == 2

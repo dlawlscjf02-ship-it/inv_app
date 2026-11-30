@@ -22,6 +22,21 @@ CHARGE_FIELDS = ("grid_phases", "grid_voltage_basis", "grid_voltage_rms_V", "gri
 OBC_FIELDS = ("ac_inputs", "frequency_range_Hz", "hv_output_range_V", "max_dc_output_W",
               "max_dc_output_A", "efficiency", "basis")
 PDU_FIELDS = ("topology", "charge_allowed", "voltage_range_V", "max_current_A", "path_resistance_ohm", "basis")
+OBC_CHANGES = {"obc_max_output_W": "max_dc_output_W", "obc_max_output_A": "max_dc_output_A",
+               "obc_efficiency": "efficiency"}
+PDU_CHANGES = {"pdu_max_current_A": "max_current_A", "pdu_resistance_ohm": "path_resistance_ohm"}
+
+
+def _candidate_spec(body, component, fields, parameters):
+    spec = _object(body.get(component, {}), fields, component)
+    changes = body.get("design", {}).get("changes", {})
+    applied = {key: changes[key] for key in parameters if key in changes}
+    if not applied:
+        return spec
+    updated = {**spec, **{parameters[k]: value for k, value in applied.items()}}
+    if isinstance(spec.get("basis"), str) and spec["basis"].strip():
+        updated["basis"] = spec["basis"] + " · 설계안 입력 / candidate assumptions (" + ", ".join(sorted(applied)) + ")"
+    return updated
 
 
 def parked_example() -> dict:
@@ -248,8 +263,8 @@ def evaluate_parked(row, body, limits, duration, *, evaluate_lv, dc_bus, offer_l
     if _unsupported(row, body, duration):
         return
     charge = _object(row.raw.get("charge", {}), (*CHARGE_FIELDS, "grid_max_line_current_rms_A"), "charge")
-    obc = _object(body.get("obc", {}), OBC_FIELDS, "obc")
-    pdu = _object(body.get("pdu", {}), PDU_FIELDS, "pdu")
+    obc = _candidate_spec(body, "obc", OBC_FIELDS, OBC_CHANGES)
+    pdu = _candidate_spec(body, "pdu", PDU_FIELDS, PDU_CHANGES)
     defined = row.prepare(charge, CHARGE_FIELDS)
     phases = None if charge.get("grid_phases") is None else integer("grid_phases", charge["grid_phases"], 1)
     ac_v = _quantity(charge, "grid_voltage_rms_V", positive=True)

@@ -10,8 +10,7 @@ import datetime as _dt
 from pathlib import Path
 
 import matplotlib
-from matplotlib.backends.backend_agg import RendererAgg
-from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.backends.backend_pdf import PdfPages, RendererPdf
 from matplotlib.font_manager import FontProperties
 from matplotlib.figure import Figure
 
@@ -65,7 +64,8 @@ class _Page:
 
     def __init__(self, pdf, title: str | None = None):
         self.pdf = pdf
-        self.ruler = RendererAgg(1, 1, 72)  # physical width in points, including fallback glyphs
+        # Wrap using the same unhinted glyph advances that are written to the PDF.
+        self.ruler = RendererPdf(file=None, image_dpi=72, height=A4_P[1], width=A4_P[0])
         self.fig = Figure(figsize=A4_P)
         self.y = 0.95
         if title:

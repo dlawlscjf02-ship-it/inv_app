@@ -200,7 +200,12 @@ def input_summary(kind, body):
         )
     if kind == "system":
         rfq = body.get("offer", {})
-        scope = tr("회생 전원 단절 포함", "Includes loss of the regen sink") if body.get("fault") else tr("지정 고객 운전점", "Specified customer points")
+        fault = body.get("fault")
+        scope = tr("지정 고객 운전점", "Specified customer points")
+        if isinstance(fault, dict):
+            selected = fault.get("line_ids", [fault.get("line_id")])
+            ids = ", ".join(p for p in selected if isinstance(p, str)) if isinstance(selected, list) else ""
+            scope = tr("접촉기 개방 시험", "Contactor opening test") + (" · " + ids if ids else "")
         return f"{rfq.get('rfq_id', '')} · {rfq.get('boundary', '')} · {scope}\n" + ", ".join(c.get("name","") for c in body.get("candidates", []))
     if kind == "offer":
         from .offer_editor import offer_summary

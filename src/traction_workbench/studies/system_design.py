@@ -83,12 +83,41 @@ def example():
     }
 
 
+def fault_line_ids(fault):
+    """Read the original single-point contract and the explicit multipoint contract."""
+    if fault is None:
+        return []
+    if ("line_id" in fault) == ("line_ids" in fault):
+        raise InputValidationError("Select one or more RFQ points using line_id or line_ids", field="line_ids")
+    ids = fault.get("line_ids", [fault.get("line_id")])
+    if (not isinstance(ids, list) or not ids or any(not isinstance(key, str) or not key.strip() for key in ids)
+            or len(set(ids)) != len(ids)):
+        raise InputValidationError("Specify distinct, nonempty RFQ point IDs", field="line_ids")
+    return list(ids)
+
+
+def untested_regen_lines(offer, fault):
+    """Identify other signed regenerative customer shaft points, independently of a candidate's capability."""
+    if fault is None or offer.get("boundary") not in ("drive_unit", "e_axle"):
+        return []
+    prefix = "shaft" if offer["boundary"] == "drive_unit" else "output"
+    tested = set(fault_line_ids(fault))
+    result = []
+    for line in offer["lines"]:
+        speed, torque = line.get(prefix + "_speed_rpm"), line.get(prefix + "_torque_Nm")
+        if (line["id"] not in tested and type(speed) in (float, int) and type(torque) in (float, int)
+                and math.isfinite(speed) and math.isfinite(torque) and speed * torque < 0):
+            result.append(line["id"])
+    return result
+
+
 def validate_fault_condition(fault, offer):
     """Validate the shared transient conditions used by the desktop and calculation."""
     _object(
         fault,
         {
             "line_id",
+            "line_ids",
             "backup",
             "disable",
             "limit_V",
@@ -107,11 +136,11 @@ def validate_fault_condition(fault, offer):
         },
         "fault",
     )
-    for key in ("line_id", "backup", "basis"):
+    for key in ("backup", "basis"):
         if not isinstance(fault.get(key), str) or not fault[key].strip():
             raise InputValidationError("Specify the model ID or the engineering basis", field=key)
-    if fault["line_id"] not in [row["id"] for row in offer["lines"]]:
-        raise InputValidationError("Select an existing customer requirement", field="line_id")
+    if set(fault_line_ids(fault)) - {row["id"] for row in offer["lines"]}:
+        raise InputValidationError("Select existing customer operating points", field="line_ids")
     if fault.get("disable") is not None and (
         not isinstance(fault["disable"], str) or not fault["disable"].strip()
     ):
@@ -450,11 +479,14 @@ def _fault_case(f, candidate, project, offer, line):
         run = api.fault_sim(inputs, project)
         results.append(_observed(run, inputs, f, requested_dc, service_torque, c))
     coarse, fine = results
-    status = fine["status"] if coarse["status"] == fine["status"] else "UNKNOWN"
     difference = abs(coarse["peak_V"] - fine["peak_V"]) if "peak_V" in coarse and "peak_V" in fine else None
     margin = f["limit_V"] - fine["peak_V"] if "peak_V" in fine else None
-    reason = fine["reason"]
-    if coarse["status"] != fine["status"] or (
+    qualified_runs = all(obs["status"] in ("PASS", "FAIL") for obs in (coarse, fine))
+    status, reason = fine["status"], fine["reason"]
+    if not qualified_runs:
+        status = "UNKNOWN"
+        reason = fine["reason"] if fine["status"] == "UNKNOWN" else coarse["reason"]
+    elif coarse["status"] != fine["status"] or (
         difference is not None and margin is not None and abs(margin) <= difference
     ):
         status, reason = "UNKNOWN", "The design limit is unresolved under time-step refinement."
@@ -463,8 +495,12 @@ def _fault_case(f, candidate, project, offer, line):
     for key in f.get("additional_requirements", []):
         a = coarse.get("required_fault_verdicts", {}).get(key)
         b = fine.get("required_fault_verdicts", {}).get(key)
-        required[key] = a if a == b and a in ("PASS", "FAIL") and voltage_status != "UNKNOWN" else "UNKNOWN"
+        # Each trajectory must qualify at the requested point. Its named TSR has its own threshold.
+        required[key] = a if qualified_runs and a == b and a in ("PASS", "FAIL") else "UNKNOWN"
     status = _combine([voltage_status, *required.values()])
+    open_requirements = [f"{key}={value}" for key, value in required.items() if value != "PASS"]
+    if open_requirements:
+        reason += " Additional requirement verdicts were " + ", ".join(open_requirements) + "."
     return {
         "status": status,
         "voltage_status": voltage_status,
@@ -524,7 +560,107 @@ def limiting_check(lines, cap):
     return min(choices, key=lambda item: item[0])[1] if choices else None
 
 
-def compare(body, project):
+def fault_cases(candidate, condition):
+    """Expose real trajectories by RFQ point, including single-point studies saved by earlier releases."""
+    fault = candidate.get("fault")
+    if not fault or not condition:
+        return {}
+    if "cases" in fault:
+        return {point: fault["cases"][point] for point in fault_line_ids(condition)}
+    return {fault_line_ids(condition)[0]: fault}
+
+
+def _limiting_point(cases):
+    order = {"FAIL": 0, "INPUT_REQUIRED": 1, "UNKNOWN": 2, "PASS": 3}
+
+    def priority(key):
+        case = cases[key]
+        margin = case.get("margin_V")
+        return order[case["status"]], math.inf if margin is None else margin
+
+    return min(cases, key=priority)
+
+
+def _prior_cases(previous, body, project_ref, environment):
+    """Permit reuse only from an intact run of this implementation under identical numerical conditions."""
+    from .workbook import fingerprint
+
+    if not previous or not body.get("fault") or previous["kind"] != "system":
+        return {}
+    if not environment.get("source_sha256") or previous["environment"] != environment:
+        return {}
+    prior = previous["task"]["input"]
+    if not prior.get("fault") or previous["project_ref"] != project_ref:
+        return {}
+    def common(spec):
+        condition = {k: v for k, v in spec["fault"].items() if k not in ("line_ids", "line_id")}
+        return fingerprint([spec["offer"], condition])
+
+    if common(prior) != common(body) or previous["id"] != fingerprint({k: v for k, v in previous.items() if k != "id"}):
+        return {}
+    result = {}
+    for candidate, row in zip(prior["candidates"], previous["result"]["candidates"], strict=True):
+        signature = fingerprint(candidate)
+        for point, case in fault_cases(row, prior["fault"]).items():
+            extra = case.get("required_fault_verdicts", {})
+            verdicts = [case.get("status"), case.get("voltage_status")]
+            verdicts.extend(extra.get(req) for req in prior["fault"].get("additional_requirements", []))
+            if case.get("scenario") and all(v in ("PASS", "FAIL") for v in verdicts):
+                result[signature, point] = case
+    return result
+
+
+def validate_reuse_receipt(receipt, run, source):
+    """Check saved case lineage against both immutable runs, even on a different machine."""
+    from .workbook import fingerprint
+
+    body = run["task"]["input"]
+    if (run["kind"] != "system" or not body.get("fault") or receipt["reused_from_run"] != source["id"]
+            or receipt["run"] != run["id"] or run["id"] == source["id"] or not receipt["reused_fault_cases"]):
+        raise InputValidationError("Invalid source for reused fault evidence")
+    available = _prior_cases(source, body, run["project_ref"], run["environment"])
+    names = {c["name"]: fingerprint(c) for c in body["candidates"]}
+    by_name = {c["name"]: fault_cases(c, body["fault"]) for c in run["result"]["candidates"]}
+    expected = {(name, point) for name in names for point in fault_line_ids(body["fault"])}
+    all_pairs = receipt["computed_fault_cases"] + receipt["reused_fault_cases"]
+    if len(all_pairs) != len(expected) or {tuple(pair) for pair in all_pairs} != expected:
+        raise InputValidationError("The saved execution does not cover the selected candidates and points")
+    for name, point in receipt["reused_fault_cases"]:
+        old = available.get((names[name], point))
+        if old is None or fingerprint(old) != fingerprint(by_name[name][point]):
+            raise InputValidationError("The two runs disagree on the source of a reused fault case")
+
+
+def _evaluate_fault_points(fault, candidate, product, offer, lines, prior_cases, calculated, reused):
+    from .workbook import fingerprint
+
+    points = fault_line_ids(fault)
+    signature = fingerprint(candidate)
+    by_point = {line["id"]: line for line in lines}
+    condition = {k: v for k, v in fault.items() if k not in ("line_ids", "line_id")}
+    cases = {}
+    with progress.span(len(points), "Fault operating points") as tests:
+        for point in points:
+            tests.step(point)
+            key = signature, point
+            if key in prior_cases:
+                cases[point] = copy.deepcopy(prior_cases[key])
+                reused.append([candidate["name"], point])
+                continue
+            try:
+                cases[point] = _fault_case({**condition, "line_id": point}, candidate, product, offer, by_point[point])
+            except (InputValidationError, OutsideModelDomain) as exc:
+                cases[point] = {"status": "UNKNOWN", "reason": str(exc)}
+            calculated.append([candidate["name"], point])
+    if len(points) == 1:
+        return cases[points[0]]
+    return {"status": _combine([case["status"] for case in cases.values()]),
+            "limiting_line_id": _limiting_point(cases), "cases": cases}
+
+
+def compare(body, project, *, previous=None, execution=None):
+    from .workbook import fingerprint, runtime
+
     _object(body, {"offer", "candidates", "fault"}, "system")
     base, candidates, fault = body.get("offer"), body.get("candidates"), body.get("fault")
     if (
@@ -539,12 +675,16 @@ def compare(body, project):
         raise InputValidationError("Each customer requirement needs an ID", field="offer.lines")
     if fault is not None:
         validate_fault_condition(fault, base)
+    points = fault_line_ids(fault)
+    prior_cases = _prior_cases(previous, body, fingerprint(project.to_dict()), runtime()) if previous and points else {}
+    calculated, reused = [], []
     customer = {k: base.get(k) for k in ("customer", "rfq_id", "revision", "boundary", "components", "lines")}
     rows, names = [], set()
     with progress.span(len(candidates), "System design candidates") as span:
         for cand in candidates:
             product = _candidate(cand, project, base)
             name = cand["name"]
+            span.step(name)
             if name in names:
                 raise InputValidationError("Candidate names must be unique", field="name")
             names.add(name)
@@ -573,11 +713,8 @@ def compare(body, project):
             statuses = [result["verdict"]] + [line["status"] for line in lines]
             dynamic = None
             if fault is not None:
-                source_line = next(x for x in result["lines"] if x["id"] == fault["line_id"])
-                try:
-                    dynamic = _fault_case(fault, cand, product, offer, source_line)
-                except (InputValidationError, OutsideModelDomain) as exc:
-                    dynamic = {"status": "UNKNOWN", "reason": str(exc)}
+                dynamic = _evaluate_fault_points(fault, cand, product, offer, result["lines"], prior_cases,
+                                                 calculated, reused)
                 statuses.append(dynamic["status"])
             rows.append(
                 {
@@ -592,7 +729,9 @@ def compare(body, project):
                     "rfq_input_sha256": result["input_sha256"],
                 }
             )
-            span.step(name)
+    if execution is not None and points:
+        execution.update(computed_fault_cases=calculated, reused_fault_cases=reused,
+                         reused_from_run=previous["id"] if reused else None)
     # Preserve the stored scope for earlier studies using the default averaged plant.
     scope = ("Declared RFQ rows and optionally the selected post-opening capacitor-voltage case and named "
              "requirements; averaged PWM, ideal semiconductor switches, constant machine parameters.")
@@ -600,7 +739,11 @@ def compare(body, project):
         scope = ("Declared RFQ ports, post-opening capacitor voltage and named requirements under explicit carrier "
                  "switching with ideal switches and constant machine parameters. Every observed pre-fault shaft "
                  "torque and terminal voltage sample must meet its band.")
-    return {
+    if len(points) > 1:
+        scope = ("Every declared RFQ row and the selected post-opening capacitor-voltage and named requirements "
+                 "at each of the specified operating points. " + fault.get("pwm_model", "averaged") +
+                 " PWM, ideal switches and constant machine parameters.")
+    result = {
         "boundary": base["boundary"],
         "customer_requirements_sha256": content_sha256(customer),
         "next_tests": _next_tests(candidates, rows),
@@ -609,25 +752,52 @@ def compare(body, project):
         "candidates": rows,
         "passing": [r["name"] for r in rows if r["status"] == "PASS"],
     }
+    untested = untested_regen_lines(base, fault)
+    if untested:
+        result["untested_regen_points"] = untested
+    return result
 
 
-def candidate_trajectory(study, name):
+def candidate_trajectory(study, name, line_id=None):
     from .workbook import Study
 
     run = study.latest("system")
     if not run or study.impact(run):
         raise InputValidationError("Recompute the current system design comparison first")
     row = next((r for r in run["result"]["candidates"] if r["name"] == name), None)
-    if row is None or not (row.get("fault") or {}).get("scenario"):
+    cases = fault_cases(row or {}, run["result"]["fault_condition"])
+    if len(cases) > 1 and line_id is None:
+        raise InputValidationError("Select the RFQ point for the trajectory: " + ", ".join(cases), field="line_id")
+    point = line_id if line_id is not None else next(iter(cases), None)
+    case = cases.get(point, {})
+    if not case.get("scenario"):
         raise InputValidationError("This candidate has no linked transient trajectory")
     candidate = next(c for c in run["task"]["input"]["candidates"] if c["name"] == name)
     child = Study(_candidate(candidate, study.project, run["task"]["input"]["offer"]))
     child.set_task(
         "protection",
-        {"scenario": row["fault"]["scenario"], "candidates": []},
-        basis=f"System design {name} · {run['id']} · {run['result']['customer_requirements_sha256']}",
+        {"scenario": case["scenario"], "candidates": []},
+        basis=f"System design {name} · {point} · {run['id']} · {run['result']['customer_requirements_sha256']}",
     )
     return child
+
+
+def add_untested_regen_points(study):
+    """Extend the existing fault contract to the remaining known regenerative RFQ points."""
+    run = study.latest("system")
+    if not run or study.impact(run):
+        raise InputValidationError("Recompute the current system comparison before extending its coverage")
+    task = study.tasks["system"]
+    body = copy.deepcopy(task["input"])
+    fault = body.get("fault")
+    remaining = untested_regen_lines(body["offer"], fault)
+    if not remaining:
+        raise InputValidationError("No additional signed regenerative RFQ points were found")
+    points = fault_line_ids(fault) + remaining
+    fault.pop("line_id", None)
+    fault["line_ids"] = points
+    study.set_task("system", body, task["question"], task.get("sources"), task.get("basis"))
+    return remaining
 
 
 def _next_tests(candidates, rows):

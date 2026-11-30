@@ -10,6 +10,7 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
 from ...errors import InputValidationError
 from ...i18n import tr
 from ...io import write_file
+from ...studies.system_design import add_untested_regen_points, fault_cases, untested_regen_lines
 from ...studies.review import (
     ACTIONS,
     LABELS,
@@ -113,11 +115,12 @@ def _rows(table, rows):
             table.setItem(i, j, item)
 
 
-def _work(progress, kind, task, project):
+def _work(progress, kind, task, project, previous=None):
     progress(0.01, LABELS[kind], until=0.98)
-    run = execute(kind, task, project)
+    receipt = {}
+    run = execute(kind, task, project, previous, execution=receipt)
     progress(1, tr("계산 완료", "Computed"))
-    return run
+    return run, receipt
 
 
 class StudyPage(QWidget):
@@ -131,6 +134,7 @@ class StudyPage(QWidget):
         self.file_path = None
         self._shown = None
         self._evidence_rows = []
+        self._system_evidence = {}
         self._restoring = False
         self._generation = 0
         self.chart = None
@@ -164,6 +168,7 @@ class StudyPage(QWidget):
         form.addWidget(self.conditions)
         self.quick = _button(form, "", self.quick_edit)
         self.refine_design = _button(form, tr("다음 경계 후보 추가", "Add next boundary case"), self._add_boundary)
+        self.cover_regen = _button(form, tr("미시험 회생점 추가", "Add untested regen points"), self._cover_regen)
         self.secondary = _button(form, "", self.secondary_action)
         self.edit_points = _button(
             form,
@@ -177,6 +182,10 @@ class StudyPage(QWidget):
         self.run_btn = primary_button(tr("현재 조건으로 계산", "Evaluate conditions"))
         self.run_btn.clicked.connect(self.start)
         form.addWidget(self.run_btn)
+        self.fresh_faults = QCheckBox(tr("모든 고장 운전점 새로 계산", "Recompute all fault cases"))
+        form.addWidget(self.fresh_faults)
+        self.execution_note = _plain()
+        form.addWidget(self.execution_note)
         self.compare_req = _button(
             form,
             tr("같은 요구로 대안 비교", "Compare designs for this requirement"),
@@ -213,6 +222,10 @@ class StudyPage(QWidget):
         self.system_table.setMaximumHeight(190)
         self.system_table.currentCellChanged.connect(lambda row, *_: self._select_system_row(row))
         fl.addWidget(self.system_table)
+        self.fault_point = QComboBox()
+        self.fault_point.setAccessibleName(tr("근거와 저장할 파형의 고장 운전점", "Fault point for evidence and waveform export"))
+        self.fault_point.currentIndexChanged.connect(self._show_fault_point)
+        fl.addWidget(self.fault_point)
         self.evidence = _table([tr("근거", "Evidence"), tr("관측값", "Observed value")])
         fl.addWidget(self.evidence, 3)
         self.details = QPlainTextEdit()
@@ -453,9 +466,17 @@ class StudyPage(QWidget):
         if dlg.exec():
             self.set_input("system", dlg.body, task.get("question"), task.get("sources"), task.get("basis"))
 
+    def _cover_regen(self):
+        def extend():
+            added = add_untested_regen_points(self.study)
+            self.input_changed()
+            self.next_action.setText(tr("추가한 고장 운전점", "Added fault points") + " · " + ", ".join(added) +
+                                     tr(" · 현재 조건으로 계산하세요.", " · Evaluate the updated comparison."))
+        self._perform(extend)
+
     def export_trajectory(self, path=None):
         from ...studies.system_design import candidate_trajectory
-        child = candidate_trajectory(self.study, self.target.currentData())
+        child = candidate_trajectory(self.study, self.target.currentData(), self.fault_point.currentData())
         if path is None:
             path, _ = QFileDialog.getSaveFileName(self, tr("후보의 고장 파형 연구 저장", "Save candidate fault trajectory"),
                                                   "candidate" + SUFFIX, "Engineering study (*.twb-study.json)")
@@ -567,9 +588,10 @@ class StudyPage(QWidget):
             )
         )
 
-        def accept(run):
+        def accept(output):
             if self.study is doc and generation == self._generation:
-                self.study.add_run(run, project)
+                run, receipt = output
+                self.study.add_run(run, project, receipt)
                 self.refresh()
                 self._dirty()
 
@@ -581,6 +603,7 @@ class StudyPage(QWidget):
             kind,
             task,
             project,
+            doc.latest("system") if kind == "system" and not self.fresh_faults.isChecked() else None,
             on_error=lambda msg, tb: self.show_error(msg),
         )
 
@@ -664,8 +687,24 @@ class StudyPage(QWidget):
         self.secondary.setEnabled(self.kind != "offer" or (run is not None and not self._changes[run["id"]]))
         self.tabs.setTabVisible(1, self.kind not in ("offer", "system"))
         self.system_table.setVisible(self.kind == "system" and run is not None)
+        self.fault_point.setVisible(False)
+        self.fresh_faults.setVisible(bool(self.kind == "system" and body.get("fault") and run))
+        receipt = self.study.last_execution
+        archived = bool(run and receipt.get("run") != run["id"])
+        if archived:
+            receipt = self.study.fault_reuse.get(run["id"], {})
+        show_receipt = bool(run and receipt.get("run") == run["id"] and not self._changes.get(run["id"]))
+        self.execution_note.setVisible(show_receipt)
+        if show_receipt:
+            origin = tr("최초 저장 시", "When first recorded") if archived else tr("이번 실행", "This execution")
+            self.execution_note.setText(origin + f" · {len(receipt['computed_fault_cases'])} " +
+                                        tr("신규 계산", "computed") + f" · {len(receipt['reused_fault_cases'])} " + tr("기존 근거 사용", "reused"))
+            self.execution_note.setToolTip(receipt.get("reused_from_run") or "")
         self.refine_design.setVisible(self.kind == "system" and bool(run and run["result"].get("next_tests")))
         self.refine_design.setEnabled(bool(run and not self._changes.get(run["id"])))
+        self.cover_regen.setVisible(bool(self.kind == "system" and run and
+                                        untested_regen_lines(run["task"]["input"]["offer"], run["result"]["fault_condition"])))
+        self.cover_regen.setEnabled(bool(run and not self._changes.get(run["id"])))
         self.edit_points.setVisible(self.kind == "experiment")
         self.compare_req.setVisible(self.kind in ("requirement", "offer") and run is not None)
         self.compare_req.setText(tr("이 고객 요구로 시스템 설계 비교", "Compare systems on this RFQ") if self.kind == "offer" else
@@ -673,6 +712,7 @@ class StudyPage(QWidget):
         self.query.setVisible(self.kind == "requirement")
         self.answer_btn.setVisible(self.kind == "requirement")
         self._evidence_rows = []
+        self._system_evidence = {}
         self.evidence.clearContents()
         self.evidence.setRowCount(0)
         self.details.clear()
@@ -684,6 +724,10 @@ class StudyPage(QWidget):
         if run:
             changes = self._changes[run["id"]]
             v = view(run)
+            if self.kind == "system":
+                for row in v["rows"]:
+                    if row["path"][0] == "candidates":
+                        self._system_evidence.setdefault(row["path"][1], []).append(row)
             self.headline.setText((tr("이전 결과 · ", "Historical · ") if changes else "") + v["summary"])
             self.next_action.setText(
                 (tr("재계산 필요 · ", "Re-evaluate · ") + ", ".join(changes[:4])) if changes else v["next"]
@@ -728,9 +772,15 @@ class StudyPage(QWidget):
                 candidates = result["candidates"]
                 if result["fault_condition"]:
                     headers = [tr("설계","Design"), tr("고객 요구","RFQ"), tr("고장 조건","Fault case"),
-                               tr("전압 피크 (V)","Peak (V)"), tr("전압 여유 (V)","Margin (V)"), tr("검토 범위 종합","Combined")]
-                    values = [(c["name"], c["nominal"], c["fault"]["status"], c["fault"].get("fine", {}).get("peak_V"),
-                               c["fault"].get("margin_V"), c["status"]) for c in candidates]
+                               tr("제한 운전점","Limiting point"), tr("전압 피크 (V)","Peak (V)"),
+                               tr("전압 여유 (V)","Margin (V)"), tr("검토 범위 종합","Combined")]
+                    values = []
+                    for c in candidates:
+                        cases = fault_cases(c, result["fault_condition"])
+                        point = c["fault"].get("limiting_line_id", next(iter(cases)))
+                        case = cases[point]
+                        values.append((c["name"], c["nominal"], c["fault"]["status"], point,
+                                       case.get("fine", {}).get("peak_V"), case.get("margin_V"), c["status"]))
                 else:
                     headers = [tr("설계","Design"), tr("고객 요구","RFQ"), tr("제약 · 운전점","Constraint · point"),
                                tr("계산값","Observed"), tr("요구값","Limit"), tr("단위","Unit")]
@@ -739,8 +789,9 @@ class StudyPage(QWidget):
                         ch = c["limiting_check"] or {}
                         values.append((c["name"], c["nominal"], ch.get("line_id","") + " · " + ch.get("label",""),
                                        ch.get("actual"), ch.get("limit"), ch.get("unit")))
-                self.system_table.setHorizontalHeaderLabels(headers)
                 with QSignalBlocker(self.system_table):
+                    self.system_table.setColumnCount(len(headers))
+                    self.system_table.setHorizontalHeaderLabels(headers)
                     _rows(self.system_table, values)
                 self._show_system_candidate()
                 obs = tr("검토 조건을 충족한 후보", "Candidates meeting the selected conditions") + " · " + (", ".join(result["passing"]) or "—")
@@ -884,10 +935,31 @@ class StudyPage(QWidget):
             self.secondary.setEnabled(False)
             return
         candidate = candidates[index]
-        self.secondary.setEnabled(bool((candidate["fault"] or {}).get("scenario")) and not self._changes[run["id"]])
         with QSignalBlocker(self.system_table):
             self.system_table.selectRow(index)
-        self._evidence_rows = [r for r in view(run)["rows"] if r["path"][:2] == ["candidates", index]]
+        cases = fault_cases(candidate, run["result"]["fault_condition"])
+        with QSignalBlocker(self.fault_point):
+            self.fault_point.clear()
+            for point, case in cases.items():
+                peak = case.get("fine", {}).get("peak_V")
+                text = tr("파형 운전점", "Waveform point") + f" · {point} · {case['status']}"
+                self.fault_point.addItem(text + (f" · {peak:.2f} V" if peak is not None else ""), point)
+            if cases:
+                point = candidate["fault"].get("limiting_line_id", next(iter(cases)))
+                self.fault_point.setCurrentIndex(self.fault_point.findData(point))
+        self.fault_point.setVisible(len(cases) > 1)
+        self._show_fault_point()
+
+    def _show_fault_point(self, *_):
+        run, index = self._shown, self.target.currentIndex()
+        if self.kind != "system" or run is None or not 0 <= index < len(run["result"]["candidates"]):
+            return
+        candidate = run["result"]["candidates"][index]
+        cases = fault_cases(candidate, run["result"]["fault_condition"])
+        point = self.fault_point.currentData()
+        self.secondary.setEnabled(bool(cases.get(point, {}).get("scenario")) and not self._changes[run["id"]])
+        self._evidence_rows = [r for r in self._system_evidence.get(index, [])
+                               if r["path"][2:4] != ["fault", "cases"] or r["path"][4] == point]
         with QSignalBlocker(self.evidence):
             _rows(self.evidence, [(r["label"], evidence_text(r)) for r in self._evidence_rows])
             self.evidence.selectRow(0)

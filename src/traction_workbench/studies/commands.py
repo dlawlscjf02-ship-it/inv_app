@@ -45,6 +45,7 @@ def add_commands(sub):
         "run the saved request or replace it with a supplied input; append the new evidence",
     )
     p.add_argument("kind", choices=list(DEPENDENCIES))
+    p.add_argument("--fresh", action="store_true", help="recompute every selected case, including unchanged trajectories")
     p.add_argument("--input", help="analysis request JSON")
     p.add_argument("--question", help="engineering question for this request")
     p.add_argument("--project", help="apply a new product revision and evaluate this request")
@@ -79,9 +80,11 @@ def add_commands(sub):
     p.add_argument("source", choices=["requirement", "correlation", "offer"])
     p = command("refine", "add the midpoint of a sampled single-variable PASS/FAIL interval for retesting")
     p.add_argument("index", type=int, help="zero-based index in next_tests")
+    command("cover", "add untested regenerative RFQ points to the current fault study")
     p = command("trajectory", "rerun a linked design candidate and save its full fault trajectory")
     p.add_argument("candidate")
     p.add_argument("out")
+    p.add_argument("--line", help="customer operating point (required when multiple fault points were requested)")
     p = command("ask", "answer from the latest current requirement evidence")
     p.add_argument("question")
     p = command("report", "export the records with source and scope")
@@ -193,10 +196,13 @@ def _handle(args):
                 task.get("sources"),
                 task.get("basis"),
             )
-        run = study.run(args.kind)
+        run = study.run(args.kind, fresh=args.fresh)
         output = Path(args.out) if args.out else path
         study.save(output, create=output.resolve() != path.resolve())
-        _show({"id": run["id"], "kind": args.kind, **view(run)})
+        output_view = {"id": run["id"], "kind": args.kind, **view(run)}
+        if study.last_execution:
+            output_view["execution"] = study.last_execution
+        _show(output_view)
     elif op == "show":
         _show(
             {
@@ -210,6 +216,7 @@ def _handle(args):
                         "question": r["task"]["question"],
                         "summary": view(r)["summary"],
                         "changed_paths": study.impact(r),
+                        **({"initial_fault_execution": study.fault_reuse[r["id"]]} if r["id"] in study.fault_reuse else {}),
                     }
                     for r in study.runs
                 ],
@@ -257,9 +264,14 @@ def _handle(args):
         name = add_next_test(study, args.index)
         study.save(path)
         print(name)
+    elif op == "cover":
+        from .system_design import add_untested_regen_points
+        points = add_untested_regen_points(study)
+        study.save(path)
+        _show({"added_fault_points": points})
     elif op == "trajectory":
         from .system_design import candidate_trajectory
-        child = candidate_trajectory(study, args.candidate)
+        child = candidate_trajectory(study, args.candidate, args.line)
         child.run("protection")
         child.save(args.out, create=True)
         print(args.out)

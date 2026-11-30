@@ -128,10 +128,10 @@ def _protection(project, body):
     return result
 
 
-def compute(kind: str, body: dict, project: Project) -> dict:
+def compute(kind: str, body: dict, project: Project, *, previous_system=None, execution=None) -> dict:
     if kind == "system":
         from .system_design import compare
-        return compare(body, project)
+        return compare(body, project, previous=previous_system, execution=execution)
     if kind == "offer":
         from .supplier_offer import run_offer
         from .business_case import revenue_case
@@ -183,12 +183,13 @@ def changed_paths(old, new, prefix="") -> list[str]:
     return [] if old == new else [prefix]
 
 
-def execute(kind: str, task: dict, project_doc: dict) -> dict:
+def execute(kind: str, task: dict, project_doc: dict, previous_system=None, *, execution=None) -> dict:
     """The worker takes only detached, JSON-compatible arguments. Both front ends call this function."""
     project = Project.from_dict(project_doc)
     project_doc = project.to_dict()
     env = runtime()
-    result = jsonable(compute(kind, copy.deepcopy(task["input"]), project), arrays=True)
+    result = jsonable(compute(kind, copy.deepcopy(task["input"]), project, previous_system=previous_system,
+                              execution=execution), arrays=True)
     binding = _binding(kind, task, project_doc, env)
     run = {"kind": kind, "task": copy.deepcopy(task), "binding": binding, "environment": dict(env),
            "project_ref": fingerprint(project_doc), "result": result}
@@ -211,6 +212,8 @@ class Study:
         self.projects = {}
         self.choices = []
         self._saved_files = {}
+        self.last_execution = {}
+        self.fault_reuse = {}
 
     def set_task(self, kind, body, question=None, sources=None, basis=None):
         task = task_input(kind, body, question)
@@ -246,17 +249,23 @@ class Study:
             raise InputValidationError("연결한 분석의 입력이 변경되었습니다. 근거를 다시 연결하세요: " + ", ".join(changes))
         return kind, copy.deepcopy(self.tasks[kind]), self.project.to_dict()
 
-    def add_run(self, run, project_doc):
+    def add_run(self, run, project_doc, execution=None):
         if fingerprint(project_doc) != run["project_ref"]:
             raise InputValidationError("실행과 프로젝트 스냅샷이 다릅니다.")
         self.projects[run["project_ref"]] = project_doc
         # Repeated execution can give a previously seen result. Keep the latest selection in chronological order.
+        previous_count = len(self.runs)
         self.runs = [r for r in self.runs if r["id"] != run["id"]] + [run]
+        self.last_execution = {**execution, "run": run["id"]} if execution else {}
+        if len(self.runs) > previous_count and execution and execution["reused_from_run"]:
+            self.fault_reuse[run["id"]] = copy.deepcopy(self.last_execution)
 
-    def run(self, kind):
+    def run(self, kind, *, fresh=False):
         args = self.arguments(kind)
-        run = execute(*args)
-        self.add_run(run, args[2])
+        receipt = {}
+        previous = self.latest("system") if kind == "system" and not fresh else None
+        run = execute(*args, previous, execution=receipt)
+        self.add_run(run, args[2], receipt)
         return run
 
     def latest(self, kind):
@@ -363,8 +372,11 @@ class Study:
         return choice
 
     def to_dict(self):
-        return {"schema": SCHEMA, "project": self.project.to_dict(), "tasks": self.tasks,
-                "projects": self.projects, "runs": self.runs, "choices": self.choices}
+        doc = {"schema": SCHEMA, "project": self.project.to_dict(), "tasks": self.tasks,
+               "projects": self.projects, "runs": self.runs, "choices": self.choices}
+        if self.fault_reuse:
+            doc["fault_reuse"] = self.fault_reuse
+        return doc
 
     @classmethod
     def from_dict(cls, doc):
@@ -392,6 +404,22 @@ class Study:
                 seen.add(run["id"])
                 view(run)
                 study.runs.append(copy.deepcopy(run))
+            if "fault_reuse" in doc:
+                from .system_design import validate_reuse_receipt
+                for key, receipt in doc["fault_reuse"].items():
+                    run = _single_run(study.runs, key)
+                    source = _single_run(study.runs, receipt["reused_from_run"])
+                    validate_reuse_receipt(receipt, run, source)
+                    study.fault_reuse[key] = copy.deepcopy(receipt)
+                checked = set()
+                for key in study.fault_reuse:
+                    chain_ids = set()
+                    while key in study.fault_reuse and key not in checked:
+                        if key in chain_ids:
+                            raise InputValidationError("고장 계산의 출처가 순환 참조합니다.")
+                        chain_ids.add(key)
+                        key = study.fault_reuse[key]["reused_from_run"]
+                    checked.update(chain_ids)
             archived_tasks = ((run["kind"], run["task"]) for run in study.runs)
             for kind, task in chain(study.tasks.items(), archived_tasks):
                 for parent, ref in task.get("sources", {}).items():

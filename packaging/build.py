@@ -45,6 +45,43 @@ VSVersionInfo(
 """, encoding="utf-8")
 
 
+def verify_fault_coverage(cli: Path, run, work: Path) -> dict:
+    """Exercise the installed sample and check its two different waveforms with the shipped executable."""
+    sample = cli.parent / "_internal" / "examples" / "rfq" / "regen_points.json"
+    study = work / "points.twb-study.json"
+    run("new", str(study))
+    run("run", str(study), "system", "--input", str(sample))
+    initial = json.loads(study.read_text(encoding="utf-8"))["runs"][-1]
+    if initial["result"]["passing"] != ["A"] or initial["result"]["untested_regen_points"] != ["HIGH"]:
+        raise RuntimeError("The installed example did not identify the untested high-torque point")
+    run("cover", str(study))
+    run("run", str(study), "system")
+    doc = json.loads(study.read_text(encoding="utf-8"))
+    joint = doc["runs"][-1]
+    row = joint["result"]["candidates"][0]
+    receipt = doc["fault_reuse"][joint["id"]]
+    if (row["nominal"] != "PASS" or row["status"] != "FAIL" or row["fault"]["limiting_line_id"] != "HIGH"
+            or receipt["reused_from_run"] != initial["id"] or receipt["reused_fault_cases"] != [["A", "LOW"]]
+            or receipt["computed_fault_cases"] != [["A", "HIGH"]]):
+        raise RuntimeError("The installed console lost the scope, verdict or source of the selected points")
+    peaks = {}
+    for point in ("LOW", "HIGH"):
+        wave = work / (point + ".twb-study.json")
+        run("trajectory", str(study), "A", str(wave), "--line", point)
+        case = row["fault"]["cases"][point]
+        record = json.loads(wave.read_text(encoding="utf-8"))["runs"][-1]
+        peaks[point] = record["result"]["metrics"]["v_dc_max_V"]
+        if (peaks[point] != case["fine"]["peak_V"] or joint["id"] not in record["task"]["basis"]
+                or point not in record["task"]["basis"]):
+            raise RuntimeError(f"The installed {point} waveform disagrees with the archived fault case")
+    limit = joint["result"]["fault_condition"]["limit_V"]
+    replay = json.loads(run("replay", str(study), joint["id"]))
+    if not (peaks["LOW"] < limit < peaks["HIGH"] and replay["identical_record"] and replay["equal_observations"]):
+        raise RuntimeError("A fresh replay failed to reproduce the decision at both operating points")
+    return {"limit_V": limit, "peaks_V": peaks, "joint": row["status"], "limiting_point": "HIGH",
+            "execution": receipt, "replay": replay}
+
+
 def verify_system_selection(cli: Path, out: Path, env: dict) -> None:
     """Use the distributed console, including its file and replay entry points."""
     with tempfile.TemporaryDirectory(dir=out) as name:
@@ -72,12 +109,24 @@ def verify_system_selection(cli: Path, out: Path, env: dict) -> None:
         peak = trajectory["metrics"]["v_dc_max_V"]
         if peak != selected["fault"]["fine"]["peak_V"]:
             raise RuntimeError(f"Selected trajectory disagrees with the system comparison: {peak} V")
+        run("refine", str(study), "0")
+        run("run", str(study), "system")
+        doc = json.loads(study.read_text(encoding="utf-8"))
+        refined = doc["runs"][-1]
+        receipt = doc["fault_reuse"][refined["id"]]
+        point = record["result"]["fault_condition"]["line_id"]
+        if (receipt["reused_from_run"] != record["id"] or receipt["reused_fault_cases"] != [[r["name"], point] for r in rows]
+                or receipt["computed_fault_cases"] != [[refined["result"]["candidates"][-1]["name"], point]]):
+            raise RuntimeError("Adding a design did not retain the four original physical cases")
+        operating_points = verify_fault_coverage(cli, run, work)
         evidence = {"system_run": record["id"], "replay": replay, "selected": selected["name"],
+                    "refinement": receipt, "operating_points": operating_points,
                     "selected_trajectory_peak_V": peak,
                     "candidates": [{"name": row["name"], "nominal": row["nominal"], "joint": row["status"],
                                     "peak_V": row["fault"]["fine"]["peak_V"]} for row in rows]}
         (out / "system-selection.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"Frozen system selection: {len(rows)} candidates, identical replay, selected trajectory {peak:.3f} V")
+        print(f"Frozen fault coverage: {operating_points['peaks_V']}, one additional solve, joint FAIL, identical replay")
 
 
 def main() -> int:

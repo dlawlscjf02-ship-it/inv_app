@@ -478,3 +478,48 @@ def test_system_editor_switching_model_and_electrical_angle_roundtrip(win):
     reopened = SystemEditor(page, editor.body)
     assert reopened.pwm.currentData() == "switched" and float(reopened.fields["theta0_deg"].text()) == -60
     assert reopened.body["fault"]["match_torque_Nm"] == 2
+
+
+def test_extend_fault_coverage_from_native_worker_and_reopen_selected_waveform(win, tmp_path):
+    import json
+    from PySide6.QtCore import QTimer
+    from traction_workbench.desktop.pages.system_editor import SystemEditor
+    from traction_workbench.studies.workbook import Study
+
+    spec = json.loads((Path(__file__).resolve().parents[1] / "examples/rfq/regen_points.json").read_text(encoding="utf-8"))
+    page = win.pages["study"]
+    win.show_page("study")
+    page.set_input("system", spec)
+    editor = SystemEditor(page, spec)
+    assert [editor.points.item(i).checkState() for i in range(2)] == [Qt.Checked, Qt.Unchecked]
+    page.start()
+    drain(lambda: page.study.latest("system") and not win.runner.busy())
+    first = page.study.latest("system")
+    assert "미시험 회생점 HIGH" in page.headline.text() and page.cover_regen.isVisible()
+    page.cover_regen.click()
+    assert page.study.impact(first) and not page.secondary.isEnabled()
+    beats = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: beats.append(1))
+    timer.start(10)
+    page.start()
+    drain(lambda: len(page.study.runs) == 2 and not win.runner.busy())
+    timer.stop()
+    assert beats and not page.cover_regen.isVisible()
+    assert page.system_table.item(0, 2).text() == "FAIL" and page.system_table.item(0, 3).text() == "HIGH"
+    assert page.fault_point.currentData() == "HIGH" and page.execution_note.toolTip() == first["id"]
+    path = tmp_path / "system.twb-study.json"
+    assert page.save_study(path) and page.open_study(path)
+    assert page.execution_note.isVisible() and "1 기존 근거 사용" in page.execution_note.text()
+    editor = SystemEditor(page, page.study.tasks["system"]["input"])
+    assert all(editor.points.item(i).checkState() == Qt.Checked for i in range(2))
+    page.fault_point.setCurrentIndex(page.fault_point.findData("LOW"))
+    visible = [r["path"][4] for r in page._evidence_rows if r["path"][2:4] == ["fault", "cases"]]
+    assert visible and set(visible) == {"LOW"}
+    wave = tmp_path / "low.twb-study.json"
+    page.export_trajectory(wave)
+    drain(lambda: wave.is_file() and not win.runner.busy())
+    saved = Study.load(wave)
+    low = page.study.latest("system")["result"]["candidates"][0]["fault"]["cases"]["LOW"]
+    assert saved.latest("protection")["result"]["metrics"]["v_dc_max_V"] == low["fine"]["peak_V"]
+    assert "LOW" in saved.tasks["protection"]["basis"]

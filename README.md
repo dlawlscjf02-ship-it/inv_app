@@ -12,6 +12,10 @@
 
 모터축·감속기 출력축의 회생 조건에서는 **접촉기 개방 시험**도 연결할 수 있습니다. 예제 조건은 600 V와 −80 N·m이며, 고장 전 1 ms 동안 단자 전압 ±6 V, 모터축 토크 ±2 N·m를 허용하는 합성 시험입니다. 회생 제한은 제공 가능한 모터축 토크를 줄이며 원래 요구 토크는 유지합니다. 물리 운전점에 맞도록 제어 지령을 조정하고 실제 축 토크와 단자 전압을 검사합니다. 전원 개방 후에는 실제 커패시터 전압, 브리지 상태, 흡수 에너지 ½C(V²−V₀²)와 독립 순전력 적분을 대조하고 적분 스텝을 절반으로 줄여 판정을 재검사합니다. 준비 시간은 시험 시계의 0점 전에 명시적으로 더합니다. 저장한 고장 시나리오에는 시뮬레이션 절대 시각이 기록됩니다.
 
+고객 운전점을 여러 개 체크하면 각 점을 따로 안정화하고 개방 시험을 수행합니다. 예를 들어 같은 12,000 rpm에서 −40 N·m는 통과해도 −80 N·m에서는 850 V를 넘을 수 있습니다. 결과 표에는 종합 판정을 제한한 운전점이 표시됩니다. 그 아래에서 운전점을 바꾸면 해당 근거를 보거나 파형 연구를 저장할 수 있습니다. 미시험 회생점은 요구에 명시된 속도와 토크 부호로 찾습니다. **미시험 회생점 추가**를 누르면 시험 조건에 반영됩니다.
+
+후보나 시험점을 추가하면 모든 정상 운전 요구를 다시 검사합니다. 고장 계산은 직전 기록에 저장된 프로젝트·RFQ·해석 조건·코드·실행 환경·후보가 일치하고 판정이 확정된 점만 재사용합니다. 화면에 신규 계산 수와 재사용 수가 표시되며 원본 실행도 연구 파일에 남습니다. **모든 고장 운전점 새로 계산**이나 CLI의 `--fresh`로 처음부터 검사할 수 있습니다. 기존 단일 운전점 연구 파일은 그대로 열립니다.
+
 정차 충전에서는 후보별로 LV 컨버터 출력 전류·전력·효율, OBC의 HV 출력 정격과 효율, PDU 가지 저항과 정격을 편집할 수 있습니다. 같은 배터리 충전량과 저전압 부하에서 어느 부품의 변경이 필요한지 비교합니다. OBC 동작점이 정격을 넘으면 해당 효율을 적용한 계통 입력전력은 미확정으로 남습니다.
 
 **다음 경계 후보 추가**는 한 물리량만 다른 인접 PASS·FAIL 후보 사이의 미시험점을 제시합니다. **현재 조건으로 계산**해 실제 결과를 확인합니다. 같은 조건으로 파형을 재생성하거나, 인버터 모델을 캐리어 스위칭으로 바꾸고 초기 전기각을 지정해 다시 비교할 수 있습니다. 고장 전 운전점 허용폭은 관측한 각 전압·축토크 샘플에 적용합니다. 기생 인덕턴스로 생기는 소자 단자 과전압, 공유 버스 컨버터의 동적 고장 반응 및 실측 인수에는 각각 추가 근거가 필요합니다.
@@ -22,6 +26,17 @@ twb study run selection.twb-study.json system
 twb study refine selection.twb-study.json 0
 twb study run selection.twb-study.json system
 twb study trajectory selection.twb-study.json "500 µF · 0.2 ms" candidate.twb-study.json
+```
+
+두 회생점 예제를 직접 실행하려면 다음 명령을 사용합니다. Windows 포터블 폴더에서는 `twb` 대신 `.\twb.exe`, 예제 경로는 `.\_internal\examples\rfq\regen_points.json`을 사용합니다.
+
+```console
+twb study new regen.twb-study.json
+twb study run regen.twb-study.json system --input examples/rfq/regen_points.json
+twb study cover regen.twb-study.json
+twb study run regen.twb-study.json system
+twb study trajectory regen.twb-study.json A high-torque.twb-study.json --line HIGH
+twb study run regen.twb-study.json system --fresh
 ```
 
 ## 설계 판단 연구

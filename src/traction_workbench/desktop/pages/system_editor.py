@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QScrollArea,
     QPushButton,
     QTableWidget,
@@ -26,7 +28,7 @@ from ...errors import InputValidationError
 from ...i18n import tr
 from ...project import load_project
 from ...studies.supplier_offer import offer_sections
-from ...studies.system_design import validate_fault_condition
+from ...studies.system_design import fault_line_ids, validate_fault_condition
 
 
 class SystemEditor(QDialog):
@@ -99,8 +101,8 @@ class SystemEditor(QDialog):
         layout.addLayout(row)
         self.enable_fault = QCheckBox(
             tr(
-                "같은 회생 운전점에서 배터리 접촉기 개방 시험",
-                "Test battery contactor opening at the same regen point",
+                "선택한 회생 운전점에서 배터리 접촉기 개방 시험",
+                "Test battery contactor opening at selected regen points",
             )
         )
         layout.addWidget(self.enable_fault)
@@ -111,10 +113,16 @@ class SystemEditor(QDialog):
         if not drives_fault_plant:
             self.enable_fault.setToolTip(tr("이 과도 모델에는 독립된 구동 DC 링크와 모터축이 필요합니다.",
                                             "This transient model requires an isolated traction DC link and a motor shaft."))
-        self.line = QComboBox()
-        self.line.addItems([r["id"] for r in offer["lines"]])
-        self.line.setCurrentText(existing.get("line_id", ""))
-        form.addRow(tr("고장 전 고객 운전점", "Pre-fault RFQ point"), self.line)
+        self.points = QListWidget()
+        self.points.setMaximumHeight(105)
+        selected = set(fault_line_ids(existing)) if existing else set()
+        for point in offer["lines"]:
+            item = QListWidgetItem(point["id"] + " · " + point.get("text", ""), self.points)
+            item.setData(Qt.UserRole, point["id"])
+            item.setToolTip(point.get("text", ""))
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if point["id"] in selected else Qt.Unchecked)
+        form.addRow(tr("고장 시험할 고객 운전점 (복수 선택)", "Customer points for fault testing (select one or more)"), self.points)
         self.pwm = QComboBox()
         self.pwm.addItem(tr("PWM 평균 모델", "Averaged PWM"), "averaged")
         self.pwm.addItem(tr("캐리어 스위칭 모델", "Explicit carrier switching"), "switched")
@@ -238,7 +246,15 @@ class SystemEditor(QDialog):
                     for k, v in (self.body.get("fault") or {}).items()
                     if k in ("additional_requirements", "source_ocv_range_V")
                 }
-                fault["line_id"] = self.line.currentText()
+                points = [self.points.item(i).data(Qt.UserRole) for i in range(self.points.count())
+                          if self.points.item(i).checkState() == Qt.Checked]
+                previous_fault = self.body.get("fault") or {}
+                previous = fault_line_ids(previous_fault) if previous_fault else []
+                points = [p for p in previous if p in points] + [p for p in points if p not in previous]
+                if len(points) == 1 and "line_ids" not in previous_fault:
+                    fault["line_id"] = points[0]
+                else:
+                    fault["line_ids"] = points
                 if self.pwm.currentData() == "switched" or "pwm_model" in (self.body.get("fault") or {}):
                     fault["pwm_model"] = self.pwm.currentData()
                 for k, edit in self.fields.items():

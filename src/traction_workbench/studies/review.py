@@ -120,13 +120,35 @@ def _view(run) -> dict:
 
     kind = run["kind"]
     if kind == "system":
+        from .system_design import fault_cases, fault_line_ids, untested_regen_lines
         candidates = r["candidates"]
         status = "COMPARED"
         summary = f"같은 고객 요구 · 설계 {len(candidates)}개 중 검토 조건 충족 {len(r['passing'])}개"
         next_action = "충족 후보의 제약 여유와 다른 안전 요구를 확인한 뒤 설계 또는 다음 시험을 선택하세요."
+        condition = r["fault_condition"]
+        offer = run.get("task", {}).get("input", {}).get("offer", {})
+        untested = r.get("untested_regen_points") or untested_regen_lines(offer, condition)
+        if condition:
+            summary += " · 고장 시험 지정 " + ", ".join(fault_line_ids(condition))
+        if not r["passing"] and candidates:
+            candidate = candidates[0]
+            check = candidate.get("limiting_check") or {}
+            cases = fault_cases(candidate, condition)
+            if candidate["nominal"] != "PASS" and check:
+                next_action = f"{candidate['name']} · {check['line_id']} · {check['label']} ({check['status']}). "
+                next_action += check.get("detail") or "이 운전점의 실제 제약값을 확인하고 변경할 후보를 지정하세요."
+            elif cases:
+                line_id = candidate["fault"].get("limiting_line_id", next(iter(cases)))
+                next_action = f"{candidate['name']} · {line_id} · {cases[line_id]['reason']}"
         if r["next_tests"]:
             t = r["next_tests"][0]
             next_action = f"{t['field']} · {t['low'][0]:g}와 {t['high'][0]:g} 사이의 {t['test_value']:g}에서 같은 요구를 다시 시험하세요."
+        if untested:
+            summary += " · 미시험 회생점 " + ", ".join(untested)
+            if r["passing"]:
+                next_action = "고장 반응이 필요한 추가 회생점을 시험 조건에서 선택하세요. 미시험 운전점 " + ", ".join(untested)
+            if "untested_regen_points" in r:
+                add("고장 미시험 회생 운전점", "untested_regen_points")
         for i, candidate in enumerate(candidates):
             key = ("candidates", i)
             title = candidate["name"] + " · "
@@ -144,16 +166,25 @@ def _view(run) -> dict:
                 if line["regen_cap_status"] != "NOT_APPLICABLE":
                     add(title + line["id"] + " 회생 토크 보존", *key, "lines", j, "regen_cap_status")
             fault = candidate["fault"]
-            if fault:
-                add(title + "전원 단절 시 전압", *key, "fault", "status")
-                if "peak_V" in fault.get("fine", {}):
+            if fault and "cases" in fault:
+                add(title + "전체 지정 고장 운전점", *key, "fault", "status")
+                add(title + "종합 판정을 제한한 고장 운전점", *key, "fault", "limiting_line_id")
+            for point, case in fault_cases(candidate, condition).items():
+                prefix = (*key, "fault", "cases", point) if "cases" in fault else (*key, "fault")
+                label_prefix = title + point + " · "
+                add(label_prefix + "선택한 고장 요구 종합", *prefix, "status")
+                if "voltage_status" in case:
+                    add(label_prefix + "DC 링크 전압 판정", *prefix, "voltage_status")
+                for req in case.get("required_fault_verdicts", {}):
+                    add(label_prefix + req, *prefix, "required_fault_verdicts", req)
+                if "peak_V" in case.get("fine", {}):
                     for metric, label in (("peak_V", "DC 링크 피크 (V)"), ("headroom_J", "개방 시 에너지 여유 (J)"),
                                           ("energy_to_peak_J", "피크까지 축적된 에너지 (J)"),
                                           ("integrated_net_input_J", "독립 순전력 적분 (J)"),
                                           ("actual_bridge_change_ms", "실제 브리지 변경 (ms)"),
                                           ("other_failed", "모델에서 관측한 전체 요구 위반")):
-                        add(title + label, *key, "fault", "fine", metric)
-                add(title + "판정 근거", *key, "fault", "reason")
+                        add(label_prefix + label, *prefix, "fine", metric)
+                add(label_prefix + "판정 근거", *prefix, "reason")
     elif kind == "requirement":
         status, summary = r["verdict"], r["summary"]
         add("요구 판정", "verdict")
@@ -332,11 +363,20 @@ def html_report(study):
         outcome = f"{STATUS.get(v['status'], v['status'])} ({v['status']})"
         summary = v["summary"].removeprefix(v["status"] + " · ").removesuffix(" · " + outcome)
         origin = run["result"].get("origin", meta["origin"])
-        sections.append(f"""<article><p class="kicker">{_e(LABELS[kind])} · {_e(meta['id'])} ·
+        reuse = study.fault_reuse.get(run["id"])
+        lineage = ""
+        if reuse:
+            source_id = _e(reuse["reused_from_run"])
+            items = [[candidate, point, label] for key, label in (("computed_fault_cases", "신규 계산"),
+                                                                  ("reused_fault_cases", "원본 결과 재사용"))
+                     for candidate, point in reuse[key]]
+            lineage = ('<h3>최초 저장 시 고장 계산</h3>' + _table(["후보", "고객 운전점", "근거"], items)
+                       + f'<p>재사용한 원본 실행 <a href="#run-{source_id}">{source_id}</a></p>')
+        sections.append(f"""<article id="run-{_e(run['id'])}"><p class="kicker">{_e(LABELS[kind])} · {_e(meta['id'])} ·
 {_e(meta['revision'])} · {_e(EVIDENCE_TERMS.get(origin, origin))}</p><h2>{_e(run['task']['question'])}</h2>
 <p><strong>{_e(outcome)}</strong> · {_e(summary)}</p>
 <p>{_e('재계산 필요 · ' + ', '.join(changes) if changes else '현재 입력과 일치')}</p>
-{_table(['근거', '값'], rows)}<p>{_e(v['next'])}</p>
+{_table(['근거', '값'], rows)}<p>{_e(v['next'])}</p>{lineage}
 <h3>설계 선택</h3>{_table(['선택', '대상', '이유', '기록 시각'], actions) if actions else '<p>미기록</p>'}
 <details><summary>적용 범위·가정·미평가 항목</summary>{_table(['항목', '모델 근거'], fields)}</details>
 <details><summary>실행 입력·수치 설정·출처</summary><pre>{_e(json.dumps(run['task']['input'], ensure_ascii=False, indent=2))}</pre>

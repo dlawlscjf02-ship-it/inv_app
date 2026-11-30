@@ -2,6 +2,7 @@
 
 import json
 import os
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -25,16 +26,20 @@ EX = Path(__file__).resolve().parents[1] / "examples"
 
 
 @pytest.mark.parametrize("torque", [150, -80])
-@pytest.mark.parametrize("width", [4.8, 11.69])
-def test_power_summary_clears_every_label_in_desktop_and_print(torque, width):
+@pytest.mark.parametrize("width,height,dpi", [(4.8, 3.6, 100), (4.3, 3.6, 100), (4.8, 3, 100),
+                                             (4.8, 3.6, 150), (11.69, 8.27, 100)])
+def test_power_summary_clears_every_label_in_desktop_and_print(torque, width, height, dpi):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
 
     drive, limits = sf.synthetic_drive(), sf.synthetic_limits()
     point = PolicyEvaluator(drive, Scenario("power report", 12000, 600, limits)).solve(torque).point
+    chain = O.power_chain(point)
     with style.using("light"):
-        figure = Figure(figsize=(width, 3.6 if width < 5 else 8.27), dpi=100)
+        figure = Figure(figsize=(11.69, 8.27) if width < 5 else (4.3, 3.6), dpi=dpi)
         canvas = FigureCanvasAgg(figure)
-        F.fig_power_constraints(figure, O.power_chain(point), O.constraint_rows(point), title="RFQ")
+        F.fig_power_constraints(figure, chain, O.constraint_rows(point), title="RFQ")
+        F.fit_texts(figure)
+        figure.set_size_inches(width, height)
         F.fit_texts(figure)
         canvas.draw()
         renderer = canvas.get_renderer()
@@ -42,8 +47,13 @@ def test_power_summary_clears_every_label_in_desktop_and_print(torque, width):
         summary = axis.title.get_window_extent(renderer)
         assert "kW" in axis.title.get_text() and "η_inv+motor" in axis.title.get_text()
         assert summary.y1 <= figure._suptitle.get_window_extent(renderer).y0
-        assert len(axis.texts) == len(O.power_chain(point))
-        assert all(summary.y0 > value.get_window_extent(renderer).y1 for value in axis.texts)
+        expected = [format(r["value_W"] / 1000, "+.2f" if r["kind"] == "loss" else ".2f") for r in chain]
+        assert [label.get_text() for label in axis.texts] == expected
+        values = [label.get_window_extent(renderer) for label in axis.texts]
+        ticks = [tick.get_window_extent(renderer) for tick in axis.get_xticklabels()]
+        assert all(summary.y0 > value.y1 for value in values)
+        assert all(not a.overlaps(b) for a, b in combinations(values, 2))
+        assert all(not value.overlaps(tick) for value in values for tick in ticks)
 
 
 @pytest.mark.parametrize("lang, theme", [("ko", "light"), ("en", "dark")])

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 
+import matplotlib as mpl
 import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
@@ -55,12 +56,12 @@ def _wrapped(text: str, width: int = 90, max_lines: int = 4) -> str:
     return "\n".join(lines)
 
 
-def _side_title(ax, text: str, fontsize: float = 9, max_lines: int = 4) -> None:
+def _side_title(ax, text: str, fontsize: float = 9, max_lines: int = 4, *, pad: float | None = None) -> None:
     """Title of one of several side-by-side axes.  ``fit_texts`` wraps it (and the axes' legend labels) to the axes'
     laid-out width: constrained layout ignores the width of titles, so a long one would run into its neighbour or off
     the figure on a small window or in English."""
     ax._twb_side_title = (text, fontsize, max_lines)
-    ax.set_title(text, fontsize=fontsize)
+    ax.set_title(text, fontsize=fontsize, pad=pad)
 
 
 def _wrap_to(text: str, room: float, width, max_lines: int) -> str:
@@ -81,13 +82,29 @@ def _wrap_to(text: str, room: float, width, max_lines: int) -> str:
     return best
 
 
+def _fit_power_labels(ax, renderer) -> float:
+    """Fit the alternating level/loss values and return the space above the plot in points."""
+    labels, offset = ax._twb_power_labels
+    widths = [renderer.get_text_width_height_descent(t.get_text(), t.get_fontproperties(), False)[0]
+              for t in labels]
+    pitch = ax.transData.transform((2, 0))[0] - ax.transData.transform((0, 0))[0]
+    rotation = 90 if max(widths) + renderer.points_to_pixels(2) > pitch else 0
+    for label in labels:
+        label.set_rotation(rotation)
+    height = max(t.get_window_extent(renderer).height for t in labels) / renderer.points_to_pixels(1)
+    pad = height + 2 * offset
+    below = any(t.xy[1] <= 0 and t.get_va() == "top" for t in labels)
+    above = any(t.xy[1] >= 0 and t.get_va() == "bottom" for t in labels)
+    ax.tick_params(axis="x", pad=pad if below else mpl.rcParams["xtick.major.pad"])
+    return pad if above else mpl.rcParams["axes.titlepad"]
+
+
 def fit_texts(fig) -> None:
     """Fit a drawn figure's words to its current size: the figure title wraps to the figure width, and every side
     title (``_side_title``) with its legend labels wraps to its axes' width, the axes placed as if the legends fitted
     (a legend wider than its axes would otherwise squeeze the plot to a sliver).  Called after drawing and whenever
     the canvas is resized; the raw texts are kept, so each fit starts from them.  Presentation only: a failure leaves
     the figure as drawn."""
-    import matplotlib as mpl
     from matplotlib.font_manager import FontProperties
     try:
         get = getattr(fig.canvas, "get_renderer", None)
@@ -122,7 +139,11 @@ def fit_texts(fig) -> None:
             text, fontsize, max_lines = ax._twb_side_title
             room = ax.get_position().width * px
             prop = FontProperties(size=fontsize, weight=mpl.rcParams["axes.titleweight"])
-            ax.set_title(_wrap_to(text, room, measure(prop), max_lines), fontsize=fontsize)
+            wrapped = _wrap_to(text, room, measure(prop), max_lines)
+            if hasattr(ax, "_twb_power_labels"):
+                ax.set_title(wrapped, fontsize=fontsize, pad=_fit_power_labels(ax, renderer))
+            else:
+                ax.title.set_text(wrapped)
             for t in ax.texts:                             # notes inside the axes (``_note``)
                 raw = getattr(t, "_twb_note", None)
                 if raw and "$" not in raw:
@@ -369,20 +390,31 @@ def fig_power_constraints(fig, chain: list | None, rows: list, title: str | None
         names = {"P_dc": "$P_{dc}$", "P_inv": tr("인버터 손실", "inverter loss"), "P_ac": "$P_{ac}$",
                  "P_cu": tr("동손", "copper loss"), "P_em": "$T_e\\omega_m$", "P_rot": tr("기계·회전 손실", "rotational loss"),
                  "P_shaft": "$P_{shaft}$"}
+        value_size = 7.5
+        value_offset = 3.0
+        labels = []
         prev = 0.0
         for i, r in enumerate(chain):
             val = r["value_W"] / 1e3
             if r["kind"] == "level":
                 ax1.bar(i, val, color=S.ACCENT, alpha=0.85, width=0.6)
                 prev = val
-                ax1.annotate(f"{val:.2f}", (i, val), xytext=(0, 3 if val >= 0 else -10), textcoords="offset points",
-                             ha="center", fontsize=7.5, color=t["fg"])
+                edge, above = val, val >= 0
+                label, color = f"{val:.2f}", t["fg"]
             else:
-                lo = min(prev, prev + val)
+                lo, hi = sorted((prev, prev + val))
                 ax1.bar(i, abs(val), bottom=lo, color="#cf222e", alpha=0.8, width=0.6)
-                ax1.annotate(f"{val:+.2f}", (i, max(prev, prev + val)), xytext=(0, 3), textcoords="offset points",
-                             ha="center", fontsize=7.5, color="#cf222e")
+                # Put the losses on the opposite side of the bars from the power levels.
+                above = hi <= 0
+                edge = hi if above else lo
+                label, color = f"{val:+.2f}", "#cf222e"
                 prev = prev + val
+            annotation = ax1.annotate(label, (i, edge), xytext=(0, value_offset if above else -value_offset),
+                                      textcoords="offset points", ha="center", va="bottom" if above else "top",
+                                      fontsize=value_size, color=color)
+            annotation.set_in_layout(False)
+            labels.append(annotation)
+        ax1._twb_power_labels = (labels, value_offset)
         ax1.set_xticks(range(len(chain)))
         ax1.set_xticklabels([names[r["key"]] for r in chain], rotation=30, ha="right", fontsize=7.5)
         ax1.axhline(0, color=t["fg"], lw=0.8)
@@ -394,7 +426,8 @@ def fig_power_constraints(fig, chain: list | None, rows: list, title: str | None
         loss_text = tr(f"손실 합계 {loss / 1e3:.2f} kW (기본파 모델)",
                        f"total loss {loss / 1e3:.2f} kW (fundamental model)")
         efficiency = f"η_inv+motor = {100 * eta:.2f}% ({df})" if eta is not None else "η_inv+motor N/A"
-        _side_title(ax1, f"{flow_title}\n{loss_text} · {efficiency}")
+        # Reserve a line of type in points even when wrapping leaves a very short plotting area.
+        _side_title(ax1, f"{flow_title}\n{loss_text} · {efficiency}", pad=value_size + 2 * value_offset)
         ax1.set_ylabel(tr("전력 [kW]", "power [kW]"))
     else:
         ax1.text(0.5, 0.5, tr("손실 모델 없음: DC/축 전력 미정의", "loss model missing: DC/shaft power undefined"),

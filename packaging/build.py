@@ -10,11 +10,13 @@ Steps: Windows version resource -> PyInstaller (one-folder, GUI + console exe) -
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -43,6 +45,41 @@ VSVersionInfo(
 """, encoding="utf-8")
 
 
+def verify_system_selection(cli: Path, out: Path, env: dict) -> None:
+    """Use the distributed console, including its file and replay entry points."""
+    with tempfile.TemporaryDirectory(dir=out) as name:
+        work = Path(name)
+        study = work / "system.twb-study.json"
+        wave = work / "selected.twb-study.json"
+
+        def run(*args):
+            return subprocess.run([str(cli), "study", *args], cwd=work, env=env,
+                                  stdout=subprocess.PIPE, check=True).stdout
+
+        run("new", str(study), "--example", "system")
+        run("run", str(study), "system")
+        record = json.loads(study.read_text(encoding="utf-8"))["runs"][-1]
+        rows = record["result"]["candidates"]
+        statuses = [row["status"] for row in rows]
+        if statuses != ["FAIL", "PASS", "FAIL", "FAIL"]:
+            raise RuntimeError(f"Unexpected synthetic system selection: {statuses}")
+        replay = json.loads(run("replay", str(study), record["id"]))
+        if not (replay["equal_observations"] and replay["identical_record"]):
+            raise RuntimeError(f"Frozen study did not reproduce its saved record: {replay}")
+        selected = rows[1]
+        run("trajectory", str(study), selected["name"], str(wave))
+        trajectory = json.loads(wave.read_text(encoding="utf-8"))["runs"][-1]["result"]
+        peak = trajectory["metrics"]["v_dc_max_V"]
+        if peak != selected["fault"]["fine"]["peak_V"]:
+            raise RuntimeError(f"Selected trajectory disagrees with the system comparison: {peak} V")
+        evidence = {"system_run": record["id"], "replay": replay, "selected": selected["name"],
+                    "selected_trajectory_peak_V": peak,
+                    "candidates": [{"name": row["name"], "nominal": row["nominal"], "joint": row["status"],
+                                    "peak_V": row["fault"]["fine"]["peak_V"]} for row in rows]}
+        (out / "system-selection.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"Frozen system selection: {len(rows)} candidates, identical replay, selected trajectory {peak:.3f} V")
+
+
 def main() -> int:
     from traction_workbench import __version__ as ver
     win = sys.platform.startswith("win")
@@ -65,6 +102,7 @@ def main() -> int:
     if r.returncode != 0:
         print(f"frozen self-test failed (see {out / 'selftest.json'})", file=sys.stderr)
         return r.returncode
+    verify_system_selection(cli, out, env)
     arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine())
     osname = "windows" if win else ("macos" if sys.platform == "darwin" else "linux")
     zpath = dist / f"TractionWorkbench-{ver}-{osname}-{arch}.zip"

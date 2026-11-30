@@ -1,5 +1,8 @@
 import copy
+import io
+import json
 import math
+import sys
 
 import pytest
 
@@ -39,6 +42,37 @@ def test_same_customer_requirement_can_reject_a_protected_but_derated_design(ful
     assert study.project.data("dc_link")["C_uF"] == 500
     assert all(at_path(run["result"], row["path"]) == row["value"] for row in view(run)["rows"])
     assert len(choices_for(run)) == 4
+
+
+def test_stored_system_replays_via_cli_and_keeps_numeric_and_status_differences(tmp_path, capsys):
+    from traction_workbench.cli import main
+    from traction_workbench.studies.commands import _replay_differences
+
+    study = Study(builtin_project())
+    study.set_task("system", {"offer": example_offer("inverter"), "candidates": [{"name": "기준안"}]})
+    run = study.run("system")
+    path = tmp_path / "system.twb-study.json"
+    study.save(path, create=True)
+    assert main(["study", "replay", str(path), run["id"]]) == 0
+    proof = json.loads(capsys.readouterr().out)
+    assert proof["equal_observations"] and proof["identical_record"] and not proof["differences"]
+    edited = copy.deepcopy(run["result"])
+    edited["candidates"][0]["status"] = "FAIL"
+    edited["candidates"][0]["lines"][0]["checks"][0]["actual"] = 12345.0
+    observations, metadata = _replay_differences("system", run["result"], edited)
+    assert set(observations) == {"candidates[0].status", "candidates[0].lines[0].checks[0].actual"}
+    assert metadata == []
+
+
+def test_study_cli_json_roundtrips_on_a_legacy_windows_pipe(monkeypatch):
+    from traction_workbench.studies.commands import _show
+
+    raw = io.BytesIO()
+    output = io.TextIOWrapper(raw, encoding="cp1252", write_through=True)
+    monkeypatch.setattr(sys, "stdout", output)
+    record = {"selected": "설계 µF · \U0001f50b"}
+    _show(record)
+    assert json.loads(raw.getvalue().decode("cp1252")) == record
 
 
 def test_energy_and_time_derive_from_the_physical_run_and_replay(full, tmp_path):

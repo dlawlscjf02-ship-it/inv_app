@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from ..errors import InputValidationError
@@ -97,15 +98,23 @@ def _id(study, prefix):
 
 
 def _show(obj):
-    print(json.dumps(obj, ensure_ascii=False, allow_nan=False, indent=2))
+    document = json.dumps(obj, ensure_ascii=False, allow_nan=False, indent=2)
+    encoding = getattr(sys.stdout, "encoding", None)
+    if encoding and encoding.lower().replace("-", "") != "utf8":
+        # A redirected Windows console may use a code page that lacks a customer's text.
+        try:
+            document.encode(encoding)
+        except UnicodeEncodeError:
+            document = json.dumps(obj, ensure_ascii=True, allow_nan=False, indent=2)
+    print(document)
 
 
 def _replay_differences(kind, before, after):
     """Separate named evidence identities from observations. Keep every other changed field, including error codes."""
     from ..decision import sha256_of
 
-    stamps = {"requirement": ("record.implementation",), "offer": ("implementation",), "experiment": ("implementation",),
-              "protection": ("code", "comparison.code"), "correlation": ()}[kind]
+    stamps = {"requirement": ("record.implementation",), "offer": ("implementation",),
+              "experiment": ("implementation",), "protection": ("code", "comparison.code")}.get(kind, ())
     def calculated_id(record):
         digest = sha256_of({"input_sha256": record["input_sha256"], "implementation": record["implementation"]})
         return f"DR-{record['requirement']['req_id']}-{digest[:12]}"

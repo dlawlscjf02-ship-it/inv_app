@@ -219,6 +219,9 @@ class FaultSimPage(QWidget):
         self.architecture_notice.setWordWrap(True)
         self.architecture_notice.setVisible(not win.state.project.has("fault_sim"))
         v.addWidget(self.architecture_notice)
+        self.company_faults = QPushButton(tr("회사 모델 고장 연결…", "Connect company model faults…"))
+        self.company_faults.clicked.connect(self.open_company_faults)
+        v.addWidget(self.company_faults)
         g = QGroupBox(tr("대표 시나리오 (합성 예제)", "representative scenarios (synthetic example)"))
         f = QFormLayout(g)
         self.preset = combo([(tr(f"[{s['category']}] ", f"[{s['category']}] ") + s["title"][tr("ko", "en")], s["key"])
@@ -1068,6 +1071,10 @@ class FaultSimPage(QWidget):
                             "first)")))
 
     # ------------------------------------------------------------------ runs
+    def open_company_faults(self):
+        from ..company_faults import CompanyFaultDialog
+        CompanyFaultDialog(self).exec()
+
     def _body(self):
         try:
             return self.scenario()

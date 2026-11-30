@@ -26,6 +26,9 @@ MATLAB / Simulink / System Composer에서 **같은 의미로 재현**하기 위�
 설계: 프로젝트 **{p.label}** (`{p.id}` rev `{p.revision}`, project digest `{p.digest()[:16]}…`).
 식별자 전체(구현 SHA·dirty 여부·사용 파일 hash·semantic fingerprint)는 `manifest.json`에 있습니다.
 
+기존 회사 모델의 고장을 Python 앱에 연결하고 상세 파형을 되가져오는 R2026b 절차는
+[`COMPANY_FAULT_LINK_KO.md`](COMPANY_FAULT_LINK_KO.md)에 있습니다.
+
 ## 1. 세 층 — 무엇을 무엇과 비교하는가
 
 | 층 | 무엇 | 이 패키지에서 |
@@ -186,6 +189,9 @@ is never the evidence — the reports are.
 - Sending company data or packages to external services.
 
 ## Task list
+
+For existing company System Composer architectures and Fault Analyzer studies, use
+[the R2026b onboarding and evidence procedure](COMPANY_FAULT_LINK_KO.md).
 
 | id | task | command | done when |
 |---|---|---|---|

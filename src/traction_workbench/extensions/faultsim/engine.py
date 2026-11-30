@@ -49,6 +49,7 @@ ROLE_DEFAULTS = {"current_hw_a": "current_a", "current_hw_b": "current_b", "curr
                  "current_mon_a": "current_a", "current_mon_b": "current_b", "current_mon_c": "current_c",
                  "position_monitor": "position_control", "vdc_monitor": "vdc_control", "vdc_hw": "vdc_control"}
 REQUIRED_ROLES = ("current_a", "current_b", "current_c", "position_control", "vdc_control")
+EVENT_BATCH_TOLERANCE_S = 1e-12
 BRIDGE_CODES = {"pwm": 0, "asc_low": 1, "asc_high": 2, "six_switch_off": 3, "off": 4, "seq_asc_low": 5,
                 "seq_asc_high": 6}
 
@@ -1359,7 +1360,7 @@ class _Sim:
             if s.pwm_model == "switched" and self.pwm.apply_edges(t) and self.bridge_cmd == "pwm":
                 self.apply_leg_commands()
             batch = []
-            while self.heap and self.heap[0][0] <= t + 1e-12:
+            while self.heap and self.heap[0][0] <= t + EVENT_BATCH_TOLERANCE_S:
                 batch.append(heapq.heappop(self.heap))
             batch.sort(key=lambda e: (e[1], e[2]))      # one instant: the fixed order, then scheduling order
             ended = False

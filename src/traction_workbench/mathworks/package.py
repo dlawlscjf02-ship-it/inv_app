@@ -45,7 +45,7 @@ def _matlab_dir() -> Path:
 
 
 MATLAB_DIR = _matlab_dir()
-DOC_FILES = ("README.md", "AGENT_TASKS.md")          # human text: integrity-checked, not part of the fingerprint
+DOC_FILES = ("README.md", "AGENT_TASKS.md", "COMPANY_FAULT_LINK_KO.md")  # human guides, checked for integrity
 SEMANTIC_SOURCES = ("physics.py", "settings.py", "status.py", "identity.py", "models/components.py",
                     "models/flux.py", "solvers/gate.py", "mathworks/contract.py", "mathworks/cases.py",
                     "mathworks/oracle.py", "mathworks/package.py")
@@ -215,6 +215,7 @@ def build_contents(project=None, requirement_cases=None) -> tuple:
             "case_counts": counts, "oracle_disagreements": disagree}
     files["README.md"] = readme(info).encode("utf-8")
     files["AGENT_TASKS.md"] = agent_tasks(info).encode("utf-8")
+    files["COMPANY_FAULT_LINK_KO.md"] = (MATLAB_DIR / "COMPANY_FAULT_LINK_KO.md").read_bytes()
     return files, info
 
 

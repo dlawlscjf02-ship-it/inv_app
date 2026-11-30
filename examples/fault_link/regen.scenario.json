@@ -1,0 +1,14 @@
+{
+  "schema": "twb-fault-scenario/1",
+  "scenario": {
+    "speed_rpm": 12000,
+    "torque_Nm": -80,
+    "horizon_ms": 80,
+    "faults": [
+      {
+        "kind": "battery_disconnect",
+        "t_ms": 10
+      }
+    ]
+  }
+}

@@ -295,6 +295,11 @@ zip 아티팩트 업로드(`v*` 태그면 GitHub Release에 첨부).
 
 ## MathWorks 이식 (`twb-mathworks/1`)
 
+회사에서 이미 쓰는 R2026b 시스템 아키텍처는 **고장 시뮬레이션 → 회사 모델 고장 연결…**에서 사용할 수 있습니다.
+선택한 모델의 등록 고장을 읽고, 검토한 단일 Timed 고장을 Python 시나리오와 연결해 선별 연구를 저장합니다.
+상세 모델에서 가져온 실제 주입 상태와 DC 링크 전압 또는 모터 축 토크를 같은 운전점에서 대조할 수 있습니다.
+[회사 PC 실행 절차와 에이전트에게 전달할 요청](src/traction_workbench/mathworks/matlab/COMPANY_FAULT_LINK_KO.md)
+
 Python Workbench를 **실행 가능한 reference 구현**으로 보고, 그 모델·파라미터·시나리오·계산 의미·결과를 MATLAB / Simulink /
 System Composer에서 같은 의미로 재현하게 하는 패키지입니다(프로젝트 페이지 → *MathWorks 이식 패키지…*, 또는 `twb mathworks`).
 세 층을 분리합니다: **(1) 요구·수용된 원천**(참조 패키지 golden, 계약 수식, map 정의) · **(2) Python reference** · **(3) MathWorks**.

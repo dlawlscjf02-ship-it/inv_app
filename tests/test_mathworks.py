@@ -447,3 +447,20 @@ def test_octave_native_quantity_comparison_refutes_infinity(pkg):
     done = subprocess.run([OCTAVE, "--no-gui", "--quiet", "--norc", "--eval", cmd], capture_output=True, text=True,
                           timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+@needs_octave
+def test_exported_company_tools_and_utf8_model_identity(pkg, tmp_path):
+    import subprocess
+
+    root = str(pkg[0]).replace("'", "''")
+    path = tmp_path / "returned.json"
+    dest = str(path).replace("'", "''")
+    assert (pkg[0] / "COMPANY_FAULT_LINK_KO.md").is_file()
+    cmd = (f"addpath(fullfile('{root}','matlab')); "
+           "assert(~isempty(which('twb.exportFaultInventory'))); assert(~isempty(which('twb.exportFaultTrace'))); "
+           f"s=struct('name','접촉기 고장'); twb.writeJson('{dest}',s); "
+           f"r=twb.readJson('{dest}'); assert(strcmp(r.name,s.name));")
+    p = subprocess.run([OCTAVE, "--quiet", "--norc", "--eval", cmd], capture_output=True, text=True, timeout=90)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert json.loads(path.read_text(encoding="utf-8")) == {"name": "접촉기 고장"}

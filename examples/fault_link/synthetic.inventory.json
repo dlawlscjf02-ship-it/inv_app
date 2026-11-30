@@ -1,0 +1,64 @@
+{
+  "schema": "twb-company-fault-inventory/1",
+  "origin": "SYNTHETIC_FIXTURE",
+  "release": "fixture",
+  "architecture_model": "Demo_PE",
+  "revision": "DEMO-A",
+  "tables": {
+    "components": [
+      {
+        "Name": "Demo_PE",
+        "ID": "0",
+        "ParentID": ""
+      },
+      {
+        "Name": "구동 인버터",
+        "ID": "1",
+        "ParentID": "0"
+      }
+    ],
+    "ports": [
+      {
+        "Name": "DC",
+        "ID": "p1",
+        "ComponentID": "1"
+      }
+    ],
+    "connections": [],
+    "requirementLinks": []
+  },
+  "models": [
+    {
+      "name": "Demo_PE",
+      "file_sha256": "23e1731cdf5fad54936f9bc428a21fc44b8639e86afc87166782326187e09018",
+      "status": "READ",
+      "detail": "",
+      "faults": []
+    },
+    {
+      "name": "DemoPlant",
+      "file_sha256": "476a69ecc0ab4bb26abf3f4a689e460f6c769274e54e604795a8dacfb1c27870",
+      "status": "READ",
+      "detail": "",
+      "faults": [
+        {
+          "element": "DemoPlant/MainContactor",
+          "name": "회생 중 접촉기 열림",
+          "domain": "Simscape",
+          "trigger": "Timed",
+          "start_s": 0.01,
+          "has_behavior": true
+        },
+        {
+          "element": "DemoPlant/Monitor/Outport/1",
+          "name": "조건부 검출",
+          "domain": "Simulink",
+          "trigger": "Conditional",
+          "start_s": null,
+          "has_behavior": true
+        }
+      ]
+    }
+  ],
+  "issues": []
+}

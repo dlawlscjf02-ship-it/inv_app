@@ -397,3 +397,99 @@ def test_loaded_table_request_preserves_engineering_precision_and_named_faults_i
         assert page.scenario()["speed_rpm"] == 4500
     finally:
         workspace.apply(win, original)
+
+
+def test_company_fault_screen_runs_in_background_and_reopens_linked_study(win, tmp_path, monkeypatch):
+    import json
+    import time
+    from pathlib import Path
+    from PySide6.QtCore import QSettings, QTimer
+    from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog
+    from traction_workbench.desktop.company_faults import CompanyFaultDialog
+    from traction_workbench.extensions.faultsim.study import load_scenario
+    from traction_workbench.files import load_json_file
+    from traction_workbench.studies.workbook import Study
+
+    samples = Path(__file__).resolve().parents[1] / "examples" / "fault_link"
+    inventory = tmp_path / "산업모델.json"
+    inventory.write_bytes((samples / "synthetic.inventory.json").read_bytes())
+    project_settings = QSettings(str(tmp_path / "preferences.ini"), QSettings.IniFormat)
+    monkeypatch.setattr(win, "settings", project_settings)
+    page = win.pages["fault_sim"]
+    page.set_scenario(load_scenario(samples / "regen.scenario.json"))
+
+    def wait(dialog):
+        limit = time.monotonic() + 45
+        while dialog.runner.busy() and time.monotonic() < limit:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        QApplication.processEvents()
+        assert not dialog.runner.busy(), dialog.status.text()
+
+    dlg = CompanyFaultDialog(page)
+    dlg.runner.synchronous = False
+    dlg.show()
+    try:
+        assert dlg.open_inventory(inventory)
+        dlg.tabs.setCurrentIndex(1)
+        dlg.table_choice.setCurrentText("components")
+        assert dlg.rows.rowCount() == 2
+        assert dlg.rows.data(dlg.rows.index(1, dlg.rows.columns.index("Name"))) == "구동 인버터"
+        dlg.tabs.setCurrentIndex(0)
+        dlg.table.selectRow(1)
+        assert not dlg.buttons["bind"].isEnabled()
+        dlg.table.selectRow(0)
+        binding = tmp_path / "case.binding.json"
+        monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("검토한 합성 접촉기와 시각 원점", True))
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(binding), ""))
+        dlg.buttons["bind"].click()
+        assert dlg.buttons["run"].isEnabled(), dlg.status.text()
+        dlg.table.selectRow(1)
+        assert not dlg.buttons["run"].isEnabled()
+        assert dlg.open_binding(binding) and dlg.table.currentRow() == 0
+
+        ticks = []
+        timer = QTimer(dlg)
+        timer.timeout.connect(lambda: ticks.append(1))
+        timer.start(20)
+        dlg.buttons["run"].click()
+        assert dlg.runner.busy()
+        wait(dlg)
+        timer.stop()
+        assert ticks and dlg.buttons["result"].isEnabled(), dlg.status.text()
+        path = dlg.result_path
+        study = Study.load(path)
+        result = study.latest("protection")["result"]
+        assert result["fault_exposure"][0]["injected"]
+
+        trace_file, out_file = tmp_path / "detailed.json", tmp_path / "residual.json"
+        bound = load_json_file(binding)
+        trace_file.write_text(json.dumps({
+            "schema": "twb-company-fault-trace/1", "origin": "SYNTHETIC_FIXTURE", "run_id": "qt-demo",
+            "fault": bound["source"], "conditions": {"speed_rpm": 12000, "torque_Nm": -80},
+            "binding_sha256": bound["binding_sha256"], "revision": "DEMO-A", "release": "fixture",
+            "signal_path": "capacitor/truth", "activity_path": "contactor/fault", "quantity": "dc_link_voltage",
+            "unit": "V", "activity_time_s": [0, 0.009, 0.01, 0.08], "fault_active": [0, 0, 1, 1],
+            "time_s": result["trace"]["t"], "values": result["trace"]["v_dc"]}), encoding="utf-8")
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(trace_file), ""))
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(out_file), ""))
+        dlg.buttons["compare"].click()
+        wait(dlg)
+        assert load_json_file(out_file)["target_minus_python"]["maximum"] == 0
+        monkeypatch.setattr("traction_workbench.desktop.pages.study.confirm", lambda *args: True)
+        dlg.open_result()
+        assert win.current_page() == "study" and win.pages["study"].file_path == path
+    finally:
+        dlg.close()
+
+    restored = CompanyFaultDialog(page)
+    try:
+        assert restored.binding_path == str(binding) and restored.buttons["run"].isEnabled()
+        changed = load_json_file(inventory)
+        changed["revision"] = "DEMO-B"
+        inventory.write_text(json.dumps(changed), encoding="utf-8")
+        restored.start()
+        assert not restored.runner.busy() and not restored.buttons["run"].isEnabled()
+    finally:
+        restored.close()
+        win.show_page("fault_sim")

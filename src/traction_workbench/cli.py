@@ -469,6 +469,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_acceptance)
     from .studies.commands import add_commands
     add_commands(sub)
+    from .mathworks.fault_link_cli import add_commands as add_fault_link_commands
+    add_fault_link_commands(sub)
     return ap
 
 

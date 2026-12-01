@@ -228,7 +228,7 @@ def verify_system_selection(cli: Path, out: Path, env: dict) -> None:
         if any(value not in report for value in (
                 '<html lang="en">', "Selected candidate system result", escape(selected["name"]),
                 selected["project"]["project_digest"], record["result"]["customer_requirements_sha256"],
-                record["id"], "RFQ requirements result")):
+                record["id"], "RFQ requirements result", "Customer-approved exclusions</b> · 0")):
             raise RuntimeError("The customer response could not be traced to the selected product and original RFQ")
         run("trajectory", str(study), selected["name"], str(wave))
         trajectory = json.loads(wave.read_text(encoding="utf-8"))["runs"][-1]["result"]

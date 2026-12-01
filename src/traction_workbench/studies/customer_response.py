@@ -83,13 +83,34 @@ def _state(state):
     return f'<strong class="verdict {state.lower()}">{_v(state)}</strong>'
 
 
-def selection_html(context, lang):
+def exclusion_summary(lines, lang):
+    """Summarise only the customer exclusions verified for this result, grouped by clause and agreement."""
+    approved = {}
+    for line in lines:
+        for record in line["evidence"].get("customer_scope_exclusions", []):
+            key = (record["clause"], record["reference"])
+            occurrences = approved.setdefault(key, [])
+            if line["id"] not in occurrences:
+                occurrences.append(line["id"])
+    label = "Customer-approved exclusions" if lang == "en" else "고객 합의 제외"
+    count = str(len(approved)) + ("" if lang == "en" else "건")
+    parts = [f'<div id="scope-disposition"><p><b>{label}</b> · {count}</p>']
+    if approved:
+        parts.append("<ul>")
+        for (clause, reference), line_ids in approved.items():
+            excerpt = clause if len(clause) <= 120 else clause[:119].rstrip() + "…"
+            parts.append("<li>" + _v(", ".join(line_ids)) + " · " + _v(reference) + " · " + _v(excerpt) + "</li>")
+        parts.append("</ul>")
+    return "".join(parts) + "</div>"
+
+
+def selection_html(context, lang, rfq_summary):
     def label(ko, en):
         return en if lang == "en" else ko
     row, candidate = context["row"], context["candidate"]
     identity = row["project"]
     parts = ['<section class="summary" id="selected-candidate"><h2>' +
-             label("선택 후보의 시스템 판정", "Selected candidate system result") + ' · ' + _state(row["status"]) + '</h2>',
+             label("선택 후보의 시스템 판정", "Selected candidate system result") + ' · ' + _state(row["status"]) + '</h2>', rfq_summary,
              '<p>' + label("제품 프로젝트", "Product project") + ' · ' + _v(identity["project_id"]) +
              ' · ' + label("개정", "revision") + ' ' + _v(identity["revision"]) + '</p>',
              '<p>' + label("제품 스냅샷", "Product snapshot") + ' SHA-256 <code>' + _v(identity["project_digest"]) + '</code></p>']
@@ -215,10 +236,12 @@ def english_html(r, offer, run_id, selection):
              '</p><p>Offered design · <b>' + _v(r["offered_design"]) + '</b></p></header>']
     if r["components"]:
         parts.append('<p>Declared components · ' + ", ".join(_v(_name(v)) for v in r["components"]) + '</p>')
+    verdict = '<p><b>RFQ requirements result</b> · ' + _state(r["verdict"]) + '</p>' + exclusion_summary(r["lines"], "en")
     if selection:
-        parts.append(selection_html(selection, "en"))
-    parts.append('<div class="summary"><p><b>RFQ requirements result</b> · ' + _state(r["verdict"]) +
-                 '</p><p>Model calculation at the specified operating points. Warranty and release require agreed physical test evidence.</p></div>')
+        parts.append(selection_html(selection, "en", verdict))
+        verdict = ""
+    parts.append('<div class="summary">' + verdict +
+                 '<p>Model calculation at the specified operating points. Warranty and release require agreed physical test evidence.</p></div>')
     for i, (line, raw) in enumerate(zip(r["lines"], offer["lines"], strict=True)):
         parts.extend([f'<section id="line-{i}"><h2>' + _v(line["id"]) + ' · ' + _state(line["verdict"]) + '</h2>',
                       '<p><b>Original customer wording</b> · ' + _v(line["text"]) + '</p>',

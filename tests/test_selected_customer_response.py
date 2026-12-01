@@ -10,6 +10,7 @@ from traction_workbench.errors import InputValidationError
 from traction_workbench.project import builtin_project
 from traction_workbench.studies.customer_response import candidate_customer_html
 from traction_workbench.studies.offer_review import standalone_customer_html
+from traction_workbench.studies.rfq_scope import exclusion_record
 from traction_workbench.studies.supplier_offer import example_offer
 from traction_workbench.studies.system_design import candidate_scope_approval
 from traction_workbench.studies.workbook import Study, fingerprint, system_from_offer
@@ -132,3 +133,40 @@ def test_system_regen_cap_cannot_disappear_behind_a_passing_shaft_rfq():
     assert 'Selected candidate system result · <strong class="verdict fail">FAIL' in response
     assert 'RFQ requirements result</b> · <strong class="verdict pass">PASS' in response
     assert "Regen torque magnitude limit (N·m)" in response and "65" in response
+
+
+
+@pytest.mark.parametrize(("lang", "label", "count_one", "count_zero"), [
+    ("en", "Customer-approved exclusions", "1", "0"), ("ko", "고객 합의 제외", "1건", "0건"),
+])
+def test_verdict_discloses_applied_scope_once_with_rows_and_customer_document(lang, label, count_one, count_zero):
+    s = comparison(open_clause=True)
+    base = s.tasks["offer"]["input"]
+    long_clause = CLAUSE + " under the full sequence of individually witnessed environmental, thermal and mechanical acceptance tests"
+    template = base["lines"][0]
+    template["text"] = "Phase current shall be 200 A peak. " + long_clause + "."
+    base["lines"].append({**template, "id": "OP-2"})
+    doc = "Buyer scope act §18"
+    for line in base["lines"]:
+        signed = exclusion_record(long_clause, doc, base, line)
+        line["scope_exclusions"] = [signed, copy.deepcopy(signed)]
+    run = s.run("offer")
+    assert run["result"]["verdict"] == "PASS"
+    original = standalone_customer_html(s, run, lang)
+    system_from_offer(s)
+    comparison_run = s.run("system")
+    candidate = candidate_customer_html(s, comparison_run, "ALT250", lang)
+    for report in (original, candidate):
+        start = report.index('<div id="scope-disposition">')
+        end = report.index("</div>", start)
+        summary = report[start:end]
+        assert f"{label}</b> · {count_one}<" in summary and summary.count(doc) == 1
+        assert "OP-1, OP-2" in summary and long_clause[:80] in summary and "…" in summary
+        assert '<section id="line-0">' in report[end:] and long_clause in report[end:]
+        assert report.rfind("PASS", 0, start) > 0
+    base["revision"] = "C2"
+    stale = standalone_customer_html(s, s.run("offer"), lang)
+    start = stale.index('<div id="scope-disposition">')
+    summary = stale[start:stale.index("</div>",start)]
+    assert f"{label}</b> · {count_zero}<" in summary and doc not in summary
+    assert s.latest("offer")["result"]["verdict"] == "UNKNOWN"

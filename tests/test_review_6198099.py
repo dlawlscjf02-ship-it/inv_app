@@ -118,10 +118,10 @@ def _fake_static(monkeypatch, static_segments, unknown_at=()):
     return sampled, model, scenario
 
 
-def test_thermal_set_cannot_bridge_a_known_static_gap(monkeypatch):
+def test_thermal_set_cannot_bridge_a_known_static_gap(monkeypatch, drive):
     static_segments = ((0.0, 10.0), (20.0, 30.0))
     sampled, model, scenario = _fake_static(monkeypatch, static_segments)
-    result = thermal.torque_availability(object(), scenario, model, durations_s=(1.0,), samples=9)
+    result = thermal.torque_availability(drive, scenario, model, durations_s=(1.0,), samples=9)
     segments = result["rows"][0]["feasible_segments_Nm"]
     assert sampled
     assert not any(a <= 15.0 <= b for a, b in segments)
@@ -133,10 +133,10 @@ def test_thermal_set_cannot_bridge_a_known_static_gap(monkeypatch):
 
 # -- beyond the reviewer's cases ------------------------------------------------------------------------------------
 
-def test_thermal_set_is_not_joined_across_an_unknown_sample(monkeypatch):
+def test_thermal_set_is_not_joined_across_an_unknown_sample(monkeypatch, drive):
     static_segments = ((0.0, 30.0),)
     sampled, model, scenario = _fake_static(monkeypatch, static_segments, unknown_at=(12.0,))
-    result = thermal.torque_availability(object(), scenario, model, durations_s=(1.0,), samples=5)
+    result = thermal.torque_availability(drive, scenario, model, durations_s=(1.0,), samples=5)
     segments = result["rows"][0]["feasible_segments_Nm"]
     assert 12.0 in sampled                                            # the grid is 0, 6, 12, 18, 24, 30 N*m
     assert len(segments) == 2 and not any(a <= 12.0 <= b for a, b in segments)

@@ -165,7 +165,38 @@ def verify_pe_decisions(cli: Path, out: Path, env: dict) -> None:
                 raise RuntimeError("The installed executable could not replay " + record["kind"])
         duty = verify_duty_library(study, path, cli.parent / "_internal" / "examples" / "duty", Path(name))
         (out / "duty-envelope.json").write_text(json.dumps(duty, indent=2, ensure_ascii=False), encoding="utf-8")
+        verify_rfq_repair(study, Path(name), cli.parent / "_internal" / "examples" / "duty", out)
         (out / "pe-decisions.json").write_text(json.dumps({k: r["id"] for k, r in runs.items()}, indent=2), encoding="utf-8")
+
+
+def verify_rfq_repair(study, work, sample, out):
+    """Use only shipped commands and inputs. Lose the original RFQ or the 155 A clamp and this check fails."""
+    path, fork = work / "customer.twb-study.json", work / "derived.twb-study.json"
+    strong, weak = "M140 / I280 / G9 / C30", "M140 / I280 / G9 / C140"
+    study("new", str(path), "--example", "inverse_design")
+    study("run", str(path), "inverse_design")
+    study("envelope", str(path), weak, strong, "--alternative-limit-A", "155")
+    repair = json.loads(study("duty-repair", str(path), "--policy", str(sample / "current-policy.json")))["repairs"]
+    option, = repair["design_options"]
+    if option["change"]["to"] != 235 or option["after"]["joint_status"] != "PASS":
+        raise RuntimeError("Minimum passing grid setting did not honor the original high-speed RFQ line")
+    plan = json.loads(study("duty-plan", str(path), "--settings", str(sample / "bench-time.json")))["test_plan"]
+    card = plan["cards"][0]
+    meta, headers = work / "bench.json", work / "wave.csv"
+    study("duty-template", str(path), card["design_id"], card["id"], str(meta), "--csv-header", str(headers))
+    record = json.loads(meta.read_text(encoding="utf-8"))
+    if record["unit_id"] != card["specimen_id"] or headers.read_text(encoding="utf-8") != record["samples_csv"]:
+        raise RuntimeError("Measurement handover changed the specimen or the requested channels")
+    before = path.read_bytes()
+    applied = json.loads(study("duty-apply", str(path), option["id"], "--out", str(fork)))
+    decision = json.loads(study("duty-decision", str(fork)))["decision"]
+    replay = json.loads(study("replay", str(fork), applied["run_id"]))
+    if (not replay["identical_record"] or path.read_bytes() != before or decision["physical_fit_ids"]
+            or decision["model_fit_ids"] != [option["target_id"]]):
+        raise RuntimeError("Reopened control variant does not reproduce its model-only customer decision")
+    receipt = {"control_A_peak": option["change"]["to"], "target": option["target_id"], "run": applied["run_id"],
+               "decision": decision, "budget": plan["budget"], "specimen": record["unit_id"], "replay": replay}
+    (out / "customer-decision.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def verify_system_selection(cli: Path, out: Path, env: dict) -> None:

@@ -1,0 +1,345 @@
+{
+  "schema": "twb-decision-campaign/1",
+  "id": "SYN-AXLE-PROTECTION",
+  "revision": "A",
+  "question": "Which output-shaft braking design meets the capacitor maximum and the signed braking torque minimum?",
+  "origin": "synthetic_replay",
+  "prior_choice": "A",
+  "budget_min": 36,
+  "candidates": [
+    {
+      "id": "A",
+      "specimen_id": "SYN-Axle-A",
+      "configuration": {
+        "capacitance_uF": 500,
+        "braking_current_at_600_rpm_A": 32,
+        "brake_time_constant_s": 0.002,
+        "shaft_torque_per_A_Nm": 2.5,
+        "mechanical_to_dc_efficiency": 0.9,
+        "revision": "SYN-1"
+      }
+    },
+    {
+      "id": "B",
+      "specimen_id": "SYN-Axle-B",
+      "configuration": {
+        "capacitance_uF": 1000,
+        "braking_current_at_600_rpm_A": 16,
+        "brake_time_constant_s": 0.002,
+        "shaft_torque_per_A_Nm": 2.5,
+        "mechanical_to_dc_efficiency": 0.9,
+        "revision": "SYN-1"
+      }
+    }
+  ],
+  "tests": [
+    {
+      "id": "V-NORMAL",
+      "role": "normal",
+      "cost_min": 2,
+      "conditions": {
+        "initial_dc_V": 600.0,
+        "shaft_speed_rpm": 600.0,
+        "battery_isolated": false,
+        "duration_s": 0.01
+      },
+      "signal": {
+        "quantity": "dc_link_voltage",
+        "port": "capacitor_dc_terminal",
+        "unit": "V",
+        "statistic": "range",
+        "time_origin": "start_of_normal_hold",
+        "window_s": [
+          0.0,
+          0.01
+        ],
+        "max_gap_s": 2.5e-05,
+        "uncertainty_abs": 0.3,
+        "slew_bound_per_s": 20000.0,
+        "basis": "Synthetic instrument specification SYN-MET-1."
+      },
+      "accept": [
+        595.0,
+        605.0
+      ],
+      "basis": "Synthetic acceptance SYN-RFQ-1; separately acquired and timed evidence per specimen and channel.",
+      "procedure": "Hold dynamometer speed fixed. Record actual terminal voltage or signed supplied-shaft torque. For an opening trial log physical contact position on the same clock through the entire window.",
+      "predictions": [],
+      "mapping": {
+        "harness_id": "SYN-LOAD-RELEASE",
+        "revision": "SYN-R1",
+        "case_key": "V-NORMAL",
+        "signal_path": "Demo/CapU"
+      }
+    },
+    {
+      "id": "V-OPEN",
+      "role": "challenge",
+      "cost_min": 4,
+      "conditions": {
+        "initial_dc_V": 600.0,
+        "shaft_speed_rpm": 600.0,
+        "battery_isolated": true,
+        "duration_s": 0.01
+      },
+      "signal": {
+        "quantity": "dc_link_voltage",
+        "port": "capacitor_dc_terminal",
+        "unit": "V",
+        "statistic": "max",
+        "time_origin": "observed_contactor_opening",
+        "window_s": [
+          0.0,
+          0.01
+        ],
+        "max_gap_s": 2.5e-05,
+        "uncertainty_abs": 0.3,
+        "slew_bound_per_s": 20000.0,
+        "basis": "Synthetic instrument specification SYN-MET-1."
+      },
+      "accept": [
+        null,
+        700.0
+      ],
+      "basis": "Synthetic acceptance SYN-RFQ-1; separately acquired and timed evidence per specimen and channel.",
+      "procedure": "Hold dynamometer speed fixed. Record actual terminal voltage or signed supplied-shaft torque. For an opening trial log physical contact position on the same clock through the entire window.",
+      "predictions": [
+        {
+          "candidate_id": "A",
+          "interval": [
+            710.58946,
+            710.68946
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        },
+        {
+          "candidate_id": "B",
+          "interval": [
+            629.43559,
+            629.53559
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        }
+      ],
+      "mapping": {
+        "harness_id": "SYN-LOAD-RELEASE",
+        "revision": "SYN-R1",
+        "case_key": "V-OPEN",
+        "signal_path": "Demo/CapU"
+      },
+      "control_id": "V-NORMAL"
+    },
+    {
+      "id": "V-HOLD",
+      "role": "held_out",
+      "cost_min": 4,
+      "conditions": {
+        "initial_dc_V": 600.0,
+        "shaft_speed_rpm": 700.0,
+        "battery_isolated": true,
+        "duration_s": 0.01
+      },
+      "signal": {
+        "quantity": "dc_link_voltage",
+        "port": "capacitor_dc_terminal",
+        "unit": "V",
+        "statistic": "max",
+        "time_origin": "observed_contactor_opening",
+        "window_s": [
+          0.0,
+          0.01
+        ],
+        "max_gap_s": 2.5e-05,
+        "uncertainty_abs": 0.3,
+        "slew_bound_per_s": 20000.0,
+        "basis": "Synthetic instrument specification SYN-MET-1."
+      },
+      "accept": [
+        null,
+        700.0
+      ],
+      "basis": "Synthetic acceptance SYN-RFQ-1; separately acquired and timed evidence per specimen and channel.",
+      "procedure": "Hold dynamometer speed fixed. Record actual terminal voltage or signed supplied-shaft torque. For an opening trial log physical contact position on the same clock through the entire window.",
+      "predictions": [
+        {
+          "candidate_id": "A",
+          "interval": [
+            746.52391,
+            746.62391
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        },
+        {
+          "candidate_id": "B",
+          "interval": [
+            639.74931,
+            639.84931
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        }
+      ],
+      "mapping": {
+        "harness_id": "SYN-LOAD-RELEASE",
+        "revision": "SYN-R1",
+        "case_key": "V-HOLD",
+        "signal_path": "Demo/CapU"
+      },
+      "control_id": "V-NORMAL"
+    },
+    {
+      "id": "T-NORMAL",
+      "role": "normal",
+      "cost_min": 2,
+      "conditions": {
+        "initial_dc_V": 600.0,
+        "shaft_speed_rpm": 600.0,
+        "battery_isolated": false,
+        "duration_s": 0.01
+      },
+      "signal": {
+        "quantity": "output_shaft_torque",
+        "port": "reducer_output_shaft",
+        "unit": "N·m",
+        "statistic": "range",
+        "time_origin": "start_of_normal_hold",
+        "window_s": [
+          0.0,
+          0.01
+        ],
+        "max_gap_s": 2.5e-05,
+        "uncertainty_abs": 0.3,
+        "slew_bound_per_s": 50000.0,
+        "basis": "Synthetic instrument specification SYN-MET-1."
+      },
+      "accept": [
+        -2.0,
+        2.0
+      ],
+      "basis": "Synthetic acceptance SYN-RFQ-1; separately acquired and timed evidence per specimen and channel.",
+      "procedure": "Hold dynamometer speed fixed. Record actual terminal voltage or signed supplied-shaft torque. For an opening trial log physical contact position on the same clock through the entire window.",
+      "predictions": [],
+      "mapping": {
+        "harness_id": "SYN-LOAD-RELEASE",
+        "revision": "SYN-R1",
+        "case_key": "T-NORMAL",
+        "signal_path": "Demo/ReducerTorque"
+      }
+    },
+    {
+      "id": "T-OPEN",
+      "role": "challenge",
+      "cost_min": 3,
+      "conditions": {
+        "initial_dc_V": 600.0,
+        "shaft_speed_rpm": 600.0,
+        "battery_isolated": true,
+        "duration_s": 0.01
+      },
+      "signal": {
+        "quantity": "output_shaft_torque",
+        "port": "reducer_output_shaft",
+        "unit": "N·m",
+        "statistic": "min",
+        "time_origin": "observed_contactor_opening",
+        "window_s": [
+          0.0,
+          0.01
+        ],
+        "max_gap_s": 2.5e-05,
+        "uncertainty_abs": 0.3,
+        "slew_bound_per_s": 50000.0,
+        "basis": "Synthetic instrument specification SYN-MET-1."
+      },
+      "accept": [
+        -60.0,
+        null
+      ],
+      "basis": "Synthetic acceptance SYN-RFQ-1; separately acquired and timed evidence per specimen and channel.",
+      "procedure": "Hold dynamometer speed fixed. Record actual terminal voltage or signed supplied-shaft torque. For an opening trial log physical contact position on the same clock through the entire window.",
+      "predictions": [
+        {
+          "candidate_id": "A",
+          "interval": [
+            -79.51096,
+            -79.41096
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        },
+        {
+          "candidate_id": "B",
+          "interval": [
+            -39.78048,
+            -39.68048
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        }
+      ],
+      "mapping": {
+        "harness_id": "SYN-LOAD-RELEASE",
+        "revision": "SYN-R1",
+        "case_key": "T-OPEN",
+        "signal_path": "Demo/ReducerTorque"
+      },
+      "control_id": "T-NORMAL"
+    },
+    {
+      "id": "T-HOLD",
+      "role": "held_out",
+      "cost_min": 3,
+      "conditions": {
+        "initial_dc_V": 600.0,
+        "shaft_speed_rpm": 700.0,
+        "battery_isolated": true,
+        "duration_s": 0.01
+      },
+      "signal": {
+        "quantity": "output_shaft_torque",
+        "port": "reducer_output_shaft",
+        "unit": "N·m",
+        "statistic": "min",
+        "time_origin": "observed_contactor_opening",
+        "window_s": [
+          0.0,
+          0.01
+        ],
+        "max_gap_s": 2.5e-05,
+        "uncertainty_abs": 0.3,
+        "slew_bound_per_s": 50000.0,
+        "basis": "Synthetic instrument specification SYN-MET-1."
+      },
+      "accept": [
+        -60.0,
+        null
+      ],
+      "basis": "Synthetic acceptance SYN-RFQ-1; separately acquired and timed evidence per specimen and channel.",
+      "procedure": "Hold dynamometer speed fixed. Record actual terminal voltage or signed supplied-shaft torque. For an opening trial log physical contact position on the same clock through the entire window.",
+      "predictions": [
+        {
+          "candidate_id": "A",
+          "interval": [
+            -92.75446,
+            -92.65446
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        },
+        {
+          "candidate_id": "B",
+          "interval": [
+            -46.40223,
+            -46.30223
+          ],
+          "source_ref": "Analytical fixed-speed RL brake and capacitor stored energy, SYN-PHYS-1"
+        }
+      ],
+      "mapping": {
+        "harness_id": "SYN-LOAD-RELEASE",
+        "revision": "SYN-R1",
+        "case_key": "T-HOLD",
+        "signal_path": "Demo/ReducerTorque"
+      },
+      "control_id": "T-NORMAL"
+    }
+  ],
+  "observations": [],
+  "basis": "Synthetic fixed-speed axle laboratory, positive shaft torque motoring. The isolated DC capacitor receives 90% of mechanical braking power. Each test card costs time per specimen."
+}

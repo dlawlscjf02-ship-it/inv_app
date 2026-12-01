@@ -9,6 +9,7 @@ from ...files import parse_json
 from ...i18n import tr
 from ...project import Project, SCHEMA as PROJECT_SCHEMA
 from ...studies.workbook import SCHEMA, Study, fingerprint
+from .. import workspace
 
 KEY = "study_open"
 
@@ -43,8 +44,13 @@ def prepare(progress, path, generic, previous):
     elif schema == PROJECT_SCHEMA:
         progress(.55, tr("제품 자료 검증 중", "Validating product data"))
         prepared = Prepared("project", Project.from_dict(doc))
-    else:
+    elif schema == workspace.SCHEMA:
+        prepared = Prepared("workspace", workspace.check(doc))
+    elif isinstance(doc, dict) and schema in (None, "traction-workbench/case@1"):
         prepared = Prepared("case", doc)
+    else:
+        raise ValueError(tr(f"일반 열기로 읽을 수 없는 파일 형식입니다 ({schema}). 연구·프로젝트·작업 공간·요구 케이스 JSON을 선택하세요.",
+                            f"Unsupported document type ({schema}). Select a study, project, workspace or requirement case JSON."))
     progress(1., tr("읽기 완료", "File read complete"))
     return prepared
 
@@ -101,6 +107,10 @@ def request(page, path, *, generic=False, confirm):
                 list(document.choices), [r["id"] for r in document.runs])
 
     def accept_result(ready):
+        if ready.kind == "workspace":
+            return matches(page, probe) and win._confirm_discard() and matches(page, probe)
+        if ready.kind == "project":
+            return matches(page, probe)
         if ready.kind != "study":
             return True
         return matches(page, probe) and can_replace(page, confirm, ready.previous_signature) and matches(page, probe)
@@ -113,6 +123,8 @@ def request(page, path, *, generic=False, confirm):
         elif ready.kind == "project":
             win.state.set_project(ready.document, reload_inputs=True)
             win.show_page("project")
+        elif ready.kind == "workspace":
+            win._install_workspace(path, ready.document)
         else:
             win.show_page("decision")
             if not win.page_unavailable("decision"):

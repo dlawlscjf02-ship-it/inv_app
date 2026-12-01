@@ -21,12 +21,14 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import tr
+from . import duty_selection
 
 POINTS = {"cells", "queries"}
 LABEL = {
     "PASS": ("충족", "Pass"),
     "FAIL": ("위반", "Fail"),
     "UNKNOWN": ("미확정", "Unknown"),
+    "NOT_EVALUATED": ("미평가", "Not assessed"),
     "gained": ("새로 충족", "Gained"),
     "lost": ("충족 상실", "Lost"),
     "common_pass": ("공통 충족", "Both pass"),
@@ -89,6 +91,9 @@ EN_HEADERS = {
     "next_tests": ("Test", "Design", "Load s", "Measure", "Reason"),
 }
 EN_HEADERS["queries"] = EN_HEADERS["cells"]
+for _section, _columns in duty_selection.HEADERS.items():
+    HEADERS[_section] = tuple(t[0] for t in _columns)
+    EN_HEADERS[_section] = tuple(t[1] for t in _columns)
 
 
 def word(value):
@@ -150,6 +155,8 @@ class ResultTable(QAbstractTableModel):
 
     def values(self, entry):
         _, row, design, result = entry
+        if self.section in duty_selection.SECTIONS:
+            return duty_selection.values(self.section, design, row, word, shown)
         if self.section in POINTS:
             c = row["condition"]
             e = result.get("evidence", {})
@@ -202,18 +209,23 @@ class ResultTable(QAbstractTableModel):
 class DutyView(QWidget):
     selected = Signal()
     plot_requested = Signal()
+    action_requested = Signal(str)
 
     def __init__(self):
         super().__init__()
         self.run = None
         self._query_id = None
+        self._pending_section = None
         self._boundary_sample = None
         self._preferred = None
+        self.fork_path = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         filters = QHBoxLayout()
         layout.addLayout(filters)
         self.section = QComboBox()
+        self.section.setMinimumContentsLength(13)
+        self.section.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.section.setAccessibleName(tr("운전 영역 근거 종류", "Duty result section"))
         for key, ko, en in VIEWS:
             self.section.addItem(tr(ko, en), key)
@@ -225,7 +237,16 @@ class DutyView(QWidget):
         self.outcome.addItem(tr("모든 판정", "All outcomes"), None)
         for k in ("gained", "lost", "PASS", "FAIL", "UNKNOWN"):
             self.outcome.addItem(word(k), k)
-        for widget in (self.section, self.outcome, self.filter):
+        self.question_scope = QComboBox()
+        for text, key in (
+            (tr("고객 직접 질의", "Customer queries"), "direct"),
+            (tr("모든 실물 질문", "All physical questions"), "all"),
+            (tr("미배정된 질문", "Unassigned questions"), "deferred"),
+        ):
+            self.question_scope.addItem(text, key)
+        self.question_scope.setVisible(False)
+        self.question_scope.currentIndexChanged.connect(self.refresh)
+        for widget in (self.section, self.outcome, self.question_scope, self.filter):
             filters.addWidget(widget, 1 if widget is self.filter else 0)
         self.table = QTableView()
         self.model = ResultTable(self.table)
@@ -246,6 +267,15 @@ class DutyView(QWidget):
         self.show_plot = QPushButton(tr("선택 운전점 그래프", "Plot selected point"))
         self.show_plot.clicked.connect(self.plot_requested)
         bar.addWidget(self.show_plot)
+        self.actions = []
+        for _ in range(3):
+            button = QPushButton()
+            button.hide()
+            button.clicked.connect(
+                lambda checked=False, b=button: self.action_requested.emit(b.property("dutyAction"))
+            )
+            bar.addWidget(button)
+            self.actions.append(button)
         self.detail = QPlainTextEdit()
         self.detail.setReadOnly(True)
         layout.addWidget(self.detail, 2)
@@ -257,17 +287,47 @@ class DutyView(QWidget):
     def prefer_query(self, name):
         self._query_id = name
 
-    def set_run(self, run, design):
+    def show_section(self, section):
+        index = self.section.findData(section)
+        if index >= 0:
+            with QSignalBlocker(self.filter), QSignalBlocker(self.outcome):
+                self.filter.clear()
+                self.outcome.setCurrentIndex(0)
+            self.section.setCurrentIndex(index)
+            self.refresh()
+
+    def after_calculation(self, section):
+        self._pending_section = section
+
+    def set_run(self, run, design, current=True):
         new = self.run is not run
         self.run = run
+        self.current = current
         if new:
             self._boundary_sample = None
+            self.fork_path = None
             with QSignalBlocker(self.section), QSignalBlocker(self.outcome), QSignalBlocker(self.filter):
-                self.section.setCurrentIndex(
-                    self.section.findData("queries" if run["result"].get("queries") else "cells")
+                rich = isinstance(run["result"].get("decision"), dict)
+                self.section.clear()
+                for key, ko, en in (*duty_selection.VIEWS, *VIEWS) if rich else VIEWS:
+                    if key == "source_rows" and not run["result"]["decision"]["scope"].get("source_lines"):
+                        continue
+                    self.section.addItem(tr(ko, en), key)
+                first = (
+                    self._pending_section
+                    if rich and self._pending_section
+                    else "decision"
+                    if rich
+                    else "queries"
+                    if run["result"].get("queries")
+                    else "cells"
                 )
+                self._pending_section = None
+                self.section.setCurrentIndex(self.section.findData(first))
                 self.outcome.setCurrentIndex(0)
                 self.filter.clear()
+                with QSignalBlocker(self.question_scope):
+                    self.question_scope.setCurrentIndex(0 if run["result"].get("queries") else 1)
         self._preferred = design
         self.refresh()
         if self._query_id:
@@ -302,6 +362,21 @@ class DutyView(QWidget):
 
     def headline(self):
         entry = self.entry()
+        if self.section.currentData() == "decision":
+            return duty_selection.headline(self.run["result"]["decision"])
+        if self.section.currentData() == "repairs" and entry:
+            option = entry[1]
+            return (
+                duty_selection.change_label(option, shown)
+                + "   |   "
+                + tr("직접 질의", "Direct duties")
+                + " "
+                + word(option["after"]["status"])
+                + " · "
+                + tr("원 RFQ 포함", "Including source RFQ")
+                + " "
+                + duty_selection.source_word(option, word)
+            )
         if not entry or self.section.currentData() not in POINTS:
             return self.run["result"]["summary"]
         _, row, design, result = entry
@@ -366,10 +441,27 @@ class DutyView(QWidget):
         rows = []
         old = self.entry()
         self.outcome.setVisible(s in POINTS)
+        self.question_scope.setVisible(s == "test_questions")
         needle = self.filter.text().strip().casefold()
         outcome = self.outcome.currentData() if s in POINTS else None
-        for index, row in enumerate(self.run["result"].get(s, [])):
-            if s in POINTS:
+        book = self.run["result"]
+        data = duty_selection.records(book, s) if s in duty_selection.SECTIONS else book.get(s, [])
+        for index, row in enumerate(data):
+            if s == "test_questions":
+                group = self.question_scope.currentData()
+                if (
+                    group == "direct"
+                    and not row.get("query_ids")
+                    or group == "deferred"
+                    and (row.get("card_id") is not None or row.get("physical_status") != "UNKNOWN")
+                ):
+                    continue
+            if s in duty_selection.SECTIONS:
+                name = duty_selection.design_id(book, s, row)
+                if s == "repairs" and not name:
+                    name = (self.run["task"]["input"].get("repair_policy") or {}).get("design_id", "")
+                entries = [(index, row, name, {})]
+            elif s in POINTS:
                 entries = [(index, row, r["design_id"], r) for r in row["results"]]
             elif s == "next_tests":
                 entries = [(index, row, name, {}) for name in row.get("design_ids", [])]
@@ -380,15 +472,37 @@ class DutyView(QWidget):
                 if (
                     needle
                     and needle
-                    not in (name + " " + str(_key(row)) + " " + str(result.get("limiter", ""))).casefold()
+                    not in (
+                        name
+                        + " "
+                        + str(_key(row))
+                        + " "
+                        + str(row.get("title", ""))
+                        + " "
+                        + str(result.get("limiter", ""))
+                    ).casefold()
                 ):
                     continue
                 if outcome and outcome not in (result.get("status"), category(row, name)):
                     continue
                 rows.append(entry)
         self.model.assign(s, rows)
+        if s in duty_selection.SECTIONS and len(rows) <= 6:
+            head = self.table.horizontalHeader().sizeHint().height()
+            scroll = self.table.horizontalScrollBar().sizeHint().height()
+            self.table.setMaximumHeight(
+                head + max(1, len(rows)) * self.table.verticalHeader().defaultSectionSize() + scroll + 4
+            )
+        else:
+            self.table.setMaximumHeight(16777215)
         widths = (
-            (120, 113, 60, 65, 84, 78, 79, 70, 70)
+            (150, 121, 138, 116, 104)
+            if s == "decision"
+            else (184, 135, 120, 68, 133)
+            if s == "repairs"
+            else (195, 110, 110, 100, 105)
+            if s in ("test_plan", "test_questions")
+            else (120, 113, 60, 65, 84, 78, 79, 70, 70)
             if s in POINTS
             else (114, 126, 140, 140, 140)
             if s == "boundaries"
@@ -409,7 +523,72 @@ class DutyView(QWidget):
     def inspect(self, *_):
         item = self.entry()
         s = self.section.currentData()
+        self.show_plot.setVisible(s not in duty_selection.SECTIONS)
+        actions = []
+        if s == "decision":
+            has_search = (
+                item
+                and self.run["task"]["input"].get("repair_policy", {}).get("design_id") == item[2]
+                and self.run["result"].get("repairs")
+            )
+            actions = [
+                (
+                    "witness",
+                    tr("요구·원인 열기", "Inspect requirement"),
+                    bool(item and duty_selection.first_witness(item[1])),
+                ),
+                (
+                    "repairs" if has_search else "search",
+                    tr("계산한 변경안", "Evaluated changes")
+                    if has_search
+                    else tr("설계 변경 탐색", "Explore changes"),
+                    bool(item and self.current),
+                ),
+                ("tests", tr("실물 시험 계획", "Plan bench tests"), True),
+            ]
+        elif s == "repairs":
+            actions = [
+                ("search", tr("변경 범위 편집", "Set search bounds"), self.current),
+                (
+                    "fork",
+                    tr("선택안 새 연구로 검증", "Evaluate change in new study"),
+                    bool(item and self.current),
+                ),
+            ]
+            if self.fork_path:
+                actions.append(("open_fork", tr("저장한 변경 연구 열기", "Open saved change study"), True))
+        elif s in ("test_plan", "test_questions"):
+            actions = [
+                ("plan", tr("시간·시편 편집", "Edit budget and articles"), self.current),
+                (
+                    "questions" if s == "test_plan" else "tests",
+                    tr("질의별 배정 확인", "Review duty assignments")
+                    if s == "test_plan"
+                    else tr("배정 시험 카드", "Assigned tests"),
+                    True,
+                ),
+                (
+                    "card",
+                    tr("선택 시험 카드 저장", "Export selected card"),
+                    bool(item and s == "test_plan" and self.current),
+                ),
+            ]
+        for i, button in enumerate(self.actions):
+            button.setVisible(i < len(actions))
+            if i < len(actions):
+                key, title, enabled = actions[i]
+                button.setText(title)
+                button.setProperty("dutyAction", key)
+                button.setEnabled(enabled)
         self.show_plot.setEnabled(bool(item and s in (*POINTS, "boundaries", "next_tests")))
+        if s in duty_selection.SECTIONS:
+            self.detail.setPlainText(
+                duty_selection.describe(
+                    s, self.run["result"], item[1] if item else None, item[2] if item else None, word, shown
+                )
+            )
+            self.selected.emit()
+            return
         if not item:
             self.detail.clear()
             self.selected.emit()

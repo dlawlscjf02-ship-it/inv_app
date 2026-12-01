@@ -1,0 +1,163 @@
+{
+  "schema": "independent-pe-product-audit/1",
+  "sealed_UTC": "2026-12-01T11:27:51.224653+00:00",
+  "baseline": {
+    "revision": "194a7f174737fa3c30bb16cb44d3080a06622059",
+    "software": "0.8.0"
+  },
+  "origin": "Manufactured supplier RFQ, loss law, loading, bench times, volume and price; no customer, supplier or equipment commitment. Verification design decision by an independent reviewer.",
+  "principles": [
+    "The external load fixes useful signed output, not available catalog parts.",
+    "Changing a thermal part cannot repair a current-limited torque or an unattested lifetime clause.",
+    "A safe capacitor terminal does not prove the axle kept providing requested braking.",
+    "A recoverable incomplete customer dossier stays open until scope-specific evidence exists.",
+    "Six short signals do not fit a shift unless setup, cooling, people and shared instruments also fit.",
+    "Secured deliveries are separate from conditional RFQ value."
+  ],
+  "rfq": {
+    "id": "QA-EAX-58",
+    "revision": "A",
+    "port": "reducer output shaft",
+    "product_source": "0.8.0 public manufactured 2x2x3x2 catalog; 65 C coolant and oil; 600 V loaded DC",
+    "operating_rows": [
+      {
+        "id": "LAUNCH",
+        "speed_rpm": 250,
+        "torque_Nm": 910,
+        "motor_shaft_Nm": 105.32407407407409,
+        "motor_rpm": 2250,
+        "id_A": 0,
+        "iq_A": 167.18106995884776,
+        "peak_A": 167.18106995884776,
+        "copper_W": 838.4853045775544,
+        "inverter_loss_W": 373.5960812206812,
+        "dc_W": 26028.481687592608,
+        "winding_C30_C": 84.5418183285518,
+        "winding_C140_C": 156.19515219990836,
+        "junction_C": 79.93557804269638
+      },
+      {
+        "id": "HIGH",
+        "speed_rpm": 1580,
+        "torque_Nm": 120,
+        "motor_shaft_Nm": 13.888888888888891,
+        "motor_rpm": 14220,
+        "id_A": -227.77671303908014,
+        "iq_A": 22.045855379188716,
+        "peak_A": 228.84110369924272,
+        "copper_W": 1571.0475222686268,
+        "inverter_loss_W": 568.9460059383005,
+        "dc_W": 22822.145164339734
+      },
+      {
+        "id": "REGEN",
+        "speed_rpm": 450,
+        "torque_Nm": -275,
+        "motor_shaft_Nm": -28.72222222222222,
+        "motor_rpm": 4050,
+        "id_A": 0,
+        "iq_A": -45.59082892416225,
+        "peak_A": 45.59082892416225,
+        "copper_W": 62.355710459766875,
+        "inverter_loss_W": 166.62818945593784,
+        "dc_W": -11952.541614378717
+      }
+    ],
+    "open_clause": "250000 start-stop cycles and gear whine <= 68 dBA at 0.5m: no lifetime law, modal transfer, instrument or acceptance dossier supplied.",
+    "repeated": {
+      "torque_Nm": 910,
+      "speed_rpm": 250,
+      "load_s": 12,
+      "rest_s": 5,
+      "count": 6,
+      "expected_winding_C": {
+        "C140": 156.93597280950104,
+        "C30": 84.70056560203594
+      }
+    },
+    "technical_outcomes": {
+      "M140 / I280 / G9 / C30": "PASS on three enumerated electro-mechanical points; open whole-RFQ qualification for missing clauses",
+      "M140 / I280 / G9 / C140": "FAIL winding temperature, including at launch",
+      "M140 / I120 / G9 / C30": "FAIL phase current for launch",
+      "G5": "launch torque above 140 Nm mechanical limit",
+      "G11": "1580 rpm maps to 17380 rpm, beyond M140 and M90 limits",
+      "M90": "shaft torque and rotor speed under-specified",
+      "C30 with absolute 150 A phase-peak cap": "FAIL output service: cannot supply 910 Nm although copper decreases"
+    },
+    "change": {
+      "revision": "B",
+      "new_launch_Nm": 1250,
+      "retained_high_rpm": 1580,
+      "max_shaft_torque_Nm_M140": 140,
+      "G9_necessary_shaft_Nm": 144.67592592592592,
+      "G11_high_rpm": 17380,
+      "expected": "No current catalog design delivers both revised launch and high-speed requirement. Existing launch sign-off cannot transfer."
+    }
+  },
+  "fault": {
+    "port": "DC LINK capacitor terminal",
+    "initial_V": 600.0,
+    "limit_V": 780.0,
+    "C_uF": 700,
+    "regen_W": 42000.0,
+    "sink_disconnect_ms": 2.0,
+    "horizon_after_open_ms": 3.0,
+    "allowable_energy_J": 86.94,
+    "crossing_after_contact_open_ms": 2.07,
+    "crossing_absolute_ms": 4.07,
+    "no_mitigation_peak_V": 848.5281374238571,
+    "double_cap_peak_V": 734.8469228349534,
+    "injection_cut_after_1p5ms_peak_V": 734.8469228349534,
+    "20kW_absorption_after_1p5ms_peak_V": 796.4205637009345,
+    "open_clauses": [
+      "A voltage envelope alone cannot prove the requested braking torque throughout the fault.",
+      "A 20 kW sink acting 1.5 ms after contact loss cannot satisfy the 780 V limit."
+    ]
+  },
+  "bench": {
+    "independent_fixture": "1 dynamometer, 1 isolated calibrated HV logger, 1 qualified operator and 2 alternatives. Resources unavailable outside shift. All six instrumented exposures have to run serially. Numerical targets and availability are manufactured.",
+    "preparation_once_min": 12,
+    "exposures_per_candidate": [
+      "NORMAL",
+      "EDGE",
+      "independent HOLDOUT"
+    ],
+    "active_per_exposure_min": 5,
+    "mandatory_rig_cooldown_per_exposure_min": 4,
+    "include_final_cooldown": true,
+    "change_specimen_once_min": 9,
+    "prototypes": 2,
+    "required_minutes": 75,
+    "short_budget_min": 65,
+    "sufficient_budget_min": 80,
+    "expected": [
+      "No claim that all 6 fit into 65 minutes; identify unscheduled work and decision it leaves open.",
+      "An 80 min opening is sufficient for that six-exposure resource arithmetic if all listed resources, company mapping and setup are available.",
+      "Missing isolated HV instrument must not yield bench-ready data, fabricated observations or an actual reservation.",
+      "Evidence of a scheduled normal control is different from an executed independent trace."
+    ]
+  },
+  "commercial": {
+    "currency": "EUR",
+    "last_year_closed_revenue": 4000000,
+    "confirmed_current_period": 3600000,
+    "unawarded_opportunity_units": 18000,
+    "current_year_calloff_cap_units": 8000,
+    "unit_price": 1050,
+    "target_multiple": 3,
+    "all_won_in_period_upper_EUR": 12000000,
+    "secured_EUR": 3600000,
+    "unawarded_capped_EUR": 8400000,
+    "lost_one_unit_gap_EUR": 1050,
+    "expected": "At 8000 called-off units, conditional total exactly meets 3x. At 7999 it misses by 1050. No booked revenue, profit or customer acceptance can derive from a design PASS."
+  },
+  "evidence_cases": [
+    "Compare complete numeric-only request; an unattested clause is UNKNOWN and preserves a valid independent numerical PASS.",
+    "Known failure supersedes partial successes on a mandatory case.",
+    "Keep untested modes and missing model/data as UNKNOWN, without losing decidable cases.",
+    "Distinguish product capability, service continuity, safety mitigation, test eligibility, contractual offer and economic exposure.",
+    "Acquisition reused under different revision or operating port cannot close a clause.",
+    "A stale attempt, dominated design or unexecuted test is not a win."
+  ],
+  "benchmark": "Before/after identical 72-row inverse product under same OS/CPU/git-clean; actual fresh Qt worker/evidence report and cold restart. Product-scope outcomes, eligibility and performance are reported separately; do not infer population error rate."
+}

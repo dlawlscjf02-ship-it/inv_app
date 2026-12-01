@@ -8,7 +8,8 @@ from ..files import load_json_file
 from . import duty_workflow as flow
 from .decision_flows import current
 
-OPS = {"envelope", "duty-query", "duty-record", "duty-library", "duty-template"}
+OPS = {"envelope", "duty-query", "duty-record", "duty-library", "duty-template", "duty-decision",
+       "duty-repair", "duty-plan", "duty-apply", "duty-revalidate", "duty-brief"}
 
 
 def add(command):
@@ -27,6 +28,21 @@ def add(command):
     p.add_argument("design")
     p.add_argument("case", help="customer query or proposed test ID")
     p.add_argument("out")
+    p.add_argument("--csv-header", metavar="CSV", help="also create a blank acquisition CSV with channel names and units")
+    command("duty-decision", "show the joint customer decision, source requirements and qualifying specimens")
+    p = command("duty-brief", "write a printable offline engineering decision sheet for the latest saved duty result")
+    p.add_argument("out")
+    p = command("duty-repair", "search authorized design changes across the customer requirements")
+    p.add_argument("--policy", required=True, help="JSON with the target design and authorized engineering changes")
+    p.add_argument("--out", help="save as a new study")
+    p = command("duty-plan", "calculate physical acquisitions and test time under the supplied bench budget")
+    p.add_argument("--settings", required=True, help="JSON specifying the budget, setup and overhead, specimens and basis")
+    p.add_argument("--out", help="save as a new study")
+    p = command("duty-apply", "calculate a derived study from a verified repair, retaining the original RFQ and decisions")
+    p.add_argument("option_id")
+    p.add_argument("--out", required=True, help="path for a new study")
+    p = command("duty-revalidate", "recompute the linked source analyses and customer decision in a new study")
+    p.add_argument("--out", required=True, help="new study path, protecting the source and its recorded choices")
     p = command("duty-record", "import acquisition metadata and raw sensor CSV and re-evaluate the saved conditions")
     p.add_argument("metadata")
     p.add_argument("csv")
@@ -56,7 +72,37 @@ def handle(study, path, args):
     if task is None:
         raise InputValidationError("먼저 제품별 운전 가능 영역의 설계와 조건을 준비하세요.")
     body = task["input"]
-    if op == "duty-library":
+    if op == "duty-brief":
+        from .duty_review import brief_html
+        page = brief_html(study)
+        with Path(args.out).open("x", encoding="utf-8") as output:
+            output.write(page)
+        return {"file": args.out, "run_id": study.latest(kind)["id"]}
+    if op == "duty-decision":
+        # A legacy study is still readable. New decisions are issued by an explicit current-version run.
+        run = study.latest(kind)
+        if not run:
+            raise InputValidationError("고객 요구 전체 판정을 확인하려면 운전 영역을 먼저 계산하세요.")
+        return {"file": str(path), "run_id": run["id"], "changed_inputs": study.impact(run),
+                "decision": run["result"].get("decision"), "next_action": (run["result"].get("decision") or {}).get(
+                    "next_action", "저장한 이전 결과를 확인했습니다. 전체 판정은 현재 버전에서 다시 계산하세요.")}
+    if op in ("duty-apply", "duty-revalidate"):
+        dest = Path(args.out)
+        if path.resolve() == dest.resolve() or dest.exists():
+            raise InputValidationError("원본을 보존할 새 연구 파일 경로를 지정하세요.", field="out")
+        if op == "duty-revalidate":
+            derived = flow.revalidate(study)
+            run = derived.latest(kind)
+        else:
+            derived = flow.fork_repair(study, args.option_id)
+            run = derived.run(kind)
+        derived.save(dest, create=True)
+        return {"file": str(dest), "run_id": run["id"], "parent_run": (study.latest(kind) or {}).get("id"),
+                "option_id": getattr(args, "option_id", None), "decision": run["result"]["decision"]}
+    if op in ("duty-repair", "duty-plan"):
+        key, file = ("repair_policy", args.policy) if op == "duty-repair" else ("test_planning", args.settings)
+        body = {**body, key: load_json_file(file)}
+    elif op == "duty-library":
         library = Path(args.library).resolve()
         if library == path.resolve() or (args.out and library == Path(args.out).resolve()):
             raise InputValidationError("시험 라이브러리와 연구 파일은 서로 다른 경로를 지정하세요.")
@@ -85,13 +131,29 @@ def handle(study, path, args):
         row = next((r for r in result["designs"] if r["id"] == args.design), None)
         cases = [q for q in result["queries"] if q["id"] == args.case]
         cases.extend(t for t in result["next_tests"] if t["id"] == args.case and args.design in t["design_ids"])
+        cases.extend(t for t in result.get("test_plan", {}).get("cards", []) if t["id"] == args.case
+                     and args.design in t["design_ids"])
         if not row or len(cases) != 1:
             raise InputValidationError("등록된 설계와 고유한 고객 질의 또는 추천 시험 ID를 선택하세요.")
         design = next(d for d in body["designs"] if d["id"] == args.design)
         identity = {"assembly_revision": design.get("revision"), "control_revision": design["control"].get("revision")}
-        metadata = duty_evidence.capture_template(row["design_key"], cases[0]["condition"], identity=identity)
+        case = cases[0]
+        metadata = duty_evidence.capture_template(row["design_key"], case["condition"], identity=identity, port=case.get("port"))
+        if case.get("specimen_id"):
+            metadata["unit_id"] = case["specimen_id"]
+        csv_path = Path(args.csv_header) if args.csv_header else None
+        if csv_path and (csv_path.resolve() == Path(args.out).resolve() or csv_path.exists()):
+            raise InputValidationError("CSV 머리글을 저장할 새 경로를 지정하세요.", field="csv_header")
         save_new_json(metadata, args.out)
-        return {"metadata": args.out, "design": args.design, "case": args.case}
+        if csv_path:
+            try:
+                with csv_path.open("x", encoding="utf-8", newline="") as handle:
+                    handle.write(metadata["samples_csv"])
+            except OSError:
+                # save_new_json has just created this placeholder. All original user files remain intact.
+                Path(args.out).unlink()
+                raise
+        return {"metadata": args.out, "design": args.design, "case": args.case, "csv_header": args.csv_header}
     else:
         metadata = load_json_file(args.metadata)
         imported = duty_evidence.import_capture(body.get("evidence", {"captures": []}), metadata, Path(args.csv).read_bytes())
@@ -108,4 +170,8 @@ def handle(study, path, args):
         receipt["query"] = {"id": row["id"], "condition": row["condition"], "designs": [
             {"design": p["design_id"], "model": p["status"], "observed": p["evidence"]["observed_status"],
              "physical": p["evidence"]["status"], "limiter": p["limiter"]} for p in row["results"]]}
+    if op == "duty-repair":
+        receipt["repairs"] = result["repairs"]
+    if op == "duty-plan":
+        receipt["test_plan"] = result["test_plan"]
     return receipt

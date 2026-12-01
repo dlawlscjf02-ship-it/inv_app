@@ -278,8 +278,10 @@ class QueryInputs(QDialog):
 
 
 class DutyInputs(QDialog):
-    def __init__(self, parent, body):
+    def __init__(self, parent, body, *, focus=None, design=None):
         super().__init__(parent)
+        from .duty_planning_inputs import BenchSettings, SearchBounds
+
         self.setWindowTitle(tr("제품 운전 영역의 조건과 설계 제어", "Product operating conditions and controls"))
         self.resize(900, 550)
         self.body = copy.deepcopy(body)
@@ -337,17 +339,17 @@ class DutyInputs(QDialog):
         self.controls.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.controls.verticalHeader().hide()
         self.baseline = QComboBox()
-        for r, design in enumerate(self.body.get("designs", [])):
-            self.baseline.addItem(design["id"], design["id"])
+        for r, product in enumerate(self.body.get("designs", [])):
+            self.baseline.addItem(product["id"], product["id"])
             self.controls.insertRow(r)
-            control = design.get("control") or {}
+            control = product.get("control") or {}
             for col, value in enumerate(
                 (
-                    design["id"],
+                    product["id"],
                     control.get("revision"),
                     control.get("current_limit_A_peak"),
                     control.get("policy", "minimum_current"),
-                    design.get("revision"),
+                    product.get("revision"),
                 )
             ):
                 item = QTableWidgetItem("" if value is None else str(value))
@@ -363,6 +365,14 @@ class DutyInputs(QDialog):
         self.acceptance = QPushButton(tr("고객 계측 허용범위와 포트 편집", "Edit acceptance tolerances and port"))
         self.acceptance.clicked.connect(self.edit_acceptance)
         pf.addWidget(self.acceptance)
+        self.search = SearchBounds(body, design if focus == "search" else None)
+        self.planning = BenchSettings(body)
+        tabs.addTab(self.search, tr("허용할 설계·요구 변경", "Allowed design and requirement changes"))
+        tabs.addTab(self.planning, tr("실물 시험 시간·시편", "Bench time and test articles"))
+        self._initial_settings = (self.search.values(), self.planning.values())
+        self.focus = focus
+        if focus in ("search", "plan"):
+            tabs.setCurrentWidget(self.search if focus == "search" else self.planning)
         _widget(self, layout)
 
     def edit_acceptance(self):
@@ -457,4 +467,12 @@ class DutyInputs(QDialog):
         body.update(
             profiles=profiles, durations_s=durations, resolution_s=res, baseline_id=self.baseline.currentData()
         )
+        for i, (key, value, tab) in enumerate(
+            (("repair_policy", self.search.values(), "search"), ("test_planning", self.planning.values(), "plan"))
+        ):
+            if value != self._initial_settings[i] or self.focus == tab:
+                if value is None:
+                    body.pop(key, None)
+                else:
+                    body[key] = value
         self.body = body

@@ -190,8 +190,11 @@ def _protection(project, body):
     return result
 
 
-def compute(kind: str, body: dict, project: Project, *, previous_system=None, execution=None) -> dict:
+def compute(kind: str, body: dict, project: Project, *, previous_system=None, execution=None, duty_parent=None) -> dict:
     module = decision_module(kind)
+    if kind == "duty_envelope":
+        proof = execution if execution and "archived_version" in execution else None
+        return module.evaluate(body, project, parent=duty_parent, version_proof=proof)
     if kind == "inverse_design" and execution and "archived_version" in execution:
         return module.evaluate(body, project, version_proof=execution)
     if module:
@@ -255,8 +258,10 @@ def execute(kind: str, task: dict, project_doc: dict, previous_system=None, *, e
     project = Project.from_dict(project_doc)
     project_doc = project.to_dict()
     env = runtime()
+    task = dict(task)
+    duty_parent = task.pop("_duty_parent", None)
     result = jsonable(compute(kind, copy.deepcopy(task["input"]), project, previous_system=previous_system,
-                              execution=execution), arrays=True)
+                              execution=execution, duty_parent=duty_parent), arrays=True)
     binding = _binding(kind, task, project_doc, env)
     run = {"kind": kind, "task": copy.deepcopy(task), "binding": binding, "environment": dict(env),
            "project_ref": fingerprint(project_doc), "result": result}
@@ -315,6 +320,16 @@ class Study:
                 changes.extend(parent + "." + p for p in source_changes(task["input"], run))
         return changes
 
+    def _worker_task(self, kind, task):
+        detached = copy.deepcopy(task)
+        ref = task.get("sources", {}).get("inverse_design")
+        if kind == "duty_envelope" and ref:
+            from .duty_workflow import parent_context
+            parent = _single_run(self.runs, ref)
+            original_project = Project.from_dict(self.projects[parent["project_ref"]])
+            detached["_duty_parent"] = parent_context(parent, task["input"], original_project)
+        return detached
+
     def arguments(self, kind):
         if kind not in self.tasks:
             raise InputValidationError("분석 입력을 먼저 준비하세요.", field=kind)
@@ -329,7 +344,7 @@ class Study:
             if not any(r["kind"] == kind and r["result"]["plan_sha256"] == plan_id and
                        not r["task"]["input"].get("observations") for r in self.runs):
                 raise InputValidationError("관측을 반입하기 전에 같은 조건과 예측으로 시험 계획을 계산해 기록하세요.")
-        return kind, copy.deepcopy(self.tasks[kind]), self.project.to_dict()
+        return kind, self._worker_task(kind, self.tasks[kind]), self.project.to_dict()
 
     def add_run(self, run, project_doc, execution=None):
         if fingerprint(project_doc) != run["project_ref"]:
@@ -402,7 +417,8 @@ class Study:
 
     def replay(self, run_id, *, execution=None):
         original = _single_run(self.runs, run_id)
-        return execute(original["kind"], original["task"], self.projects[original["project_ref"]],
+        return execute(original["kind"], self._worker_task(original["kind"], original["task"]),
+                       self.projects[original["project_ref"]],
                        execution=execution)
 
     def current_choices(self, run_id):

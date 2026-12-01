@@ -1,0 +1,9 @@
+{
+  "design_id": "M140 / I280 / G9 / C30 · 155 A peak",
+  "current_A_peak": {
+    "min": 160,
+    "max": 245,
+    "step": 5,
+    "basis": "합성 제어 연구. I280 하드웨어에서 A peak 단위로 비교하는 후보 설정."
+  }
+}

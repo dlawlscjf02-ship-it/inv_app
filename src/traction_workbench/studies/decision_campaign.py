@@ -8,6 +8,7 @@ import json
 import math
 
 from ..errors import InputValidationError
+from . import campaign_controls as controls
 from ..extensions.protection import ov_peak_after_trigger
 
 SCHEMA = "twb-decision-campaign/1"
@@ -136,10 +137,13 @@ def _operating_point(conditions):
 
 
 def _validate_test(t, ids):
-    _obj(t, "id role cost_min conditions signal accept basis procedure predictions mapping", "tests")
+    _obj(t, "id role cost_min conditions signal accept basis procedure predictions mapping control_id", "tests")
     for k in ("id", "basis", "procedure"):
         _text(t.get(k), k)
     _check(t.get("role") in ROLES, "role", "Choose a normal control, challenge, or held-out case.")
+    if "control_id" in t:
+        _check(t["role"] != "normal", "control_id", "A normal control cannot depend on another control.")
+        _text(t["control_id"], "control_id")
     _check("cost_min" in t, "cost_min", "Supply a duration in minutes, or null if still unknown.")
     if t["cost_min"] is not None:
         _num(t["cost_min"], "cost_min", positive=True, integer=True)
@@ -152,7 +156,8 @@ def _validate_test(t, ids):
              "slew_bound_per_s basis", "signal")
     for k in ("quantity", "port", "unit", "time_origin", "basis"):
         _text(s.get(k), "signal." + k)
-    _check(s.get("statistic") in ("min", "max"), "statistic", "Declare a minimum or maximum on the recording window.")
+    allowed = ("min", "max", "range") if t["role"] == "normal" else ("min", "max")
+    _check(s.get("statistic") in allowed, "statistic", "Declare the minimum, maximum or normal full-window range.")
     _interval(s.get("window_s"), "window_s", strict=True)
     if s.get("max_gap_s") is not None:
         _num(s["max_gap_s"], "max_gap_s", positive=True)
@@ -192,7 +197,7 @@ def _rank(t):
     return split, apart
 
 
-def _schedule(tests, n, budget):
+def _legacy_schedule(tests, n, budget):
     """Fund a normal-control block, then a decision-changing block and a held-out block if jointly affordable."""
     normal = next(t for t in tests if t["role"] == "normal")
     challenge = [t for t in tests if t["role"] == "challenge"]
@@ -219,6 +224,12 @@ def _schedule(tests, n, budget):
             selected.append(t)
             remaining -= cost
     return selected
+
+
+def _placeholder(specimen_id, configuration):
+    if configuration.get("source_kind") in ("system", "bus_energy"):
+        return specimen_id == "model-" + _sha(_canonical(configuration))[:24]
+    return specimen_id in {"DEMO-WB-C500-A", "DEMO-WB-C1000-A", "SYN-Axle-A", "SYN-Axle-B"}
 
 
 def seal(body, project=None):
@@ -257,11 +268,12 @@ def seal(body, project=None):
     for t in tests:
         _validate_test(t, ids)
     _check(len({t["id"] for t in tests}) == len(tests), "tests", "Test IDs must be unique.")
-    _check(sum(t["role"] == "normal" for t in tests) == 1 and any(t["role"] == "challenge" for t in tests),
-           "tests", "Declare one normal control and a comparative challenge.")
+    _check(any(t["role"] == "normal" for t in tests) and any(t["role"] == "challenge" for t in tests),
+           "tests", "Declare a normal control for each measured path and a comparative challenge.")
     for held in (t for t in tests if t["role"] == "held_out"):
         _check(all(_operating_point(held["conditions"]) != _operating_point(t["conditions"])
-                   for t in tests if t["id"] != held["id"]),
+                   for t in tests if t["id"] != held["id"] and
+                   (t["role"] != "held_out" or controls.objective(t) == controls.objective(held))),
                "held_out", "A held-out operating condition must be distinct from the other planned cases.")
     gaps = []
     if budget is None:
@@ -275,28 +287,114 @@ def seal(body, project=None):
         for t in tests:
             if t["accept"] is None or t["signal"]["uncertainty_abs"] is None:
                 gaps.append(f'{t["id"]}의 허용 범위와 계측기 불확실도 근거를 입력하세요.')
-    selected = [] if gaps else _schedule(tests, len(candidates), budget)
-    cards = []
-    for t in selected:
-        for c in candidates:
-            card = {k: t[k] for k in ("role", "cost_min", "conditions", "signal", "accept", "basis", "procedure")}
-            card.update(id="card-" + _sha(_canonical([t["id"], c["id"]]))[:16], test_id=t["id"],
-                        candidate_id=c["id"], specimen_id=c["specimen_id"], configuration=c["configuration"],
-                        mapping=t.get("mapping"))
-            cards.append(card)
-    manifest = {k: v for k, v in body.items() if k not in ("observations", "plan_sha256")}
-    manifest.update(cards=cards, scheduled_tests=[t["id"] for t in selected])
-    if gaps:
-        manifest["planning_gaps"] = gaps
-    payload = _canonical(manifest)
+    control, control_gaps = controls.bindings(tests, _operating_point)
+    ready = [t for t in tests if t["cost_min"] is not None and (body["origin"] == "synthetic_replay" or
+             (t["accept"] is not None and t["signal"]["uncertainty_abs"] is not None))]
+    ready_ids = {t["id"] for t in ready}
+    usable = {t: n for t, n in control.items() if t in ready_ids and n in ready_ids}
+    funded = budget is not None and (body["origin"] == "synthetic_replay" or bool(body.get("budget_basis", "").strip()))
+    hardware_gap = body["origin"] == "bench" and any(_placeholder(c["specimen_id"], c["configuration"]) for c in candidates)
+    if hardware_gap:
+        control_gaps.append("실물 시험품의 일련번호를 현재 계산 모델의 임시 specimen_id 대신 등록하세요.")
+    selected = controls.schedule(ready, len(candidates), budget, usable, _rank) if funded and not hardware_gap else []
+
+    def manifest_for(selected, notes):
+        cards = []
+        for t in selected:
+            for c in candidates:
+                card = {k: t[k] for k in ("role", "cost_min", "conditions", "signal", "accept", "basis", "procedure")}
+                card.update(id="card-" + _sha(_canonical([t["id"], c["id"]]))[:16], test_id=t["id"],
+                            candidate_id=c["id"], specimen_id=c["specimen_id"], configuration=c["configuration"],
+                            mapping=t.get("mapping"))
+                if "control_id" in t:
+                    card["control_id"] = t["control_id"]
+                cards.append(card)
+        manifest = {k: v for k, v in body.items() if k not in ("observations", "plan_sha256")}
+        manifest.update(cards=cards, scheduled_tests=[t["id"] for t in selected])
+        if notes:
+            manifest["planning_gaps"] = notes
+        return _canonical(manifest)
+
+    payload = manifest_for(selected, gaps + control_gaps)
     digest = _sha(payload)
-    if "plan_sha256" in body:
+    if "plan_sha256" in body and body["plan_sha256"] != digest:
+        # Previously committed cards and observations keep the original budget and SHA.
+        # Their decisions still pass through today's path-specific control checks.
+        _check(sum(t["role"] == "normal" for t in tests) == 1 and all("control_id" not in t for t in tests),
+               "plan_sha256", "The sealed plan changed. Start a new campaign revision.")
+        original = [] if gaps else _legacy_schedule(tests, len(candidates), budget)
+        payload = manifest_for(original, gaps)
+        digest = _sha(payload)
         _check(body["plan_sha256"] == digest, "plan_sha256", "The sealed plan changed. Start a new campaign revision.")
     return {"schema": PLAN, "plan_sha256": digest, "manifest_json": payload}
 
 
+def _fault_window(o, card):
+    signal = card["signal"]
+    c = card["conditions"]
+    failures = c.get("faults", [])
+    sustained = c.get("battery_isolated") is True or isinstance(failures, list) and any(
+        isinstance(e, dict) and e.get("kind") == "battery_disconnect" for e in failures)
+    if signal["time_origin"] != "observed_contactor_opening":
+        if sustained:
+            return o, {}, ["The registered battery disconnection needs a window aligned to the witnessed opening."], None
+        return o, {}, [], None
+    event = o.get("reference_event")
+    if event is None:
+        return o, {}, ["Observe the physical contactor on the same time base."], None
+    _obj(event, "quantity unit signal_path time_s active basis complete_transitions", "reference_event")
+    _check(event.get("quantity") == "main_contactor_open" and event.get("unit") == "1", "reference_event",
+           "Identify the actual contactor position signal.")
+    _text(event.get("basis"), "reference_event.basis")
+    _check(_text(event.get("signal_path"), "reference_event.signal_path") != o["signal_path"], "reference_event",
+           "The response and contactor position need separate physical channels.")
+    if "complete_transitions" in event:
+        _check(type(event["complete_transitions"]) is bool, "complete_transitions", "Identify the transition logger.")
+    ts = _rows(event.get("time_s"), "reference_event.time_s")
+    state = _rows(event.get("active"), "reference_event.active")
+    _check(len(ts) == len(state) and all(x in (0, 1) and type(x) in (int, bool) for x in state),
+           "reference_event", "Expected one Boolean position per timestamp.")
+    for x in ts:
+        _num(x, "reference_event.time_s")
+    _check(all(a < b for a, b in zip(ts, ts[1:])), "reference_event", "Expected an increasing clock.")
+    clock = _num(o.get("time_error_s", 0), "time_error_s", nonnegative=True)
+    opening = next((i for i in range(1, len(ts)) if not state[i-1] and state[i]), None)
+    if opening is None or state[0]:
+        return o, {}, ["One observed closed-to-open contactor transition is required."], None
+    edge = [ts[opening-1], ts[opening]]
+    details = {"reference_event_bracket_s": edge}
+    if not edge[0] <= 0 <= edge[1] or max(map(abs, edge)) > clock:
+        return o, details, ["The physical transition does not locate zero within the stated clock uncertainty."], None
+    if not sustained:
+        return o, details, [], None
+    if event.get("complete_transitions") is not True:
+        return o, details, ["A registered disconnect needs a position log covering all transitions through the test."], None
+    end = ts[-1] - clock
+    close = next((i for i in range(opening+1, len(ts)) if not state[i]), None)
+    if close is not None:
+        end = min(end, math.nextafter(ts[close] - clock, -math.inf))
+    details["verified_open_until_s"] = end
+    if end >= signal["window_s"][1]:
+        return o, details, [], None
+    message = "Position evidence ends or the contactor recloses before the registered fault window is complete."
+    if "trace" not in o:
+        return o, details, [message], None  # a held peak has no timestamp locating it inside the valid prefix
+    trace = o["trace"]
+    _obj(trace, "time_s values", "trace")
+    time = _rows(trace.get("time_s"), "trace.time_s", empty=True)
+    values = _rows(trace.get("values"), "trace.values", empty=True)
+    _check(len(time) == len(values), "trace", "Timestamps and recorded values must have equal length.")
+    # Validate the source in full before restricting use to the witnessed physical state.
+    for t, v in zip(time, values):
+        _num(t, "trace.time_s")
+        _num(v, "trace.values")
+    _check(all(a < b for a, b in zip(time, time[1:])), "trace.time_s", "A strictly increasing clock is required.")
+    n = sum(t + clock <= end for t in time)
+    return {**o, "trace": {"time_s": time[:n], "values": values[:n]}}, details, [], message
+
+
 def _check_observation(o, card, plan_hash, origin, prediction_refs):
-    _obj(o, "schema plan_sha256 card_id candidate_id specimen_id test_id run_id origin source_ref source_revision "
+    _obj(o, "schema plan_sha256 card_id candidate_id specimen_id test_id run_id origin source_ref source_revision acquisition_ref "
          "signal_path conditions quantity port unit time_unit time_origin used_to_fit uncertainty_abs basis "
          "time_error_s clock_error_model reference_event conditions_basis trace measurement", "observation")
     _check(o.get("schema") == OBSERVATION and o.get("plan_sha256") == plan_hash, "observation", "Wrong plan or schema.")
@@ -311,6 +409,8 @@ def _check_observation(o, card, plan_hash, origin, prediction_refs):
            "conditions", "Executed setpoints differ from the planned operating point.")
     for k in ("run_id", "source_ref", "source_revision", "signal_path", "basis"):
         _text(o.get(k), k)
+    if "acquisition_ref" in o:
+        _text(o["acquisition_ref"], "acquisition_ref")
     if card["mapping"] and origin != "bench":
         m = card["mapping"]
         _check(o["source_revision"] == m["revision"] and o["signal_path"] == m["signal_path"], "mapping",
@@ -318,40 +418,23 @@ def _check_observation(o, card, plan_hash, origin, prediction_refs):
     _check(type(o.get("used_to_fit")) is bool, "used_to_fit", "Declare whether this acquisition fitted a prediction.")
     err = _num(o.get("uncertainty_abs"), "uncertainty_abs", nonnegative=True)
     _check(("trace" in o) != ("measurement" in o), "observation", "Supply one raw trace or a bounded measurement.")
-    bounds, details, issues = _observed_interval(o, s, err)
+    usable, event_details, event_issues, incomplete = _fault_window(o, card)
+    bounds, details, issues = _observed_interval(usable, s, err)
+    details.update(event_details)
+    issues.extend(event_issues)
+    if incomplete:
+        details.setdefault("coverage_issues", []).append(incomplete)
     for value in bounds:
         if value is not None:
             _num(value, "derived observation interval")
-    if origin != "synthetic_replay" and not str(o.get("conditions_basis") or "").strip():
+    if origin != "synthetic_replay" and not (isinstance(o.get("conditions_basis"), str) and o["conditions_basis"].strip()):
         issues.append("Identify the log or build record confirming actual hardware, setup and operating conditions.")
-    if s["time_origin"] == "observed_contactor_opening":
-        event = o.get("reference_event")
-        if event is None:
-            issues.append("The physical contactor opening must be observed on the same time base.")
-        else:
-            _obj(event, "quantity unit signal_path time_s active basis", "reference_event")
-            _check(event.get("quantity") == "main_contactor_open" and event.get("unit") == "1", "reference_event",
-                   "Identify the actual contactor position signal.")
-            _text(event.get("basis"), "reference_event.basis")
-            _check(_text(event.get("signal_path"), "reference_event.signal_path") != o["signal_path"], "reference_event",
-                   "The physical voltage and contactor status need separate channels.")
-            ts = _rows(event.get("time_s"), "reference_event.time_s")
-            state = _rows(event.get("active"), "reference_event.active")
-            _check(len(ts) == len(state) and all(x in (0, 1) and type(x) in (int, bool) for x in state),
-                   "reference_event", "Expected one Boolean position per timestamp.")
-            for x in ts:
-                _num(x, "reference_event.time_s")
-            _check(all(a < b for a, b in zip(ts, ts[1:])), "reference_event", "Expected an increasing clock.")
-            changes = [i for i in range(1, len(ts)) if state[i] != state[i-1]]
-            clock = _num(o.get("time_error_s", 0), "time_error_s", nonnegative=True)
-            if len(changes) != 1 or state[0] or not state[-1]:
-                issues.append("One observed closed-to-open contactor transition is required.")
-            else:
-                i = changes[0]
-                edge = [ts[i-1], ts[i]]
-                details["reference_event_bracket_s"] = edge
-                if not edge[0] <= 0 <= edge[1] or max(map(abs, edge)) > clock:
-                    issues.append("The contactor transition does not locate zero within the stated clock uncertainty.")
+    if card["mapping"] and origin == "bench":
+        m = card["mapping"]
+        if o["signal_path"] != m["signal_path"] or o["source_revision"] != m["revision"]:
+            issues.append("The acquired channel or instrument revision differs from the preregistered bench mapping.")
+    if origin == "bench" and _placeholder(card["specimen_id"], card["configuration"]):
+        issues.append("A model placeholder cannot identify the physical test article. Record the actual specimen.")
     if card["accept"] is None:
         issues.append("Define a normal-control acceptance interval from an independent material specification.")
     if o["used_to_fit"] or o["source_ref"] in prediction_refs:
@@ -360,16 +443,46 @@ def _check_observation(o, card, plan_hash, origin, prediction_refs):
         issues.append("Declare a sourced instrument uncertainty allowance before sealing the plan.")
     elif err > s["uncertainty_abs"]:
         issues.append("Observed uncertainty exceeds the instrument allowance fixed before testing.")
-    status = "UNKNOWN" if issues else _bound_status(bounds, card["accept"])
+    status = _bound_status(bounds, card["accept"])
+    if s["statistic"] == "range" and card["accept"] is not None:
+        a, b = card["accept"]
+        low, high = details["minimum_interval"], details["maximum_interval"]
+        if (a is not None and low[1] is not None and low[1] < a or
+                b is not None and high[0] is not None and high[0] > b):
+            status = "FAIL"
+    if status != "FAIL" and details.get("coverage_issues"):
+        issues.extend(details["coverage_issues"])
+    if issues:
+        status = "UNKNOWN"
     return {"card_id": card["id"], "test_id": card["test_id"], "candidate_id": card["candidate_id"],
             "specimen_id": card["specimen_id"], "role": card["role"], "origin": origin, "unit": s["unit"],
             "run_id": o["run_id"], "status": status, "observed_interval": bounds, "issues": issues,
-            "source_ref": o["source_ref"], "observation_sha256": _sha(_canonical(o)), **details}
+            "source_ref": o["source_ref"], "source_revision": o["source_revision"], "signal_path": o["signal_path"],
+            "acquisition_ref": o.get("acquisition_ref"),
+            "quantity": s["quantity"], "port": s["port"], "observation_sha256": _sha(_canonical(o)), **details}
 
 
 def _observed_interval(o, s, err):
     a, b = s["window_s"]
     issues = []
+    if s["statistic"] == "range":
+        if "measurement" in o:
+            m = _obj(o["measurement"], "minimum maximum method window_s statistic", "measurement")
+            _check(m.get("method") == "bounded_range" and m.get("statistic") == "range" and
+                   _interval(m.get("window_s"), "measurement.window_s", strict=True) == s["window_s"],
+                   "measurement", "The normal band needs both instrument-bounded extrema over the registered window.")
+            lo, hi = _interval([m.get("minimum"), m.get("maximum")], "measurement.range")
+            minimum, maximum = [lo-err, lo+err], [hi-err, hi+err]
+            details = {"method": "bounded_range", "coverage_complete": True}
+        else:
+            minimum, lower, lower_issues = _observed_interval(o, {**s, "statistic": "min"}, err)
+            maximum, upper, upper_issues = _observed_interval(o, {**s, "statistic": "max"}, err)
+            issues = list(dict.fromkeys(lower_issues + upper_issues))
+            details = {"method": "trace", "samples": upper["samples"], "coverage_complete": upper["coverage_complete"],
+                       "coverage_issues": upper.get("coverage_issues", []),
+                       "minimum_time_s": lower.get("extremum_time_s"), "maximum_time_s": upper.get("extremum_time_s")}
+        details.update(minimum_interval=minimum, maximum_interval=maximum)
+        return [minimum[0], maximum[1]], details, issues
     if "measurement" in o:
         m = _obj(o["measurement"], "value method window_s statistic", "measurement")
         v = _num(m.get("value"), "measurement.value")
@@ -396,17 +509,20 @@ def _observed_interval(o, s, err):
             _num(x, field)
     _check(all(t0 < t1 for t0, t1 in zip(t, t[1:])), "trace.time_s", "A strictly increasing clock is required.")
     inside = [(x, y) for x, y in zip(t, v) if a <= x - sync and x + sync <= b]
+    if not inside:
+        return [None, None], {"samples": 0, "coverage_complete": False}, ["No certain sample in the declared window."]
+    coverage = []
     if len(inside) < 2 or t[0] + sync > a or t[-1] - sync < b:
-        return [None, None], {"samples": len(inside)}, ["Insufficient sampled coverage of the entire declared window."]
+        coverage.append("Insufficient sampled coverage of the entire declared window.")
     ti = [x for x, _ in inside]
     gaps = [right - left for left, right in zip(ti, ti[1:])]
-    interior_gap = max(gaps) + (2 * sync if model == "per_sample" else 0.)
+    interior_gap = max(gaps, default=0.) + (2 * sync if model == "per_sample" else 0.)
     largest = max(ti[0] - a + sync, b - ti[-1] + sync, interior_gap)
     eps = 8 * max(math.ulp(abs(a)), math.ulp(abs(b)))
     if s.get("max_gap_s") is None:
-        issues.append("Declare a maximum acquisition gap for this trace before sealing.")
+        coverage.append("Declare a maximum acquisition gap for this trace before sealing.")
     elif largest > s["max_gap_s"] + eps:
-        issues.append("A sampling gap exceeds the declared acquisition spacing.")
+        coverage.append("A sampling gap exceeds the declared acquisition spacing.")
     radius = max(ti[0] - a + sync, b - ti[-1] + sync, interior_gap / 2)
     i, peak = (max if s["statistic"] == "max" else min)(inside, key=lambda p: p[1])
     slew = s.get("slew_bound_per_s")
@@ -425,11 +541,12 @@ def _observed_interval(o, s, err):
                 issues.append("Recorded changes contradict the declared slew bound and sensor uncertainty.")
                 break
     if s["statistic"] == "max":
-        bounds = [peak - err, None if slew is None else peak + err + slew * radius]
+        bounds = [peak - err, None if slew is None or coverage else peak + err + slew * radius]
     else:
-        bounds = [None if slew is None else peak - err - slew * radius, peak + err]
+        bounds = [None if slew is None or coverage else peak - err - slew * radius, peak + err]
     return bounds, {"samples": len(ti), "value": peak, "extremum_time_s": i, "max_gap_s": largest,
-                    "cover_radius_s": radius, "time_error_s": sync, "clock_error_model": model, "method": "trace"}, issues
+                    "cover_radius_s": radius, "time_error_s": sync, "clock_error_model": model, "method": "trace",
+                    "coverage_complete": not coverage, "coverage_issues": coverage}, issues
 
 
 def _read_evidence(body, manifest, digest):
@@ -437,6 +554,7 @@ def _read_evidence(body, manifest, digest):
     predictions = {p["source_ref"] for t in manifest["tests"] for p in t["predictions"]}
     by_candidate = {(t["id"], p["candidate_id"]): p for t in manifest["tests"] for p in t["predictions"]}
     evidence, runs, card_ids = [], set(), set()
+    acquisitions = {}
     for o in _rows(body.get("observations", []), "observations", empty=True):
         _check(isinstance(o, dict) and isinstance(o.get("card_id"), str) and o["card_id"] in lookup,
                "observation.card_id", "This card is outside the sealed, budgeted schedule.")
@@ -444,7 +562,7 @@ def _read_evidence(body, manifest, digest):
         row = _check_observation(o, card, digest, manifest["origin"], predictions)
         prediction = by_candidate.get((card["test_id"], card["candidate_id"]))
         row["prediction_check"] = "NO_COMPARABLE_EVIDENCE"
-        if prediction and not row["issues"]:
+        if prediction and not row["issues"] and row["observed_interval"] != [None, None]:
             a, b = row["observed_interval"]
             lo, hi = prediction["interval"]
             disjoint = a is not None and hi is not None and a > hi or b is not None and lo is not None and b < lo
@@ -456,6 +574,23 @@ def _read_evidence(body, manifest, digest):
         runs.add(row["run_id"])
         card_ids.add(row["card_id"])
         evidence.append(row)
+        locator = None
+        if o.get("acquisition_ref"):
+            # An immutable file + record/trigger locator can identify a channel independently of card labels.
+            locator = ("record", o["acquisition_ref"], o["signal_path"])
+        elif o["origin"] != "synthetic_replay" and "trace" in o:
+            # A generic source label and identical raw samples do not establish two independent acquisitions.
+            numeric_trace = {k: [float(x) for x in v] for k,v in o["trace"].items()}
+            locator = ("trace", o["source_ref"], o["signal_path"], _sha(_canonical(numeric_trace)))
+        if locator is not None:
+            acquisitions.setdefault(locator, []).append(row)
+    for rows in acquisitions.values():
+        if len(rows) > 1:
+            for row in rows:
+                row["status"] = "UNKNOWN"
+                row["prediction_check"] = "NO_COMPARABLE_EVIDENCE"
+                row["issues"].append("Cards share the same recorded channel. Supply separate acquisition references "
+                                     "(raw file and trigger/record index) for independently repeated trials.")
     return evidence
 
 
@@ -489,26 +624,16 @@ def evaluate(body, project=None):
     plan = seal(body, project)
     m = json.loads(plan["manifest_json"])
     evidence = _read_evidence(body, m, plan["plan_sha256"])
-    scheduled, rows = set(m["scheduled_tests"]), []
+    scheduled = set(m["scheduled_tests"])
     evidence_by_card = {e["card_id"]: e for e in evidence}
-    for candidate in m["candidates"]:
-        cards = [c for c in m["cards"] if c["candidate_id"] == candidate["id"]]
-        own = [evidence_by_card[c["id"]] for c in cards if c["id"] in evidence_by_card]
-        normal_ok = any(e["role"] == "normal" and e["status"] == "PASS" for e in own)
-        failed = [e["card_id"] for e in own if e["role"] != "normal" and e["status"] == "FAIL"]
-        covered = {e["role"] for e in own if e["status"] == "PASS"}
-        status = "EXCLUDED_AT_TESTED_POINT" if normal_ok and failed else "EVIDENCE_REQUIRED"
-        if normal_ok and set(ROLES) <= covered and len(own) == len(cards) and all(e["status"] == "PASS" for e in own):
-            status = "SUPPORTED_AT_TESTED_POINTS"
-        rows.append({"id": candidate["id"], "specimen_id": candidate["specimen_id"], "status": status,
-                     "normal_control_passed": normal_ok, "excluding_cards": failed if normal_ok else [],
-                     "outstanding_cards": [c["id"] for c in cards if c["id"] not in evidence_by_card]})
+    control, control_gaps = controls.bindings(m["tests"], _operating_point)
+    rows = controls.assess(m["candidates"], m["tests"], m["cards"], evidence, control)
     supported = [r["id"] for r in rows if r["status"] == "SUPPORTED_AT_TESTED_POINTS"]
     excluded = [r["id"] for r in rows if r["status"] == "EXCLUDED_AT_TESTED_POINT"]
     survivors = [r["id"] for r in rows if r["id"] not in excluded]
     chosen = (m["prior_choice"] if m["prior_choice"] in supported else
               survivors[0] if len(survivors) == 1 and survivors[0] in supported else None)
-    status = ("REVERSAL" if chosen and m["prior_choice"] in excluded else "SUPPORTED" if chosen else
+    status = ("REVERSAL" if chosen and m["prior_choice"] in excluded else "SUPPORTED" if chosen or (survivors and set(survivors) == set(supported)) else
               "ALL_EXCLUDED" if not survivors else "EVIDENCE_REQUIRED")
     tests = []
     for t in m["tests"]:
@@ -516,9 +641,10 @@ def evaluate(body, project=None):
         tests.append({"id": t["id"], "role": t["role"], "scheduled": t["id"] in scheduled,
                       "cost_min": None if t["cost_min"] is None else t["cost_min"] * len(rows), "opposite_limit_pairs": split,
                       "resolved_response_pairs": apart, "predictions": t["predictions"], "accept": t["accept"],
-                      "unit": t["signal"]["unit"], "port": t["signal"]["port"]})
+                      "unit": t["signal"]["unit"], "port": t["signal"]["port"], "quantity": t["signal"]["quantity"],
+                      "statistic": t["signal"]["statistic"], "control_test_id": control.get(t["id"])})
     used = sum(c["cost_min"] for c in m["cards"])
-    gaps = list(m.get("planning_gaps", []))
+    gaps = list(dict.fromkeys([*m.get("planning_gaps", []), *control_gaps]))
     if not gaps and not m["cards"]:
         gaps.append("모든 후보의 정상 대조군을 수행할 예산부터 확보하세요.")
     if not any(t["role"] == "held_out" for t in m["tests"]):
@@ -526,18 +652,36 @@ def evaluate(body, project=None):
     for t in m["tests"]:
         if t["id"] in scheduled and (t["accept"] is None or t["signal"]["uncertainty_abs"] is None):
             gaps.append(f'{t["id"]} 시험의 허용 범위와 계측 불확실도 근거를 입력하세요.')
-    unresolved = next((e for e in evidence if e["issues"] or e["role"] == "normal" and e["status"] != "PASS"), None)
-    outstanding = next((c for c in m["cards"] if c["id"] not in evidence_by_card), None)
+    for t in m["tests"]:
+        if t["role"] == "challenge" and not any(h["role"] == "held_out" and controls.objective(h) == controls.objective(t)
+                                                for h in m["tests"]):
+            gaps.append(f'{t["id"]} · {controls.describe(t)}의 같은 극값을 독립적으로 확인할 별도 운전점을 등록하세요.')
+    unverified = next(((r, p) for r in rows if r["id"] in survivors for p in r["unverified_controls"]
+                       if p["reason"] != "CONTROL_NOT_RUN"), None)
+    unresolved = next((e for e in evidence if e["candidate_id"] in survivors and
+                       (e["issues"] or e["role"] == "normal" and e["status"] != "PASS")), None)
+    outstanding = next((c for c in m["cards"] if c["candidate_id"] in survivors and c["id"] not in evidence_by_card), None)
+    unfunded = next((t for t in m["tests"] if t["role"] == "challenge" and t["id"] not in scheduled and
+                     any(t["id"] in r["pending_validation_for"] for r in rows if r["id"] in survivors)), None)
     if chosen:
         action = f'{chosen} 후보의 채택 근거와 적용한 시험 포트·운전 범위를 결정 문서에 남기세요.'
+    elif status == "SUPPORTED":
+        action = " · ".join(supported) + " 후보가 등록한 관측 기준을 충족합니다. 차이를 결정할 추가 기준이나 선택 이유를 기록하세요."
     elif status == "ALL_EXCLUDED":
         action = "제거된 후보별 관측 한계 위반을 열고 설계 변경 후 새 시험 개정을 등록하세요."
+    elif unverified:
+        r, v = unverified
+        action = (f'{r["id"]} · {v["test_id"]}의 {v["quantity"]} / {v["port"]} [{v["unit"]}] 측정 경로를 확인하세요. '
+                  "같은 시험품·신호 경로·계측 개정의 정상 대조를 검토하고 필요한 카드를 새 개정에 등록하세요.")
     elif unresolved:
         action = f'{unresolved["candidate_id"]} · {unresolved["test_id"]}의 계측 또는 정상 대조 조건을 재검토하세요.'
-    elif gaps:
-        action = gaps[0]
     elif outstanding:
         action = f'{outstanding["candidate_id"]} · {outstanding["test_id"]} 카드의 독립 관측을 수집하세요.'
+    elif gaps:
+        action = gaps[0]
+    elif unfunded:
+        action = (f'{unfunded["id"]} · {controls.describe(unfunded)}의 정상 대조·외란·독립 검증점을 '
+                  "다음 시험 예산에 편성하세요.")
     else:
         action = "미사용 검증점과 후보별 정상 대조군을 모두 수행할 예산을 확보해 새 개정을 등록하세요."
     return {"status": status, "summary": f'{m["origin"]} · {len(evidence)}/{len(m["cards"])} 시험 기록 · '
@@ -545,7 +689,7 @@ def evaluate(body, project=None):
             "next_action": action, "gaps": gaps,
             "plan": plan, "cards": m["cards"], "tests": tests, "candidates": rows, "evidence": evidence,
             "plan_sha256": plan["plan_sha256"], "prior_choice": m["prior_choice"], "selected": chosen,
-            "excluded": excluded, "origin": m["origin"], "budget_min": m["budget_min"], "scheduled_min": used,
+            "excluded": excluded, "supported": supported, "origin": m["origin"], "budget_min": m["budget_min"], "scheduled_min": used,
             "scope": "Independent observations of each named specimen at the scheduled ports and conditions. "
                      "Synthetic replay and detailed-model records retain their own evidence class."}
 
@@ -577,7 +721,7 @@ def _linked_test(ident, role, conditions, accept, duration_s, clock, predictions
             "procedure": ("Record an independent run at the same capacitor terminals, clock and operating point. "
                           "Keep the identified hardware configuration and raw channel provenance."),
             "signal": {"quantity": "dc_link_voltage", "port": "capacitor_dc_terminal", "unit": "V",
-                       "statistic": "max", "time_origin": clock, "window_s": [0., duration_s], "max_gap_s": None,
+                       "statistic": "range" if role == "normal" else "max", "time_origin": clock, "window_s": [0., duration_s], "max_gap_s": None,
                        "uncertainty_abs": None, "slew_bound_per_s": None,
                        "basis": "Supply instrument accuracy, time resolution and any physically justified slew bound."}}
 
@@ -676,11 +820,10 @@ def from_system(run, candidate_ids):
     ctl = copy.deepcopy(tests[0]["conditions"])
     ctl.update(faults=[], injection_ms=None)
     ctl["point_id"] = "normal"
-    voltage = ctl["initial_dc_V"]
-    acceptance = [voltage - f["match_voltage_V"], voltage + f["match_voltage_V"]]
-    normal = _linked_test("normal-control", "normal", ctl, acceptance, tests[0]["signal"]["window_s"][1],
-                          "start_of_normal_hold", [], "Proposed normal control using the declared voltage matching band. "
-                          "Measure an independent no-fault trajectory; the fault trace is not a normal prediction.")
+    normal = _linked_test("normal-control", "normal", ctl, None, tests[0]["signal"]["window_s"][1],
+                          "start_of_normal_hold", [], "Enter the healthy terminal-voltage band from the product or "
+                          "bench procedure. Record its minimum and maximum throughout the independent no-fault hold.")
+    gaps.append("Supply the sourced healthy voltage band for the entire normal hold.")
     if len(tests) < 2:
         gaps.append("Specify a separate held-out operating condition before supporting a candidate.")
     return _linked_body(run, candidates, tests, normal, gaps)

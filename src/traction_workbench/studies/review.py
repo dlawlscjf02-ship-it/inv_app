@@ -435,7 +435,7 @@ def html_report(study):
         comparison = _table(matrix["headers"], matrix["rows"]) if matrix.get("rows") else ""
         if kind == "duty_envelope":
             from .duty_review import html as duty_html
-            comparison += duty_html(run["result"])
+            comparison = duty_html(run["result"]) + comparison
         evidence_table = _table(["근거", "값"], rows)
         if "matrix" in v or "output_service" in run["result"]:
             # Keep every traceable field available online; a design review prints the decision and the physical witnesses.

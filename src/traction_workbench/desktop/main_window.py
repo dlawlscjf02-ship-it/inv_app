@@ -695,6 +695,11 @@ class MainWindow(QMainWindow):
     def _menus(self):
         mb = self.menuBar()
         m = mb.addMenu(tr("파일", "File"))
+        a = QAction(tr("파일 열기…", "Open file…"), self)
+        a.setShortcut(QKeySequence.Open)
+        a.setStatusTip(tr("연구, 프로젝트, 작업 공간 또는 요구 케이스 열기", "Open a study, project, workspace or requirement case"))
+        a.triggered.connect(lambda: self.open_file())
+        m.addAction(a)
         a = QAction(tr("작업 공간 열기…", "Open workspace…"), self)
         a.setShortcut(QKeySequence("Ctrl+Shift+O"))
         a.triggered.connect(lambda: self.open_workspace())
@@ -708,10 +713,6 @@ class MainWindow(QMainWindow):
         a.triggered.connect(lambda: self.save_workspace_as())
         m.addAction(a)
         m.addSeparator()
-        a = QAction(tr("case 파일 열기…", "Open case file…"), self)
-        a.setShortcut(QKeySequence.Open)
-        a.triggered.connect(self.open_case)
-        m.addAction(a)
         a = QAction(tr("프로젝트 열기…", "Open project…"), self)
         a.triggered.connect(lambda: self.open_project())
         m.addAction(a)
@@ -960,12 +961,17 @@ class MainWindow(QMainWindow):
         if ex:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(ex)))
 
-    def open_case(self, path: str | None = None):
+    def open_file(self, path: str | None = None):
         if not path:
-            path, _ = QFileDialog.getOpenFileName(self, tr("case 파일", "case file"), str(examples_dir() or ""), "JSON (*.json)")
+            path, _ = QFileDialog.getOpenFileName(self, tr("연구·프로젝트·작업 공간·요구 케이스 열기", "Open a study, project, workspace or requirement case"),
+                                                  "", tr("워크벤치 파일 (*.json)", "Workbench files (*.json)"))
         if not path:
             return
-        self.pages["study"].request_open(path, generic=True)
+        return self.pages["study"].request_open(path, generic=True)
+
+    def open_case(self, path: str | None = None):
+        """Retain the entry point used by earlier scripts and case-specific tools."""
+        return self.open_file(path)
 
     def page_guide_html(self) -> str:
         labels = {key: label for key, label, _cls in PAGES}
@@ -1120,10 +1126,14 @@ class MainWindow(QMainWindow):
             ws = WS.load(path)
             if not self._confirm_discard():
                 return False
-            problems = WS.apply(self, ws)
+            return self._install_workspace(path, ws)
         except (OSError, ValueError) as exc:
             error_box(self, tr("작업 공간 열기 실패", "workspace not opened"), str(exc))
             return False
+
+    def _install_workspace(self, path, ws):
+        from . import workspace as WS
+        problems = WS.apply(self, ws)
         self._ws_path, self._ws_saved = str(path), WS.content(WS.build(self, comparison=True))
         self._ws_discard = False
         self._refresh_title()

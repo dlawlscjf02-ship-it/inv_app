@@ -53,11 +53,8 @@ def main(argv=None) -> int:
     win = MainWindow()
     win.show()
     from PySide6.QtCore import QTimer
-    from .workspace import SUFFIX
-    if args.open_case and str(args.open_case).endswith(SUFFIX):
-        QTimer.singleShot(0, lambda: win.open_workspace(args.open_case))
-    elif args.open_case:
-        QTimer.singleShot(0, lambda: win.open_case(args.open_case))
+    if args.open_case:
+        QTimer.singleShot(0, lambda: win.open_file(args.open_case))
     else:
         QTimer.singleShot(0, win.offer_recovery)       # the last session's unsaved work, if any
     return app.exec()

@@ -33,6 +33,18 @@ jobs:
           pip install -e ".[gui,test]"
       - name: Independent fixture check (no production code)
         run: python verification/independent_fixture_check.py
+      - name: Independently specified customer RFQ, design repairs and bench resources
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          python verification/pe_design_audit.py engineering --out build/pe-design-audit/engineering.json
+          python verification/pe_design_audit.py decisions --out build/pe-design-audit/decisions.json
+      - name: Upload customer decision evidence and replayable studies
+        uses: actions/upload-artifact@v4
+        with:
+          name: pe-design-audit
+          path: build/pe-design-audit
+          if-no-files-found: error
       - name: Preregistered duty limits, thermal counterexamples and desktop handover
         env:
           QT_QPA_PLATFORM: offscreen
@@ -49,6 +61,7 @@ jobs:
       - name: Tests (golden, semantics, extensions, plot data, PDF report, desktop smoke)
         env:
           QT_QPA_PLATFORM: offscreen
+          OPENBLAS_NUM_THREADS: "1"
         run: python -m pytest -q
 
   mathworks:
@@ -75,7 +88,7 @@ jobs:
           twb mathworks export build/mathworks
           twb mathworks run build/mathworks --runtime octave
       - name: Transfer and registered test campaigns with the target side executed
-        run: python -m pytest -q tests/test_mathworks.py tests/test_decision_campaign.py
+        run: python -m pytest -q tests/test_mathworks.py tests/test_decision_campaign.py tests/test_campaign_controls.py
       - name: Upload the package and its report
         if: always()
         uses: actions/upload-artifact@v4

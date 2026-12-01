@@ -44,8 +44,18 @@ def selection(view):
     entry = view.entry()
     if not entry:
         return None
-    i, _, design, _ = entry
-    return (view.section.currentData(), i, design)
+    i, row, design, _ = entry
+    section = view.section.currentData()
+    if section in ("decision", "repairs", "test_plan", "test_questions", "source_rows"):
+        from .duty_selection import first_query
+
+        ids = {first_query(row)} if section == "decision" else set(row.get("query_ids", []))
+        points = view.run["result"]["queries"]
+        for j, question in enumerate(points):
+            if question["id"] in ids and any(p["design_id"] == design for p in question["results"]):
+                return ("queries", j, design)
+        return ("none", 0, design)
+    return (section, i, design)
 
 
 def _default(result):
@@ -61,6 +71,8 @@ def _axis(run, choice):
     if not choice:
         return None
     s, i, design = choice
+    if s not in res:
+        return None
     row = res[s][i]
     if s in ("cells", "queries", "next_tests"):
         return row["condition"], design

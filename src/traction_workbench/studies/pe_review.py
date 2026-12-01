@@ -120,8 +120,16 @@ def build(run):
             if limit is None or not ((band and limit < band[0] <= band[1]) or (witness is not None and witness > limit)):
                 raise InputValidationError("실제 한계 위반을 입증하는 구간 또는 독립 관측이 없습니다.")
     else:
-        observation = "선택 근거 · " + (result.get("selected") or "추가 시험 필요")
-        matrix["headers"] = ["시험", "후보", "예측", "관측", "허용 범위", "단위", "관측 판정", "편성 (분)"]
+        decision = result.get("selected")
+        if not decision and result["status"] == "ALL_EXCLUDED":
+            decision = "모든 후보에서 대조가 확인된 위반 관측"
+        elif not decision and result["status"] == "SUPPORTED":
+            decision = "복수 후보 지지 · " + " · ".join(result["supported"])
+        observation = "선택 근거 · " + (decision or "추가 시험 필요")
+        matrix["headers"] = ["시험", "후보", "예측", "관측", "허용 범위", "단위", "관측 판정", "계측 포트", "정상 대조", "편성 (분)"]
+        control_labels = {"PASS": "확인", "NO_MATCHING_CONTROL": "동일 경로 대조 없음",
+                          "CONTROL_NOT_RUN": "대조 미실행", "CONTROL_NOT_PASSED": "대조 미충족",
+                          "RECORDED_PATH_CHANGED": "계측 경로·개정 변경"}
         cards = {(c["test_id"], c["candidate_id"]): c for c in result["cards"]}
         observations = {e["card_id"]: e for e in result["evidence"]}
         for test in result["tests"]:
@@ -130,9 +138,16 @@ def build(run):
                 name = candidate["id"]
                 card = cards.get((test["id"], name), {})
                 measured = observations.get(card.get("id"), {})
+                if test["role"] == "normal":
+                    control = "정상 대조 시험"
+                else:
+                    test_id = measured.get("control_test_id") or test.get("control_test_id") or ""
+                    control = " · ".join(filter(None, (test_id, control_labels.get(measured.get("control_status"),
+                                           "관측 전" if not measured else "연결 기록 없음"))))
                 matrix["targets"].append(name)
                 matrix["rows"].append([test["id"], name, predictions.get(name), measured.get("observed_interval", "—"),
-                                       test["accept"], test["unit"], measured.get("status", "미실행"), card.get("cost_min", "미편성")])
+                                       test["accept"], test["unit"], measured.get("status", "미실행"), test["port"],
+                                       control, card.get("cost_min", "미편성")])
         for key, label in (("origin", "시험 자료 종류"), ("plan_sha256", "사전 등록 계획 SHA-256"),
                            ("prior_choice", "시험 전 선택"), ("selected", "시험 후 지지되는 후보"), ("excluded", "기각된 후보")):
             add(label, key)

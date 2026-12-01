@@ -29,6 +29,15 @@ def _tolerance(torque):
     return max(DEFAULT_SETTINGS.torque_residual_abs_Nm, abs(torque)*DEFAULT_SETTINGS.torque_residual_rel)
 
 
+def current_cap_check(peak, limit):
+    """The reported witness is the minimum-current operating policy at this output request."""
+    diff = limit - peak
+    tol = max(DEFAULT_SETTINGS.current_abs_tol_A, DEFAULT_SETTINGS.constraint_rel_tol * limit)
+    return _check('control.current', '최소전류 지령과 제어 상한', 'PASS' if diff >= -tol else 'FAIL',
+                  '지령이 제어 상한을 넘으면 요구 출력 토크를 보장할 수 없습니다.',
+                  actual=peak, limit=limit, unit='A peak', margin=diff)
+
+
 def _origin(catalog, parts, dc):
     cooling = parts[3].get('model') or {}
     declared = {catalog['origin'], dc.get('origin'), cooling.get('origin'),
@@ -133,6 +142,7 @@ def prepare(project, design):
 class DutyEvaluator:
     def __init__(self, parts, assembly, design_key, limit, origin):
         self.parts, self.design_key, self.limit, self.origin = parts, design_key, limit, origin
+        self.version_proof = None
         self.product = assembly[1] if assembly else None
         self.drive = drive_from_dict(self.product.data('drive')) if self.product else None
         self.reducer = reducer_from_dict(self.product.reducer()) if self.product else None
@@ -163,6 +173,9 @@ class DutyEvaluator:
         if magnet is not None:
             point['magnet_temp_C'] = magnet
         row = run_offer({**BASE_OFFER, 'lines': [point]}, self.product)['lines'][0]
+        if self.version_proof is not None:
+            from .inverse_design import _prove_static_version
+            _prove_static_version(row.get('evidence', {}).get('drive_record'), self.version_proof)
         return _line(point, row, row, self.product, self.parts)
 
     def _temperature_inputs(self, c):
@@ -181,11 +194,7 @@ class DutyEvaluator:
         checks = [dict(q, phase=name) for q in record['checks']]
         peak = m.get('witness_current_peak_A')
         if self.limit is not None and peak is not None:
-            diff = self.limit - peak
-            tol = max(DEFAULT_SETTINGS.current_abs_tol_A, DEFAULT_SETTINGS.constraint_rel_tol*self.limit)
-            checks.append({**_check('control.current', '최소전류 지령과 제어 상한', 'PASS' if diff >= -tol else 'FAIL',
-                                    '지령이 제어 상한을 넘으면 요구 출력 토크를 보장할 수 없습니다.',
-                                    actual=peak, limit=self.limit, unit='A peak', margin=diff), 'phase': name})
+            checks.append({**current_cap_check(peak, self.limit), 'phase': name})
         if dynamic:
             # At an as-yet unknown temperature, retain hardware/port facts; the coupled integration verifies DC,
             # current, control and delivered torque at each phase from its actual thermal state.

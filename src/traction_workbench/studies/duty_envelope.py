@@ -272,11 +272,11 @@ def _proposal(condition, rows, query_ids, acceptance):
             "kind": "opposite_model_verdicts" if split else "verify_temperature_margin"}
 
 
-def evaluate(body, project=None):
+def evaluate(body, project=None, *, parent=None, version_proof=None):
     from . import duty_evidence, duty_physics
 
     _object(body, ("schema", "designs", "profiles", "durations_s", "resolution_s", "queries", "evidence",
-                   "acceptance", "baseline_id", "source_rfq"), "duty_envelope")
+                   "acceptance", "baseline_id", "source_rfq", "repair_policy", "test_planning"), "duty_envelope")
     _require(body.get("schema") == SCHEMA, "schema", f"{SCHEMA} 형식이 필요합니다.")
     _require(isinstance(project, Project) and project.has("dc_source"), "project.dc_source", "활성 프로젝트의 실제 DC 전원 자료가 필요합니다.")
     designs = _named_rows(body.get("designs"), MAX_DESIGNS, "designs", minimum=2)
@@ -296,6 +296,8 @@ def evaluate(body, project=None):
     kernels, metadata = {}, []
     for d in designs:
         k = duty_physics.prepare(project, d)
+        if version_proof is not None:
+            k.version_proof = version_proof
         metadata.append(_design_info(d, k, project))
         kernels.setdefault(k.design_key, k)
     # The archive may suggest a new *duration*, never its disposition. Every alternative at that duration
@@ -428,6 +430,7 @@ def evaluate(body, project=None):
         tests.append(trial)
         if len(tests) >= MAX_PROPOSALS:
             break
+    from .duty_test_plan import build_plan, consolidate_comparisons, link_source_scope
     scope = ("감속기 출력축의 부호 있는 속도·토크와 지정한 DC 단자·냉각·유온 경계에서 통전 영토크 휴지를 포함한 "
              "유한 주기를 평가합니다. 각 표본에서 모델, 등록 기록, 적격 실측의 경계와 불일치를 표시합니다. "
              "획득·상실 수치는 서로 다른 표시 표본 수입니다. 점 사이와 탐색 범위 밖의 연속 운전능력은 추가 근거가 필요합니다.")
@@ -449,6 +452,7 @@ def evaluate(body, project=None):
     out = {"status": "COMPARED", "summary": f"후보 {len(designs)}개 · 표시한 운전 조건 {len(displays)}개 · 직접 질의 {len(exact)}개",
            "baseline_id": baseline, "scope": scope, "next_action": action, "designs": metadata, "cells": displays,
            "queries": exact, "boundaries": boundaries, "comparisons": summaries, "next_tests": tests,
+           "model_comparison_runs": consolidate_comparisons(tests),
            "stats": {"physics_evaluations": len(physics), "physics_cache_hits": hits, "base_samples_per_profile": len(holds),
                      "boundary_samples_by_profile": sample_counts,
                      "electrical_cache_hits": sum(info["hits"] for info in electric_caches),
@@ -458,4 +462,21 @@ def evaluate(body, project=None):
                      "max_spacing_s": max((b-a for a, b in zip(holds, holds[1:])), default=0.)}}
     if "source_rfq" in body:
         out["source_rfq"] = copy.deepcopy(body["source_rfq"])
+        if parent is not None:
+            out["source_rfq"]["lines"] = parent["lines"]
+    out["test_plan"] = build_plan(by_condition.values(), accept, designs=metadata,
+                                  options=body.get("test_planning"), max_cards=MAX_PROPOSALS)
+    from .duty_decision import build
+    from .duty_workflow import model_rows, repair_source_check
+    source_model = None
+    if parent is not None:
+        _require(content_sha256(project.sections["dc_source"]) == parent["dc_sha256"], "dc_source",
+                 "원본 RFQ의 전원 개정으로 다시 연결해야 합니다.")
+        source_model = {info["design_key"]: model_rows(parent, d) for d, info in zip(designs, metadata)}
+    out["decision"] = build(out, source_model=source_model)
+    link_source_scope(out["test_plan"], out["decision"]["scope"])
+    if "repair_policy" in body:
+        from . import duty_repair
+        out["repairs"] = duty_repair.evaluate(body, project, body["repair_policy"],
+                                              source_check=repair_source_check(parent, body))
     return out

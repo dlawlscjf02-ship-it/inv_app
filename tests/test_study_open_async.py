@@ -242,3 +242,47 @@ def test_replacement_queued_in_discard_confirmation_cannot_apply_an_older_file(w
     p.request_open(a)
     drain(lambda: p.file_path==str(b) and not window.runner.active)
     assert len(prompts)==2 and p.study.tasks["requirement"]["question"]=="new confirmation"
+
+
+def test_ctrl_o_recognises_renamed_workspace_and_rejects_unknown_document(window, tmp_path, monkeypatch):
+    """The same shortcut opens the four supported engineering documents by their contents."""
+    from PySide6.QtGui import QAction, QKeySequence
+    from traction_workbench.desktop import workspace
+    from pathlib import Path
+
+    action = next(a for a in window.findChildren(QAction) if a.shortcut() == QKeySequence.Open)
+    assert action.text() in ("파일 열기…", "Open file…")
+    opened, documents, errors = [], [], []
+    monkeypatch.setattr(QFileDialog, 'getOpenFileName', lambda _w, title, *_: (opened.append(title) or documents.pop(0), 'JSON'))
+    monkeypatch.setattr(widgets, 'error_box', lambda _w, _label, msg: errors.append(msg))
+    page = window.pages['study']
+    project = builtin_project().to_dict()
+    project['project']['id'] = 'OPEN-PROJECT'
+    project_file = tmp_path / '01.json'
+    project_file.write_text(json.dumps(project))
+    doc, _ = stored(tmp_path, '02')
+    ws = workspace.build(window)
+    ws['project']['project']['id'] = 'OPEN-WORKSPACE'
+    workspace_path = tmp_path / '03.json'
+    workspace.save(ws, workspace_path)
+    case_path = tmp_path / '04.json'
+    example = Path(__file__).resolve().parents[1] / 'examples' / 'cases' / 'req_ts_012_600V.json'
+    case_path.write_bytes(example.read_bytes())
+    verdict = window.pages['decision'].banner
+    bad = tmp_path / '05.json'
+    bad.write_text('{"schema":"unsupported/77"}')
+    documents.extend(str(p) for p in (project_file, doc, workspace_path, case_path, bad))
+    for path in (project_file, doc, workspace_path, case_path, bad):
+        action.trigger()
+        drain(lambda: not window.runner.active)
+        if path == project_file:
+            assert window.current_page() == 'project' and window.state.project.id == 'OPEN-PROJECT'
+        elif path == doc:
+            assert window.current_page() == 'study' and page.file_path == str(doc)
+        elif path == workspace_path:
+            assert window._ws_path == str(workspace_path) and window.state.project.id == 'OPEN-WORKSPACE'
+        elif path == case_path:
+            assert window.current_page() == 'decision' and verdict.big.text() in ('PASS','FAIL','UNKNOWN')
+        else:
+            assert window.state.project.id == 'OPEN-WORKSPACE' and window.current_page()=='decision' and errors
+    assert len(opened) == 5 and len(set(opened)) == 1 and ('작업 공간' in opened[0] or 'workspace' in opened[0])

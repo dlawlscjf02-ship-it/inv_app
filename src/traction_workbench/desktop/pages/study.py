@@ -149,6 +149,9 @@ class StudyPage(QWidget):
         self._generation = 0
         self.chart = None
         self._unsaved_notes = {}
+        self._derived_duty = None
+        self._stale_duty_sources = []
+        self._duty_disposition_for = None
         if win.state.project.origin == "synthetic":
             self.study.set_task(self.kind, example_input(self.kind), basis="합성 예제 조건")
             self.study.set_task("requirement", example_input("requirement"), basis="합성 예제 조건")
@@ -210,7 +213,8 @@ class StudyPage(QWidget):
         )
         more = QHBoxLayout()
         self.example_btn = _button(more, tr("예제 조건", "Example"), self.load_example)
-        self.charge_example = _button(more, tr("정차 충전 예제", "Charging example"), lambda: self.load_example("parked_charging"))
+        self.charge_example = _button(more, tr("정차 충전 예제", "Charging example"),
+                                      lambda: self.load_example('repair' if self.kind == 'duty_envelope' else 'parked_charging'))
         _button(more, tr("입력 전체", "Edit inputs"), lambda: editors.edit_json(self))
         form.addLayout(more)
         self.run_btn = primary_button(tr("현재 조건으로 계산", "Evaluate conditions"))
@@ -263,6 +267,7 @@ class StudyPage(QWidget):
         fl.addWidget(self.decision_table)
         self.duty_view = DutyView()
         self.duty_view.selected.connect(self._duty_point_changed)
+        self.duty_view.action_requested.connect(lambda action: self._perform(lambda: duty_actions.selected_action(self,action)))
         self.duty_view.plot_requested.connect(lambda: self.tabs.setCurrentWidget(self.graph_page))
         fl.addWidget(self.duty_view, 1)
         self.fault_point = QComboBox()
@@ -433,6 +438,9 @@ class StudyPage(QWidget):
         if self.kind == "bus_energy" and energy_mode:
             from ...studies.bus_energy import example
             body = example(energy_mode)
+        elif self.kind == 'duty_envelope' and energy_mode == 'repair':
+            from ...studies.duty_repair import example
+            body = example()
         else:
             body = example_input(self.kind)
         self.set_input(
@@ -494,6 +502,8 @@ class StudyPage(QWidget):
         self._perform(action)
 
     def _related_action(self):
+        if self.kind == 'duty_envelope' and self._derived_duty and self._derived_duty[:2] == (self.study,self._generation):
+            return self.request_open(self._derived_duty[2])
         action = {"offer": decision_actions.start_inverse, "protection": decision_actions.service,
                   "inverse_design": duty_actions.from_inverse,
                   "decision_campaign": decision_actions.import_observations}.get(self.kind)
@@ -654,6 +664,8 @@ class StudyPage(QWidget):
         self.win.show_page(key)
 
     def start(self):
+        if self.kind == 'duty_envelope' and self._stale_duty_sources:
+            return self._perform(lambda: duty_actions.derive_copy(self))
         try:
             kind, task, project = self.study.arguments(self.kind)
             if not task["question"].strip():
@@ -769,7 +781,8 @@ class StudyPage(QWidget):
         a, b, c, d = actions[self.kind]
         self.quick.setText(tr(a, c))
         self.secondary.setText(tr(b, d))
-        self.charge_example.setVisible(self.kind == "bus_energy")
+        self.charge_example.setVisible(self.kind in ('bus_energy','duty_envelope'))
+        self.charge_example.setText(tr('변경안 예제','Repair example') if self.kind == 'duty_envelope' else tr('정차 충전 예제','Charging example'))
         self.example_btn.setText(tr("구동 예제", "Drive example") if self.kind == "bus_energy" else tr("예제 조건", "Example"))
         self.to_tool.setText(tr("프로젝트 자료 열기", "Open project data") if self.kind in {"offer", "correlation", "system"} | DECISION_KINDS
                              else tr("전문 분석 화면 열기", "Open specialist analysis"))
@@ -789,11 +802,23 @@ class StudyPage(QWidget):
             self.transfer.setText(tr(*related[self.kind]))
         self.transfer.setEnabled(bool(body) if self.kind == "protection" else current_run)
         duty = self.kind == "duty_envelope"
+        self._stale_duty_sources = []
+        if duty and task.get('sources'):
+            self._stale_duty_sources = ([v for v in self._changes[run['id']] if v.split('.',1)[0] in task['sources']]
+                                        if run else self.study.source_changes(task,kind=self.kind))
+        self.run_btn.setText(tr('원 RFQ부터 다시 계산 · 별도 연구', 'Revalidate source RFQ in a new study') if self._stale_duty_sources
+                             else tr('현재 조건으로 계산','Evaluate conditions'))
+        if duty and self._derived_duty and self._derived_duty[:2] == (self.study,self._generation):
+            self.transfer.setText(tr('재검증한 연구 열기', 'Open revalidated study'))
+            self.transfer.show()
+            self.transfer.setEnabled(True)
         self.duty_measurements.setVisible(duty)
         self.duty_measurements.setEnabled(bool(duty and body))
         self.duty_menu.actions()[0].setEnabled(current_run)
         self.duty_menu.actions()[1].setEnabled(current_run)
         self.duty_view.setVisible(duty and run is not None)
+        self.disposition.setItemText(self.disposition.findData('adopt'),
+                                     tr('검토안 채택','Select for review') if duty else ACTIONS['adopt'])
         self.evidence.setVisible(not duty)
         self.details.setVisible(not duty)
         self.harness.setVisible(self.kind == "decision_campaign")
@@ -866,9 +891,19 @@ class StudyPage(QWidget):
                 self.target.setCurrentIndex(self.target.findData(keep))
             result = run["result"]
             if duty:
-                self.duty_view.set_run(run, self.target.currentData())
-                obs = tr("선택한 표본의 결과입니다. 점 사이와 표시 범위 밖은 추가 검증이 필요합니다.",
-                         "Results apply to selected samples. Intervening and out-of-range conditions need further evidence.")
+                joint = result.get('decision') or {}
+                recommendation = joint.get('recommendation', {})
+                preferred = recommendation.get('design_ids') or []
+                if self.duty_view.run is not run and not options and preferred and self.target.findData(preferred[0]) >= 0:
+                    self.target.setCurrentIndex(self.target.findData(preferred[0]))
+                self.duty_view.set_run(run, self.target.currentData(), current=not changes)
+                if joint:
+                    obs = tr('전체 질의', 'Customer duties') + f" {joint['query_count']} · " + tr('검토한 조립·제어', 'Product builds') + f" {len(joint['candidates'])} · " + tr('실측 공동 충족 후보', 'Jointly verified products') + f" {len(joint.get('physical_fit_ids',[]))}"
+                    if not changes:
+                        self.next_action.setText(recommendation.get('next_action') or joint.get('next_action') or v['next'])
+                else:
+                    obs = tr("저장된 표본의 결과입니다. 현재 조건으로 계산하면 전체 고객 조건의 후보·변경안·실물 시험을 검토할 수 있습니다.",
+                             "These are the recorded samples. Evaluate current inputs to review all customer duties, changes and bench tests.")
             elif self.kind in DECISION_KINDS:
                 matrix = v["matrix"]
                 if matrix["rows"]:
@@ -1032,6 +1067,15 @@ class StudyPage(QWidget):
             if self._shown is not None and self.duty_view.run is self._shown:
                 historical = self._changes.get(self._shown["id"])
                 self.headline.setText((tr("이전 결과 · ", "Historical · ") if historical else "") + self.duty_view.headline())
+                decision = self._shown['result'].get('decision')
+                selected = (self._shown['id'], design)
+                if decision and design and self._duty_disposition_for != selected:
+                    self._duty_disposition_for = selected
+                    choice = self.study.current_choices(self._shown['id']).get(design)
+                    rec = decision['recommendation']
+                    fit = rec['status'] in ('MODEL_SHORTLIST','MODEL_TIE','QUALIFIED_OPTION','QUALIFIED_TIE') and design in rec['design_ids']
+                    mode = choice['action'] if choice else 'adopt' if fit else 'defer'
+                    self.disposition.setCurrentIndex(self.disposition.findData(mode))
             if self.tabs.currentWidget() is self.graph_page:
                 self._tab_changed()
 
@@ -1333,16 +1377,32 @@ class StudyPage(QWidget):
         return study_open.request(self, path, generic=generic, confirm=confirm)
 
     def export_report(self, path=None):
+        brief = False
+        brief_run = self._shown
+        history_row = self.history.currentRow()
+        if self.tabs.currentIndex() == 2 and 0 <= history_row < len(self._history):
+            brief_run = self._history[history_row]
         if path is None:
-            path, _ = QFileDialog.getSaveFileName(
+            filters = ['HTML (*.html)', 'CSV (*.csv)']
+            brief_filter = tr('현재 고객 설계 결정 요약 · 인쇄용 HTML (*.html)', 'Current customer design decision · printable HTML (*.html)')
+            if brief_run is not self._shown:
+                brief_filter = tr('선택 이력의 고객 설계 결정 · 인쇄용 HTML (*.html)', 'Selected historic design decision · printable HTML (*.html)')
+            if brief_run and brief_run['kind'] == 'duty_envelope':
+                filters = [tr('전체 연구 이력 HTML (*.html)', 'Complete study history HTML (*.html)'), brief_filter,
+                           tr('전체 연구 이력 CSV (*.csv)', 'Complete study history CSV (*.csv)')]
+            path, selected = QFileDialog.getSaveFileName(
                 self,
                 tr("검토 자료 내보내기", "Export review"),
                 "study.html",
-                "HTML (*.html);;CSV (*.csv)",
+                ';;'.join(filters),
             )
+            brief = bool(brief_run and brief_run['kind'] == 'duty_envelope' and selected == brief_filter)
         if path:
-            if not self._export_path(path, {".csv", ".html"}):
+            if not self._export_path(path, {'.html'} if brief else {".csv", ".html"}):
                 return False
+            if brief:
+                from ...studies.duty_review import brief_html
+                return self._perform(lambda: write_file(path, brief_html(self.study, brief_run)))
             render = csv_report if Path(path).suffix.lower() == ".csv" else html_report
             return self._perform(lambda: write_file(path, render(self.study)))
 

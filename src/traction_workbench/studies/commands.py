@@ -145,11 +145,16 @@ def _static_references(result):
     for i, candidate in enumerate(result.get("candidates", [])):
         for j, row in enumerate(candidate["points"]):
             yield f"candidates[{i}].points[{j}].static_record_sha256", row.get("static_record_sha256")
+    for key in ("cells", "queries"):
+        for i, point in enumerate(result.get(key, [])):
+            for j, design in enumerate(point["results"]):
+                for k, phase in enumerate(design.get("phases", [])):
+                    yield f"{key}[{i}].results[{j}].phases[{k}].static_record_sha256", phase.get("static_record_sha256")
 
 
 def _replay(study, old):
     old_version = old["environment"].get("software")
-    if old["kind"] != "inverse_design" or not old_version or old_version == runtime()["software"]:
+    if old["kind"] not in ("inverse_design", "duty_envelope") or not old_version or old_version == runtime()["software"]:
         return study.replay(old["id"]), {}
     proof = {"archived_version": old_version, "digests": {}}
     run = study.replay(old["id"], execution=proof)
@@ -175,7 +180,7 @@ def _replay_differences(kind, before, after, archived_static_digests=None):
                 if (result.get(field) or {}).get("record_id") == expected}
 
     identity_fields = linked_ids(before) & linked_ids(after) if kind == "requirement" else set()
-    if kind == "inverse_design" and archived_static_digests:
+    if kind in ("inverse_design", "duty_envelope") and archived_static_digests:
         previous = dict(_static_references(before))
         for path, digest in _static_references(after):
             if digest in archived_static_digests and previous.get(path) == archived_static_digests[digest]:
@@ -293,6 +298,18 @@ def _handle(args):
         old = next(r for r in study.runs if r["id"] == run_id)
         new, static_digests = _replay(study, old)
         differences, identity = _replay_differences(old["kind"], old["result"], new["result"], static_digests)
+        added = []
+        if old["kind"] == "duty_envelope" and old["environment"]["software"] == "0.8.0":
+            # Report the new analyses explicitly. The old physical results, values and dispositions still have to match.
+            introduced = {k for k in ("decision", "test_plan", "model_comparison_runs")
+                          if k not in old["result"] and k in new["result"]}
+            old_lines = old["result"].get("source_rfq", {}).get("lines", [])
+            new_lines = new["result"].get("source_rfq", {}).get("lines", [])
+            for i, (a, b) in enumerate(zip(old_lines, new_lines)):
+                if a.get("id") == b.get("id") and "condition_sha256" not in a and "condition_sha256" in b:
+                    introduced.add(f"source_rfq.lines[{i}].condition_sha256")
+            added = [d for d in differences if d in introduced]
+            differences = [d for d in differences if d not in introduced]
         _show(
             {
                 "run": run_id,
@@ -300,6 +317,7 @@ def _handle(args):
                 "identical_record": old["id"] == new["id"],
                 "equal_observations": not differences,
                 "differences": differences,
+                "additional_analyses": added,
                 "identity_changes": identity,
                 "environment_changes": changed_paths(old["environment"], new["environment"]),
             }

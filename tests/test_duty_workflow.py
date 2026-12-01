@@ -18,6 +18,26 @@ WEAK = "M140 / I280 / G9 / C140"
 STRONG = "M140 / I280 / G9 / C30"
 
 
+def test_all_static_source_and_current_only_repair_do_not_require_inventing_a_hold_time():
+    s = Study(builtin_project())
+    catalog = inverse_design.example()
+    catalog["offer"]["lines"] = [q for q in catalog["offer"]["lines"] if q["scope"] == "static"]
+    s.set_task("inverse_design", catalog)
+    parent = s.run("inverse_design")
+    other = "M140 / I280 / G11 / C30"
+    body = duty_workflow.from_inverse(catalog, other, STRONG, alternative_limit_A=155)
+    assert not body["queries"]
+    body["repair_policy"] = {"design_id": body["designs"][1]["id"], "current_A_peak": {"min": 230, "max": 240, "step": 5}}
+    s.set_task("duty_envelope", body, sources={"inverse_design": parent["id"]})
+    out = s.run("duty_envelope")["result"]
+    assert out["decision"]["status"] == "NO_FEASIBLE_MODEL"
+    opt, = out["repairs"]["design_options"]
+    assert opt["change"]["to"] == 235 and opt["after"]["joint_status"] == "PASS"
+    derived = duty_workflow.fork_repair(s, opt["id"]).run("duty_envelope")["result"]["decision"]
+    assert derived["model_fit_ids"] == [opt["target_id"]] and not derived["query_model_fit_ids"]
+    assert not derived["physical_fit_ids"] and derived["query_count"] == 0
+
+
 def test_rfq_transfer_preserves_port_duration_and_parent_but_separates_exploration():
     study = Study(builtin_project())
     original = inverse_design.example()

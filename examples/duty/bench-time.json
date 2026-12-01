@@ -1,0 +1,11 @@
+{
+  "budget_min": 70,
+  "setup_min": 12,
+  "overhead_min_per_run": 4,
+  "changeover_min": 9,
+  "overhead_basis": "합성 시험소 시간표. 설비 첫 준비 12분, 각 시험의 기준온도 복원과 기록 준비 4분, 조립체 교체 9분.",
+  "specimens": {
+    "M140 / I280 / G9 / C140": "DEMO-W",
+    "M140 / I280 / G9 / C30 · 155 A peak": "DEMO-C"
+  }
+}

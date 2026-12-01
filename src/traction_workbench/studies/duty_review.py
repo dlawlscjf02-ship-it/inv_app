@@ -151,8 +151,8 @@ def html(result):
                 e = p["evidence"]
                 rows.append([cond, p["design_id"], STATUS[p["status"]], STATUS.get(e.get("observed_status"), "미확정"),
                              STATUS.get(e.get("status"), "미확정"), p["metrics"].get("winding_peak_C"), _limiting_constraint(p)])
-        sections.append("<h3>고객 운전 조건</h3>" + _table(
-            ["요구", "설계", "모델", "시험 기록", "실측 근거", "권선 (°C)", "지배 제약"], rows))
+        sections.append('<h3>고객 운전 조건</h3><div class="duty-query-results">' + _table(
+            ["요구", "설계", "모델", "시험 기록", "실측 근거", "권선 (°C)", "지배 제약"], rows) + "</div>")
     bounds = []
     for edge in result["boundaries"]:
         transitions = [f"{t['low_status']} → {t['high_status']} ({_period(t['low_s'], t['high_s'])})"

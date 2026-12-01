@@ -35,6 +35,8 @@ def app():
 @pytest.fixture
 def desk(app):
     win = MainWindow()
+    # Other desktop self-tests can leave the class in synchronous mode. Exercise this window's real worker.
+    win.runner.synchronous = False
     win.resize(1320, 860)
     win.show()
     win.show_page("study")

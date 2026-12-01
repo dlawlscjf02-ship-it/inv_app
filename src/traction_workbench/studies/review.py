@@ -479,5 +479,6 @@ article{margin:24px 0 40px}table{border-collapse:collapse;width:100%;font-size:9
 padding:5px 9px;border-bottom:1px solid #c9d4d8;overflow-wrap:anywhere}th{background:#eef4f4}pre,code{white-space:pre-wrap;
 overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}.stamp{color:#39545b;font-size:82%}
 table:has(th:nth-child(2):last-child){table-layout:fixed}table:has(th:nth-child(2):last-child) th:first-child{width:35%}
+.duty-query-results td:nth-child(6){white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 @media print{details{display:none!important}h2,h3,th{break-after:avoid}tr{break-inside:avoid}article{margin:10px 0 16px}th,td{padding:3px 5px}}
 </style><h1>설계 판단 기록</h1>""" + "".join(sections) + "</html>"

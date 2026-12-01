@@ -33,6 +33,19 @@ jobs:
           pip install -e ".[gui,test]"
       - name: Independent fixture check (no production code)
         run: python verification/independent_fixture_check.py
+      - name: Preregistered duty limits, thermal counterexamples and desktop handover
+        env:
+          QT_QPA_PLATFORM: offscreen
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          python verification/duty_envelope_check.py check verification/duty_preregistered.json build/operating-envelope/independent.json
+          python verification/duty_envelope_check.py desktop build/operating-envelope
+      - name: Upload reproducible product duty study and original charts
+        uses: actions/upload-artifact@v4
+        with:
+          name: operating-envelope-review
+          path: build/operating-envelope
+          if-no-files-found: error
       - name: Tests (golden, semantics, extensions, plot data, PDF report, desktop smoke)
         env:
           QT_QPA_PLATFORM: offscreen

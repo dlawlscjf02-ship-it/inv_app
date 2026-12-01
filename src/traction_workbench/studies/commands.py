@@ -115,6 +115,8 @@ def add_commands(sub):
     p.add_argument("out", help="output .html or .csv")
     p = command("offer", "export the current customer technical RFQ response as standalone HTML")
     p.add_argument("out", help="output .html")
+    from . import duty_commands
+    duty_commands.add(command)
 
 
 def _id(study, prefix):
@@ -208,13 +210,17 @@ def _handle(args):
         )
         return 0
     study = Study.load(path)
+    from . import duty_commands
+    if op in duty_commands.OPS:
+        _show(duty_commands.handle(study, path, args))
+        return 0
     if op in ("report", "offer", "plan", "materialize") and Path(args.out).resolve() == path.resolve():
         raise InputValidationError("연구 원본과 다른 보고서 파일을 선택하세요.", field="out")
     if getattr(args, "project", None):
         study.project = load_project(args.project)
     if op == "run":
         if args.input:
-            task = study.tasks.get(args.kind, {}) if args.kind in ("system", "inverse_design", "peak_evidence", "decision_campaign") else {}
+            task = study.tasks.get(args.kind, {}) if args.kind in ("system", "inverse_design", "peak_evidence", "decision_campaign", "duty_envelope") else {}
             study.set_task(args.kind, load_json_file(args.input), args.question, task.get("sources"), task.get("basis"))
         elif args.question:
             if args.kind not in study.tasks:

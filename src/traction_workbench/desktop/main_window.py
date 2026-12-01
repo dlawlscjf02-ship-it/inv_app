@@ -14,11 +14,11 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDia
 from .. import __version__
 from ..errors import InputValidationError
 from ..i18n import language, tr
-from ..io import load_json_file
 from ..project import ANALYSES, TASK_ANALYSIS, request_usage, short, stale_sections
 from . import theme
 from .pages.decision import DecisionPage
 from .pages.study import StudyPage
+from .pages import study_open
 from .pages.design import DesignPage
 from .pages.efficiency import EfficiencyPage
 from .pages.emi import EmiPage
@@ -128,7 +128,7 @@ PAGE_INFO = {
 
 
 # runner task -> page that shows it (safety-page analyses run inline and report through ``note_result``)
-TASK_PAGE = {"study": "study", "decision": "decision", "decision-env": "decision", "requirement_set": "requirement_set",
+TASK_PAGE = {"study": "study", study_open.KEY: "study", "decision": "decision", "decision-env": "decision", "requirement_set": "requirement_set",
              "explorer": "explorer", "trajectory": "trajectory",
              "performance": "performance", "design-sweep": "design", "design-dom": "design", "thermal": "thermal",
              "thermal_cycle": "thermal",
@@ -469,10 +469,15 @@ class MainWindow(QMainWindow):
         key = self.current_page()
         if key and self.page_tasks(key):
             self._run_action(key)
+        elif study_open.KEY in self.runner.active:
+            self.runner.cancel(study_open.KEY)  # File/Open also works before navigating to the study page.
 
     def _task_started_key(self, key: str, label: str):
         self._progress_msg = (key, f"{label} …")
         self._elapsed_timer.start()
+        if key == study_open.KEY:
+            self._refresh_run_action("study")
+            return
         analysis = TASK_ANALYSIS.get(key, key)
         self._projects_started[key] = (self.state.project, self.state.body(require_drive=False),
                                        self.state.example_inputs(analysis))
@@ -754,6 +759,8 @@ class MainWindow(QMainWindow):
 
     # ----------------------------------------------------------------- project identity of results (R2)
     def _on_result(self, key, args, res):
+        if key == study_open.KEY:
+            return
         if key == "decision-env":
             return   # the envelope inherits the displayed decision's case and provenance in DecisionPage
         if key in self._input_roots:
@@ -958,26 +965,7 @@ class MainWindow(QMainWindow):
             path, _ = QFileDialog.getOpenFileName(self, tr("case 파일", "case file"), str(examples_dir() or ""), "JSON (*.json)")
         if not path:
             return
-        try:
-            case = load_json_file(path)
-        except Exception as exc:  # noqa: BLE001
-            error_box(self, tr("case 파일 오류", "case file error"), str(exc))
-            return
-        if isinstance(case, dict) and case.get("schema") == "twb-engineering-study/1":
-            if self.pages["study"].open_study(path):
-                self.show_page("study")
-            return
-        if isinstance(case, dict) and case.get("schema") == "twb-project/1":
-            self.open_project(path)
-            self.show_page("project")
-            return
-        if self.page_unavailable("decision"):
-            self.show_page("decision")
-            return
-        page: DecisionPage = self.pages["decision"]
-        self.show_page("decision")
-        page.banner.set("NONE", tr(f"{Path(path).name} 평가 중…", f"evaluating {Path(path).name}…"))
-        page.start(Path(path).name, case, [])
+        self.pages["study"].request_open(path, generic=True)
 
     def page_guide_html(self) -> str:
         labels = {key: label for key, label, _cls in PAGES}

@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..errors import InputValidationError
 from .review import at_path, display, STATUS
 
-KINDS = {"inverse_design", "bus_energy", "peak_evidence", "decision_campaign"}
+KINDS = {"inverse_design", "bus_energy", "peak_evidence", "decision_campaign", "duty_envelope"}
 FIELDS = {
     "nominal_status": "계산 피크 판정", "nominal_peak_V": "계산한 피크 (V)", "limit_V": "고객 한계 (V)",
     "empirical_band_V": "관측 잔차를 적용한 구간 (V)", "conditional_band_V": "선언한 오차 경계에서의 구간 (V)",
@@ -31,6 +31,9 @@ FIELDS = {
 
 def build(run):
     kind, result = run["kind"], run["result"]
+    if kind == "duty_envelope":
+        from .duty_review import build as duty_view
+        return duty_view(result)
     rows = []
     observation = ""
     matrix = {"headers": [], "rows": [], "targets": []}
@@ -154,6 +157,8 @@ def build(run):
 
 def choices(run):
     r = run["result"]
+    if run["kind"] == "duty_envelope":
+        return [d["id"] for d in r["designs"]]
     if run["kind"] == "inverse_design":
         return [c["id"] for c in r["candidates"]]
     if run["kind"] == "bus_energy":

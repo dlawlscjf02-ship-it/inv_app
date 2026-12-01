@@ -132,7 +132,11 @@ def _parse(body):
             raise InputValidationError("각 부품 종류에 후보가 한 개 이상 필요합니다.", field=f"catalog.{plural}")
         ids = set()
         for c in cards:
-            _fields(c, {"id", "revision", "source"} | CARD_FIELDS[singular], f"catalog.{plural}")
+            _fields(c, {"id", "revision", "source", "origin", "qualified", "evidence"} | CARD_FIELDS[singular], f"catalog.{plural}")
+            if "qualified" in c and type(c["qualified"]) is not bool:
+                raise InputValidationError("부품 검증 여부는 true 또는 false여야 합니다.", field=f"catalog.{plural}.qualified")
+            if "origin" in c and c["origin"] not in ("synthetic", "measured", "supplier", "estimated", "fea"):
+                raise InputValidationError("부품 자료의 종류를 확인하세요.", field=f"catalog.{plural}.origin")
             key = c.get("id")
             if not isinstance(key, str) or not key.strip() or key in ids:
                 raise InputValidationError("부품마다 비어 있지 않은 고유 ID를 지정하세요.", field=f"catalog.{plural}")
@@ -307,12 +311,11 @@ def _static_offer(offer):
     return static
 
 
-def _thermal(point, line, product, parts):
+def thermal_assembly_checks(parts, duration, oil_C):
+    """Catalogue assembly, hold, oil and regulated coolant evidence shared with repeated-duty studies."""
     motor, inverter, gear, cooling = parts
-    duration = point.get("duration_s")
     seconds = math.inf if duration == "continuous" else None if duration is None else finite("duration_s", duration)
     checks = []
-    metrics = {}
     gear_duration = gear.get("rated_duration_s")
     if gear_duration == "continuous":
         gear_state = "PASS" if _recorded(gear) else "UNKNOWN"
@@ -327,7 +330,7 @@ def _thermal(point, line, product, parts):
     checks.append(_check("gear.hold", "감속기 출력축 유지 정격", gear_state if seconds is not None else "UNKNOWN",
                          "선택한 감속기의 명시 출력 토크·입력 속도·유온 범위에 적용하는 유지 정격",
                          actual=duration, limit=gear_duration, unit="s"))
-    checks.append(_rated("gear.oil_rating", "지속 정격의 유온 적용 범위", point.get("oil_temp_C"), gear.get("rated_oil_C"),
+    checks.append(_rated("gear.oil_rating", "지속 정격의 유온 적용 범위", oil_C, gear.get("rated_oil_C"),
                          "°C", gear, domain=True))
     gear_oil = cooling.get("gear_heat_path") == "independent_regulated_oil" and _recorded(cooling)
     checks.append(_check("cooling.gear_heat", "감속기 발열 경계", "PASS" if gear_oil else "UNKNOWN",
@@ -338,13 +341,13 @@ def _thermal(point, line, product, parts):
             or cooling_binding(motor, inverter, model) not in (cooling.get("bindings") or [])):
         checks.append(_check("cooling.binding", "냉각 모델의 부품 조합 적용", "UNKNOWN",
                              "해당 모터·인버터·냉각 모델 개정 조합의 열시험 또는 모델 검증 근거가 필요합니다."))
-        return checks, metrics
+        return checks, None
     if (not all(isinstance(model.get(k), str) and model[k].strip()
                 for k in ("model_id", "revision", "source", "origin", "validation_evidence", "uncertainty_basis"))
             or model.get("uncertainty_K") is None):
         checks.append(_check("cooling.qualification", "열 모델 검증과 온도 오차", "UNKNOWN",
                              "열 모델의 식별·개정·출처, 검증 근거와 온도 불확실성(K)을 명시하세요."))
-        return checks, metrics
+        return checks, None
     boundary = cooling.get("coolant_boundary")
     loop = model.get("coolant")
     valid_boundary = (boundary == "regulated_at_nodes" and not loop or
@@ -354,10 +357,20 @@ def _thermal(point, line, product, parts):
     if not valid_boundary or not flow_supported:
         checks.append(_check("cooling.reference", "냉각수 온도·유량 경계", "UNKNOWN",
                              "각 노드의 냉각수 온도 유지 근거 또는 유량과 부품 위치를 연결한 냉각 회로가 필요합니다."))
-        return checks, metrics
+        return checks, None
     checks.append(_check("cooling.reference", "냉각수 온도·유량 경계", "PASS",
                          "각 노드의 냉각수 온도를 입력값으로 유지합니다." if not loop else
                          "유량·앞단 부품 발열에 따른 각 냉각 회로 위치의 유체 온도를 계산합니다."))
+    return checks, model
+
+
+def _thermal(point, line, product, parts):
+    duration = point.get("duration_s")
+    checks, model = thermal_assembly_checks(parts, duration, point.get("oil_temp_C"))
+    metrics = {}
+    if model is None:
+        return checks, metrics
+    seconds = math.inf if duration == "continuous" else None if duration is None else finite("duration_s", duration)
     if (seconds is None or not point.get("initial_state") or point.get("coolant_temp_C") is None
             or line["metrics"].get("witness_motor_torque_Nm") is None):
         checks.append(_check("cooling.hold", "구동계 유지시간", "UNKNOWN",

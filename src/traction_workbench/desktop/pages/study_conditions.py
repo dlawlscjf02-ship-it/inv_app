@@ -216,6 +216,11 @@ def input_summary(kind, body):
         return tr(
             "입력이 비어 있습니다. 예제를 열거나 조건을 입력하세요.", "Open an example or enter the study conditions."
         )
+    if kind == "duty_envelope":
+        return (tr("비교 기준", "Reference") + f"  {body.get('baseline_id', '')}\n"
+                + tr("설계 · 운전점 · 고객 질의", "Designs · profiles · customer queries") +
+                f"  {len(body.get('designs', []))} / {len(body.get('profiles', []))} / {len(body.get('queries', []))}\n"
+                + tr("부하 지속시간 (s)", "Loaded durations (s)") + "  " + ", ".join(map(str, body.get("durations_s", [])[:8])))
     if kind == "inverse_design":
         rfq, cat = body.get("offer", {}), body.get("catalog", {})
         return (f"{rfq.get('rfq_id', '')} · {rfq.get('revision','')}\n" + tr("출력축 요구", "Output shaft requirements") +
@@ -333,7 +338,7 @@ def edit_json(page):
     inp.setMinimumSize(520, 340)
     form.addRow(tr("단위·조건·출처를 포함한 입력", "Inputs, units and sources"), inp)
     if dlg.exec() == QDialog.Accepted:
-        task = page.study.tasks.get(page.kind, {}) if page.kind in ("system", "inverse_design", "peak_evidence", "decision_campaign") else {}
+        task = page.study.tasks.get(page.kind, {}) if page.kind in ("system", "inverse_design", "peak_evidence", "decision_campaign", "duty_envelope") else {}
         page._perform(lambda: page.set_input(page.kind, parse_json(inp.toPlainText()), sources=task.get("sources"),
                                              basis=task.get("basis")))
 

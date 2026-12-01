@@ -40,6 +40,19 @@ _NAMES = {
     "accuracy_V": "전압 계측 오차 (V)", "time_error_ms": "시각 오차 (ms)", "budget_basis": "시험 비용·예산의 근거",
     "reference_dut_id": "기준 시험품 ID", "reference_in_scope": "기준 시험품의 적용 범위 포함 여부",
     "samples": "시계열 표본", "tests": "시험 조건", "cost_min": "후보 한 건의 시험 시간 (분)",
+    "acquisition_id": "원본 취득 식별자", "unit_id": "실제 시험품 식별자", "design_key": "대상 제품·제어 SHA-256",
+    "identity": "시험 구성과 개정", "assembly_revision": "조립체 개정", "control_revision": "제어 개정",
+    "sign_convention": "측정 포트 부호 규약", "condition": "운전 조건", "initial": "초기 열 상태",
+    "speed_rpm": "속도 (rpm)", "torque_Nm": "축 토크 (N·m)", "dc_V": "인버터 DC 단자 (V)",
+    "coolant_C": "냉각수 (°C)", "oil_C": "감속기 오일 (°C)", "cycles": "회수",
+    "load_s": "부하 지속시간 (s)", "rest_s": "반복 사이 영토크 휴지 (s)", "initial_C": "초기 온도 허용편차 (K)",
+    "transition_s": "상태 전환 허용시간 (s)", "setup_basis": "시험품 구성 및 장비 근거",
+    "initial_basis": "초기 열 상태 관측 근거", "load_basis": "실제 부하 인가 근거", "clock_basis": "시각 원점과 동기 근거",
+    "metrology": "계측 교정과 오차 한계", "qualified": "명시한 계측 근거 확인",
+    "interpolation_source": "표본 간 불확도 상계의 출처", "time_error_s": "시각 오차 (s)", "max_gap_s": "최대 표본 간격 (s)",
+    "channels": "측정 채널과 적용 범위", "error": "절대 계측 오차 (채널 단위)",
+    "interpolation_error": "표본 간 절대 오차 한계 (채널 단위)", "linear_range": "센서 선형 범위 [최소, 최대]",
+    "measurement_of": "측정한 실제 위치", "method": "측정 방법",
 }
 
 
@@ -142,6 +155,8 @@ class DecisionInputs(QDialog):
         def populate(parent, path, value):
             key = path[-1] if path else self.windowTitle()
             label = field_label(key)
+            if len(path) == 1 and "transition_s" in self.body and key in ("speed_rpm", "torque_Nm", "dc_V", "coolant_C", "oil_C"):
+                label += tr(" 허용 편차", " tolerance")
             group = isinstance(value, (list, dict))
             if isinstance(key, int) and isinstance(value, dict):
                 label += "   " + str(next((value[k] for k in ("name", "id", "line_id", "case_id", "source") if value.get(k)), ""))
@@ -153,12 +168,21 @@ class DecisionInputs(QDialog):
             item.setToolTip(0, " / ".join(map(str, path)))
             if not group:
                 item.setFlags(item.flags() | Qt.ItemIsEditable)
-                if key == "role":
+                if key == "role" and "metrology" in self.body:
+                    choices = ["calibration", "validation"]
+                elif key == "role":
                     choices = ["normal", "challenge", "held_out"] if "tests" in path else ["fit", "holdout"]
                 elif key == "origin":
-                    choices = (["bench", "detailed_model", "synthetic_replay"] if self.body.get("schema") == "twb-decision-campaign/1" else
+                    choices = (["synthetic", "measured", "company_model", "estimated"] if "metrology" in self.body else
+                               ["customer", "engineering", "approved", "supplier", "product", "measured", "mixed", "synthetic"]
+                               if "transition_s" in self.body and "port" in self.body else
+                               ["bench", "detailed_model", "synthetic_replay"] if self.body.get("schema") == "twb-decision-campaign/1" else
                                ["synthetic", "measured", "supplier", "estimated", "fea"] if "catalog" in path else
                                ["synthetic", "measured", "external_model", "supplier", "analysis", "estimated", "mixed"])
+                elif key == "method" and "metrology" in path:
+                    choices = ["direct", "calibrated_indirect"]
+                elif key == "measurement_of" and "metrology" in path:
+                    choices = ["winding", "junction"]
                 elif key == "slew_method" or key == "method" and "bounds" in path:
                     choices = ["absolute_bound"]
                 elif key == "event_channel":

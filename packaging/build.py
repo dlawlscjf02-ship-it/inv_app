@@ -115,11 +115,36 @@ def verify_fault_coverage(cli: Path, run, work: Path) -> dict:
             "execution": receipt, "replay": replay, "debounce_boundary": edge, "sensor_pulses": pulses}
 
 
+def verify_duty_library(study, path, sample, work):
+    """Receive original traces, check two new RFQs and transfer evidence into a second study."""
+    for design in ("C30", "C140"):
+        study("duty-record", str(path), str(sample / f"{design}-35s.json"), str(sample / f"{design}-35s.csv"))
+    library = work / "team.twb-duty-library.json"
+    stored = json.loads(study("duty-library", str(path), "save", str(library)))
+    second = work / "next-rfq.twb-study.json"
+    study("new", str(second), "--example", "duty_envelope")
+    study("duty-library", str(second), "attach", str(library))
+    observed = {}
+    for seconds in (30, 40):
+        query = json.loads(study("duty-query", str(second), f"RFQ-{seconds}", "--condition",
+                                 str(sample / f"rfq-{seconds}s.json")))
+        rows = {d["design"]: d for d in query["query"]["designs"]}
+        expected = "PASS" if seconds == 30 else "UNKNOWN"
+        if (rows["C30"]["observed"] != expected or rows["C140"]["observed"] != "FAIL"
+                or rows["C30"]["model"] != "PASS" or any(r["physical"] != "UNKNOWN" for r in rows.values())):
+            raise RuntimeError(f"The acquisition library gave inconsistent evidence at {seconds} s: {rows}")
+        observed[seconds] = rows
+    replay = json.loads(study("replay", str(second), query["run_id"]))
+    if stored["captures"] != 2 or not replay["identical_record"]:
+        raise RuntimeError("The second product study could not reproduce the transferred evidence")
+    return {"library": stored["sha256"], "capture_count": stored["captures"], "queries": observed, "replay": replay}
+
+
 def verify_pe_decisions(cli: Path, out: Path, env: dict) -> None:
     """Make the distributed executable solve and reopen the PE catalogue, bus, evidence and test-card examples."""
     with tempfile.TemporaryDirectory(dir=out) as name:
         path = Path(name) / "pe.twb-study.json"
-        kinds = ("inverse_design", "bus_energy", "peak_evidence", "decision_campaign")
+        kinds = ("inverse_design", "bus_energy", "peak_evidence", "decision_campaign", "duty_envelope")
         def study(*args):
             return subprocess.run([str(cli), "study", *args], cwd=name, env=env, check=True, stdout=subprocess.PIPE).stdout
         study("new", str(path), *(arg for kind in kinds for arg in ("--example", kind)))
@@ -138,6 +163,8 @@ def verify_pe_decisions(cli: Path, out: Path, env: dict) -> None:
             replay = json.loads(study("replay", str(path), record["id"]))
             if not replay["identical_record"]:
                 raise RuntimeError("The installed executable could not replay " + record["kind"])
+        duty = verify_duty_library(study, path, cli.parent / "_internal" / "examples" / "duty", Path(name))
+        (out / "duty-envelope.json").write_text(json.dumps(duty, indent=2, ensure_ascii=False), encoding="utf-8")
         (out / "pe-decisions.json").write_text(json.dumps({k: r["id"] for k, r in runs.items()}, indent=2), encoding="utf-8")
 
 

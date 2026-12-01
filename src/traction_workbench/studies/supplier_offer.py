@@ -657,6 +657,13 @@ def _mechanical_line(row, boundary, body, drive, limits, reducer, converter, rat
     _offer_limits(row, pmax - output - lv_output, min(etas) if None not in etas else None)
 
 
+def wording_checks(spec, boundary):
+    """Use the original RFQ wording checks before transferring a structured point to another study."""
+    row = _Line(spec)
+    _text_input(row, boundary)
+    return row.checks
+
+
 def _text_input(row, boundary):
     """Surface common unsupported promises and unambiguous contradictions; preserve the original RFQ wording."""
     text = row.raw.get("text", "")

@@ -30,9 +30,21 @@ def _unique_keys(pairs):
     return obj
 
 
-def parse_json(text: str) -> dict:
+def parse_json(text: str, *, checkpoint=None) -> dict:
+    number_hooks = {"parse_float": _finite_float}
+    if checkpoint is not None:
+        count = 0
+        def number(convert):
+            def read(token):
+                nonlocal count
+                count += 1
+                if count % 4096 == 0:
+                    checkpoint()
+                return convert(token)
+            return read
+        number_hooks = {"parse_float": number(_finite_float), "parse_int": number(int)}
     try:
-        return json.loads(text, parse_constant=_reject_constant, parse_float=_finite_float, object_pairs_hook=_unique_keys)
+        return json.loads(text, parse_constant=_reject_constant, object_pairs_hook=_unique_keys, **number_hooks)
     except json.JSONDecodeError as exc:
         raise InputValidationError(f"invalid JSON: {exc}", field="json") from None
 

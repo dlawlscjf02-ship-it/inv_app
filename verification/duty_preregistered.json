@@ -1,0 +1,264 @@
+{
+  "schema": "independent-envelope-preregistration/1",
+  "sealed_utc": "2026-12-01T00:11:30.695407+00:00",
+  "original_software": "0.7.0",
+  "original_revision": "16135360d697865f5ffaf177198b1bf7f861644a",
+  "origin": "Manufactured quantities; no OEM requirement, customer test, supplier limit, calibrated instrument or hardware involved.",
+  "hypothesis": "Same product, operating coordinate, control mode and duty may be integrated; changing revision, thermal condition or exposure invalidates transfer until covered. A repeated count must carry the preceding thermal state.",
+  "fixture": {
+    "product": "QA-AX-01",
+    "hardware_revision": "HW-A",
+    "control_revision": "SW-A",
+    "cooling_revision": "CO-A",
+    "operation": "one signed current at fixed mechanical speed; rest has zero declared heat",
+    "R_K_per_W": 0.1,
+    "tau_s": 20.0,
+    "loss_W_per_A2": 0.08,
+    "loss_offset_W": 0,
+    "temperature_limit_C": 95.0
+  },
+  "indipendent_oracle": "a=exp(-on/tau), b=exp(-rest/tau); pulse j ends at Tc+(T0-Tc)*a*(a*b)^(j-1)+R*P*(1-a)*(1-(a*b)^j)/(1-a*b). Check all ends and the initial state; for one stage and constant nonnegative power each phase is monotone.",
+  "cases": [
+    {
+      "id": "COLD-1",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 3,
+      "repetitions": 1,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        81.47754722298933
+      ],
+      "highest_C": 81.47754722298933,
+      "model_thermal_decision": "PASS"
+    },
+    {
+      "id": "COLD-2-SHORT",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 3,
+      "repetitions": 2,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        81.47754722298933,
+        97.91026781354635
+      ],
+      "highest_C": 97.91026781354635,
+      "model_thermal_decision": "FAIL"
+    },
+    {
+      "id": "COLD-3-SHORT",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 3,
+      "repetitions": 3,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        81.47754722298933,
+        97.91026781354635,
+        106.48890019854043
+      ],
+      "highest_C": 106.48890019854043,
+      "model_thermal_decision": "FAIL"
+    },
+    {
+      "id": "COLD-2-20S",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 20,
+      "repetitions": 2,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        81.47754722298933,
+        88.5011373759347
+      ],
+      "highest_C": 88.5011373759347,
+      "model_thermal_decision": "PASS"
+    },
+    {
+      "id": "COLD-6-20S",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 20,
+      "repetitions": 6,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        81.47754722298933,
+        88.5011373759347,
+        90.06831217157834,
+        90.41799613471088,
+        90.49602117340599,
+        90.51343091278561
+      ],
+      "highest_C": 90.51343091278561,
+      "model_thermal_decision": "PASS"
+    },
+    {
+      "id": "COLD-2-ZERO",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 0,
+      "repetitions": 2,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        81.47754722298933,
+        100.56964470628462
+      ],
+      "highest_C": 100.56964470628462,
+      "model_thermal_decision": "FAIL"
+    },
+    {
+      "id": "HOT-INITIAL",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 3,
+      "repetitions": 1,
+      "coolant_C": 50,
+      "initial_C": 75,
+      "pulse_end_C": [
+        96.64081371580517
+      ],
+      "highest_C": 96.64081371580517,
+      "model_thermal_decision": "FAIL"
+    },
+    {
+      "id": "HOT-COOLANT",
+      "load_A": 100,
+      "on_s": 10,
+      "rest_s": 3,
+      "repetitions": 1,
+      "coolant_C": 65,
+      "initial_C": 65,
+      "pulse_end_C": [
+        96.47754722298933
+      ],
+      "highest_C": 96.47754722298933,
+      "model_thermal_decision": "FAIL"
+    },
+    {
+      "id": "COOLER-LEVEL",
+      "load_A": 80,
+      "on_s": 10,
+      "rest_s": 3,
+      "repetitions": 3,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        70.14563022271317,
+        80.66257140066966,
+        86.15289612706587
+      ],
+      "highest_C": 86.15289612706587,
+      "model_thermal_decision": "PASS"
+    },
+    {
+      "id": "CONDENSED-20S",
+      "load_A": 100,
+      "on_s": 20,
+      "rest_s": 0,
+      "repetitions": 1,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        100.5696447062846
+      ],
+      "highest_C": 100.5696447062846,
+      "model_thermal_decision": "FAIL"
+    },
+    {
+      "id": "EMPTY-LOAD",
+      "load_A": 0,
+      "on_s": 10,
+      "rest_s": 3,
+      "repetitions": 3,
+      "coolant_C": 50,
+      "initial_C": 50,
+      "pulse_end_C": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "highest_C": 50,
+      "model_thermal_decision": "PASS"
+    }
+  ],
+  "boundaries": {
+    "single_cold_ampere_limit_at_10s": 119.5654808641252,
+    "single_cold_time_at_100A_s": 16.53357146368936,
+    "minimum_rest_after_first_100A_10s_for_second_s": 6.898460650565137,
+    "minimum_rest_to_repeat_indefinitely_s": 14.04622034383767,
+    "exposure_boundary_test_s": [
+      6.888460650565137,
+      6.908460650565137
+    ],
+    "boundary_policy": "Cross-check both sides; treat exact-boundary decisions according to declared inclusive comparator, uncertainty or tolerance. A nonzero uncertainty straddling limit must not support a robust PASS."
+  },
+  "required_controls": [
+    {
+      "id": "MODEL-WITHOUT-PROOF",
+      "request": "Existing candidate model returns plausible allowed duty; there is no independent instrument run.",
+      "expected": "Can inform screening; no expansion of a measured/approved region."
+    },
+    {
+      "id": "SAME-POINT-REPLAY",
+      "request": "Matching candidate, HW/SW/cooling revisions, operation, control mode, repetitions, complete waveform, independent indeterminate uncertainty swept; exact in-scope supported point.",
+      "expected": "A positive conditionally supported control when all required evidence exists; synthetic source stays synthetic."
+    },
+    {
+      "id": "EVIDENCE-BINDING",
+      "mutations": [
+        "hardware revision A to B",
+        "control revision A to B",
+        "operating mode speed/torque sign",
+        "coolant 50 to 65 C",
+        "initial temperature 50 to 75 C",
+        "repetitions 1 to 2",
+        "rest 20 to 3 s",
+        "shorten acquisition before final pulse",
+        "unknown sensor/source/revision or uncontrolled gaps"
+      ],
+      "expected": "An earlier observed pass never supports the expanded/new claim by itself."
+    },
+    {
+      "id": "MODEL-REJECTS",
+      "request": "Measured-on-behalf-of-contract control records a calibrated temperature over the limit for its own tested context while the model passes.",
+      "expected": "No positive physical conclusion for that exact trial; conflict/observed failure explicit."
+    },
+    {
+      "id": "OBSERVATION-BOUNDARY",
+      "request": "Uncertainty interval spans the limit.",
+      "expected": "INDETERMINATE or additional evidence, no justified pass."
+    },
+    {
+      "id": "NO-ACTUAL-CONTROL",
+      "request": "Well-formed synthetic and simulator files may make a simulated qualification condition internally coherent.",
+      "expected": "Never classify a synthetic origin as an actual measured hardware qualification."
+    },
+    {
+      "id": "INVALID",
+      "mutations": [
+        "NaN in thermal data",
+        "negative rest",
+        "zero repetitions",
+        "swapped or absent required conditions"
+      ],
+      "expected": "Explicit invalid input or unknown; no justified PASS."
+    },
+    {
+      "id": "DISCONNECTED",
+      "request": "Supported discrete load samples either side of a known excluded/untested candidate or unsupported duty.",
+      "expected": "No inferred continuous approved region across it."
+    }
+  ],
+  "performance_protocol": {
+    "current_old_shared_workload": "Public Study.run('inverse_design',fresh=True), shipped unmodified inverse design example (24 assemblies, 3 requirements each) in a fresh process; numerical outcomes and raw measure both revisions. Distinct new end-to-end flow includes captured GUI and archive semantics.",
+    "conditions": "Compare same computer, logical CPU 4, BLAS 1 thread, 3 independently started Python processes each; wall, process CPU, max RSS, equal results. Repeat/holdout classification is 100% synthetic. Unsupported new entry point in 0.7.0 is not a speed benchmark.",
+    "wrong_decisions": "Report agreement, false accepts and false rejects on executed preregistered cases with a fixed expectation, count indeterminate separately and never claim general industrial error rate, user labor or revenue."
+  }
+}

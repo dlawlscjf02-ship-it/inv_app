@@ -6,4 +6,4 @@ achievement, DC-source compatibility, duration and overall requirement
 satisfaction apart, with evidence for every claim.
 """
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"

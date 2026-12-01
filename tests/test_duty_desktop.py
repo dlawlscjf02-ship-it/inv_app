@@ -1,0 +1,382 @@
+"""Real asynchronous desktop paths for a customer hold, selected product, trace upload and handover."""
+
+import copy
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6")
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QFileDialog
+
+from traction_workbench.desktop import theme
+from traction_workbench.desktop.main_window import MainWindow
+from traction_workbench.desktop.pages import duty_plot
+from traction_workbench.desktop.pages.decision_inputs import DecisionInputs
+from traction_workbench.desktop.pages.duty_inputs import DutyInputs, QueryInputs, DesignPair
+from traction_workbench.desktop.pages.study_plot import columns
+from traction_workbench.studies.duty_evidence import example as synthetic_capture
+from traction_workbench.studies.workbook import Study
+
+
+@pytest.fixture(scope="module")
+def app():
+    q = QApplication.instance() or QApplication([])
+    q.setProperty("twb_selftest", True)
+    theme.apply(q, "light")
+    yield q
+
+
+@pytest.fixture
+def desk(app):
+    win = MainWindow()
+    win.resize(1320, 860)
+    win.show()
+    win.show_page("study")
+    app.processEvents()
+    assert not win.runner.synchronous
+    yield win, win.pages["study"]
+    win.close()
+    app.processEvents()
+
+
+def settle(app, win):
+    ticks = []
+    timer = QTimer(interval=10)
+    timer.timeout.connect(lambda: ticks.append(time.monotonic()))
+    timer.start()
+    began = time.monotonic()
+    while win.runner.running() and time.monotonic() - began < 120:
+        app.processEvents()
+        time.sleep(0.003)
+    app.processEvents()
+    timer.stop()
+    assert not win.runner.running()
+    return ticks
+
+
+def operate(app, cls, edit, action):
+    results = []
+
+    def accept():
+        dialog = app.activeModalWidget()
+        try:
+            assert isinstance(dialog, cls), type(dialog)
+            edit(dialog)
+            dialog.buttons.button(QDialogButtonBox.Ok).click()
+            assert not dialog.isVisible(), dialog.error.text()
+            results.append(True)
+        except BaseException as exc:
+            results.append(exc)
+            if dialog:
+                dialog.reject()
+
+    QTimer.singleShot(30, accept)
+    action()
+    assert results
+    if results[0] is not True:
+        raise results[0]
+
+
+def shot(widget, name):
+    folder = os.environ.get("TWB_DUTY_DESKTOP_EVIDENCE")
+    if folder:
+        target = Path(folder)
+        target.mkdir(exist_ok=True, parents=True)
+        QApplication.processEvents()
+        assert widget.grab().save(str(target / name))
+
+
+def example(app, win, p):
+    p.select_kind("duty_envelope")
+    p.example_btn.click()
+    p.run_btn.click()
+    assert settle(app, win)
+    source = p.study.latest("duty_envelope")
+    assert source and not p.study.impact(source), p.next_action.text()
+    return source
+
+
+def test_customer_hold_chart_boundary_and_reopen(app, desk, tmp_path):
+    win, p = desk
+    run = example(app, win, p)
+    v = p.duty_view
+    assert v.section.currentData() == "queries" and v.model.rowCount() == 3
+    entries = {name: r for _, _, name, r in v.model.rows}
+    assert {name: r["status"] for name, r in entries.items()} == {
+        "C140": "FAIL",
+        "C30": "PASS",
+        "C30 · 155 A": "FAIL",
+    }
+    assert all(r["evidence"]["status"] == "UNKNOWN" for r in entries.values())
+    assert v.select_point("queries", "고객 요구 · 35초 반복", "C30")
+    assert "35 s" in v.detail.toPlainText() and p.target.currentData() == "C30"
+    shot(win, "01-customer-35s.png")
+
+    def edit_conditions(d):
+        assert len(d.body["designs"]) == 3 and d.profiles.rowCount() == 3
+        d.profiles.item(0, 4).setText("70")
+        d.controls.item(2, 2).setText("156")
+        shot(d, "02-operating-inputs.png")
+
+    operate(app, DutyInputs, edit_conditions, p.quick.click)
+    updated = p.study.tasks["duty_envelope"]["input"]
+    assert updated["profiles"][0]["coolant_C"] == 70
+    assert updated["designs"][2]["control"]["current_limit_A_peak"] == 156
+    assert p.study.impact(run)
+
+    def add_query(d):
+        d.existing.setCurrentIndex(0)
+        d.fields["id"].setText("customer-34.75")
+        d.fields["load_s"].setText("34.75")
+        shot(d, "03-exact-customer-query.png")
+
+    operate(app, QueryInputs, add_query, p.secondary.click)
+    settle(app, win)
+    run = p.study.latest("duty_envelope")
+    assert run["result"]["queries"][-1]["id"] == "customer-34.75"
+    assert v.select_point("queries", "customer-34.75", "C30")
+    v.show_plot.click()
+    app.processEvents()
+    assert p.tabs.currentWidget() is p.graph_page and p.graph_metric.currentData() == "duration"
+    chosen = duty_plot.selection(v)
+    data = columns(run, "duration", chosen)
+    assert set(data["source_type"]) >= {"boundary_sample", "customer_query", "display_sample"}
+    assert set(data["run_id"]) == {run["id"]} and 34.75 in data["load_s"]
+    assert all(x in ("PASS", "FAIL", "UNKNOWN") for x in data["model_status"])
+    assert "plot error" not in " ".join(t.get_text() for ax in p.chart.figure.axes for t in ax.texts)
+    shot(win, "04-evaluated-duration-samples.png")
+    p._inspect_plot(34.75, 1.0)
+    assert "34.75 s" in p.graph_note.text() and p.duty_view.design_id() == "C30"
+    p._inspect_plot(33.0, 0.51)
+    assert "추가 검증" in p.graph_note.text() or "Intervening" in p.graph_note.text()
+    p.tabs.setCurrentIndex(0)
+    v.section.setCurrentIndex(v.section.findData("boundaries"))
+    assert v.model.rowCount() == len(run["result"]["boundaries"])
+    edge = next(b for b in run["result"]["boundaries"] if b["transitions"])
+    assert v.select_point("boundaries", edge["profile_id"], edge["design_id"], edge["transitions"][0]["low_s"])
+    assert v.condition()["load_s"] == edge["transitions"][0]["low_s"]
+    shot(win, "05-duration-brackets.png")
+    v.section.setCurrentIndex(v.section.findData("next_tests"))
+    assert v.condition() and v.model.rowCount()
+    shot(win, "06-next-acquisition.png")
+    v.section.setCurrentIndex(v.section.findData("comparisons"))
+    assert v.model.rowCount() == 2
+    target = tmp_path / "comparison.twb-study.json"
+    assert p.save_study(target)
+    assert p.export_report(str(tmp_path / "comparison.html")) and p.export_report(
+        str(tmp_path / "comparison.csv")
+    )
+    assert "customer-34.75" in (tmp_path / "comparison.html").read_text()
+    p.request_open(str(target))
+    settle(app, win)
+    assert p.study.latest("duty_envelope")["id"] == run["id"] and p.duty_view.model.rowCount() > 0
+    assert Study.load(target).runs[-1]["result"]["boundaries"] == run["result"]["boundaries"]
+
+
+def test_csv_reuse_component_handover_and_source_identity(app, desk, tmp_path, monkeypatch):
+    win, p = desk
+    run = example(app, win, p)
+    v = p.duty_view
+    assert v.select_point("queries", "고객 요구 · 35초 반복", "C30")
+    design = next(d for d in run["result"]["designs"] if d["id"] == "C30")
+    record = synthetic_capture(
+        design["design_key"], v.condition(), identity=design["identity"], port=design["port"]
+    )["captures"][0]
+    raw = b"\xef\xbb\xbf" + record.pop("samples_csv").replace("\n", "\r\n").encode("utf-8")
+    wave = tmp_path / "acquisition.csv"
+    wave.write_bytes(raw)
+    meta = tmp_path / "capture-metadata.json"
+    meta.write_text(json.dumps(record, ensure_ascii=False))
+    library = tmp_path / "shared-library.json"
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda _p, _title, _start, rule: (str(wave if "*.csv" in rule else meta), rule),
+    )
+
+    def metadata(d):
+        assert d.body["design_key"] == design["design_key"] and d.body["identity"] == design["identity"]
+        d.tree.setCurrentItem(d.items[()])
+        d.import_btn.click()
+        assert d.body["origin"] == "synthetic"
+        shot(d, "07-register-acquisition.png")
+
+    operate(app, DecisionInputs, metadata, p.duty_menu.actions()[0].trigger)
+    settle(app, win)
+    run = p.study.latest("duty_envelope")
+    captures = p.study.tasks["duty_envelope"]["input"]["evidence"]["captures"]
+    assert len(captures) == 1 and hashlib.sha256(raw).hexdigest() in json.dumps(captures[0])
+    result = next(r for r in run["result"]["queries"][0]["results"] if r["design_id"] == "C30")
+    assert result["evidence"]["observed_status"] == "PASS" and result["evidence"]["status"] == "UNKNOWN"
+    assert v.select_point("queries", "고객 요구 · 35초 반복", "C30")
+    shot(win, "08-observed-vs-measured.png")
+    assert "합성" in v.model.data(v.model.index(v.table.currentIndex().row(), 4))
+    v.show_plot.click()
+    app.processEvents()
+    channel = "trace/0/temperature"
+    assert p.graph_metric.findData(channel) >= 0
+    p.graph_metric.setCurrentIndex(p.graph_metric.findData(channel))
+    app.processEvents()
+    acquired = p.chart._csv()
+    assert set(acquired["raw_sha256"]) == {hashlib.sha256(raw).hexdigest()}
+    assert len(acquired["t_s"]) == len(raw.splitlines()) - 1 and acquired["t_s"][0] == 0
+    p._inspect_plot(0, 65)
+    assert record["id"] in p.graph_note.text() and "°C" in p.graph_note.text()
+    shot(win, "10-original-temperature-series.png")
+    p.graph_metric.setCurrentIndex(p.graph_metric.findData("duration_observed"))
+    app.processEvents()
+    plotted = duty_plot.points(run, "duration_observed", duty_plot.selection(v))
+    assert any(pt["design_id"] == "C30" and pt["load_s"] == 35 and pt["mark"] == "PASS" for pt in plotted)
+    assert all(
+        pt["mark"] == "UNKNOWN" for pt in duty_plot.points(run, "duration_physical", duty_plot.selection(v))
+    )
+    shot(win, "11-observed-duration.png")
+    p.tabs.setCurrentIndex(0)
+    v.section.setCurrentIndex(v.section.findData("boundaries"))
+    assert v.select_point("boundaries", "6회 반복", "C30")
+    edge = v.entry()[1]
+    assert edge["observed"]["longest_sampled_pass_s"] == 35
+    assert edge["physical"]["longest_sampled_pass_s"] is None
+    shot(win, "12-model-observed-physical-boundaries.png")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(library), "JSON"))
+    p.duty_menu.actions()[3].trigger()
+    assert library.exists()
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(library), "JSON"))
+    p.duty_menu.actions()[2].trigger()
+    settle(app, win)
+    assert len(p.study.tasks["duty_envelope"]["input"]["evidence"]["captures"]) == 1
+    p.select_kind("inverse_design")
+    p.example_btn.click()
+    p.run_btn.click()
+    settle(app, win)
+    inverse = p.study.latest("inverse_design")
+    first = p.target.currentData()
+    second = next(d["id"] for d in inverse["result"]["candidates"] if d["id"] != first)
+
+    def choose(d):
+        assert d.reference == first
+        d.alternative.setCurrentIndex(d.alternative.findData(second))
+        shot(d, "09-choose-product-pair.png")
+
+    operate(app, DesignPair, choose, p.transfer.click)
+    case = p.study.tasks["duty_envelope"]
+    assert p.kind == "duty_envelope" and case["sources"] == {"inverse_design": inverse["id"]}
+    assert [d["id"] for d in case["input"]["designs"]] == [first, second] and len(
+        case["input"]["evidence"]["captures"]
+    ) == 1
+    p.run_btn.click()
+    settle(app, win)
+    fresh = p.study.latest("duty_envelope")
+    assert fresh["task"]["sources"]["inverse_design"] == inverse["id"]
+    assert not any(r["evidence"]["matched_ids"] for c in fresh["result"]["cells"] for r in c["results"])
+    saved = tmp_path / "linked.twb-study.json"
+    assert p.save_study(saved) and Study.load(saved).latest("duty_envelope")["id"] == fresh["id"]
+    folder = os.environ.get("TWB_DUTY_DESKTOP_EVIDENCE")
+    if folder:
+        from PySide6 import __version__ as qt_binding
+
+        receipt = {
+            "environment": run["environment"],
+            "qt_binding": qt_binding,
+            "normal_async": not win.runner.synchronous,
+            "acquisition_run_id": run["id"],
+            "rfq_handover_run_id": fresh["id"],
+            "new_rfq_source_run": inverse["id"],
+            "component_ids": [first, second],
+            "test_origin": record["origin"],
+            "exact_csv_sha256": hashlib.sha256(raw).hexdigest(),
+            "captured_samples": len(acquired["t_s"]),
+            "measured_status": result["evidence"]["status"],
+            "observed_status": result["evidence"]["observed_status"],
+            "model_status": result["status"],
+            "envelope_duration_s": {
+                "model": edge["longest_sampled_pass_s"],
+                "observed": edge["observed"]["longest_sampled_pass_s"],
+                "physical": edge["physical"]["longest_sampled_pass_s"],
+            },
+            "scope": "Synthetic source, offscreen desktop, actual saved CSV and waveform model; no hardware approval.",
+        }
+        (Path(folder) / "qa-receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
+
+
+def test_unknown_condition_edit_preserves_missing_data(app, desk):
+    win, p = desk
+    run = example(app, win, p)
+    body = copy.deepcopy(run["task"]["input"])
+    body["profiles"][0]["oil_C"] = None
+    body["queries"][0]["torque_Nm"] = None
+    d = DutyInputs(p, body)
+    d.read()
+    assert d.body["profiles"][0]["oil_C"] is None
+    d.controls.item(0, 4).setText("customer test article rev B")
+    d.controls.item(0, 1).setText("controller firmware rev C")
+    d.controls.item(0, 2).setText("0")
+    d.read()
+    assert d.body["designs"][0]["revision"] == "customer test article rev B"
+    assert d.body["designs"][0]["control"]["revision"] == "controller firmware rev C"
+    assert d.body["designs"][0]["control"]["current_limit_A_peak"] == 0
+    pair = DesignPair(p, "A", ["A"])
+    pair.limit.setText("0")
+    pair.read()
+    assert pair.cap == 0
+    q = QueryInputs(p, body)
+    q.read()
+    assert q.entry["torque_Nm"] is None
+    p.set_input("duty_envelope", body)
+    p.run_btn.click()
+    settle(app, win)
+    run = p.study.latest("duty_envelope")
+    assert all(r["status"] == "UNKNOWN" for r in run["result"]["queries"][0]["results"])
+    assert p.duty_view.model.data(p.duty_view.model.index(0, 8)) == "—"
+    assert not duty_plot.points(run, "model", ("queries", 0, "C140"))
+
+
+def test_large_result_grid_uses_virtual_rows_and_retains_sample_identity(app, desk):
+    win, p = desk
+    run = example(app, win, p)
+    from traction_workbench.desktop.pages.duty_view import DutyView
+
+    # A rendering-only scale test populated with independent row IDs and the original physical witnesses.
+    count = 1365
+    base = run["result"]["cells"][0]
+    displayed = {
+        **run,
+        "result": {
+            **run["result"],
+            "queries": [],
+            "cells": [{**base, "profile_id": f"SCALE-{i:04}"} for i in range(count)],
+        },
+    }
+    view = DutyView()
+    view.resize(730, 480)
+    view.show()
+    began = time.monotonic()
+    view.set_run(displayed, "C30")
+    app.processEvents()
+    elapsed = time.monotonic() - began
+    assert view.model.rowCount() == 4095
+    assert view.table.indexWidget(view.model.index(4094, 0)) is None
+    view.filter.setText("SCALE-1364")
+    assert view.model.rowCount() == 3 and view.select_point("cells", "SCALE-1364", "C30")
+    assert view.entry()[1]["profile_id"] == "SCALE-1364"
+    folder = os.environ.get("TWB_DUTY_DESKTOP_EVIDENCE")
+    if folder:
+        (Path(folder) / "grid-render.json").write_text(
+            json.dumps(
+                {
+                    "scope": "Qt rendering only; the source operating result is repeated under unique UI row IDs",
+                    "design_rows": 4095,
+                    "elapsed_s": elapsed,
+                    "widget_width_px": view.width(),
+                    "filtered_rows": view.model.rowCount(),
+                },
+                indent=2,
+            )
+        )
+    view.close()

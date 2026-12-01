@@ -13,7 +13,7 @@ import platform
 from datetime import datetime, timezone
 from functools import lru_cache
 from importlib.metadata import version
-from itertools import chain
+from itertools import chain, islice
 from pathlib import Path
 
 from .. import api
@@ -33,12 +33,14 @@ DEPENDENCIES = {
     "correlation": (),  # the observation file declares its source, boundaries and independent runs
     "offer": ("drive", "dc_source", "driveline", "module", "controller"),
     "inverse_design": ("dc_source",),
+    "duty_envelope": ("dc_source",),
     "bus_energy": (),
     "peak_evidence": (),
     "decision_campaign": (),
 }
 PARENTS = {"experiment": {"requirement", "correlation"}, "system": {"offer"},
-           "inverse_design": {"offer"}, "peak_evidence": {"system"}, "decision_campaign": {"system", "bus_energy"}}
+           "inverse_design": {"offer"}, "duty_envelope": {"inverse_design"},
+           "peak_evidence": {"system"}, "decision_campaign": {"system", "bus_energy"}}
 QUESTIONS = {
     "system": "같은 고객 운전점과 고장 조건을 함께 만족하는 설계는 무엇인가?",
     "requirement": "이 운전점에서 고객의 축 토크 요구를 충족하는가?",
@@ -47,6 +49,7 @@ QUESTIONS = {
     "correlation": "다른 시험에서도 단자 전압 강하를 설명할 수 있는가?",
     "offer": "고객이 구매할 부품의 입출력에서 어느 요구를 충족하며 무엇을 시험해야 하는가?",
     "inverse_design": "고객 요구를 동시에 충족하는 모터·인버터·감속기·냉각 조합은 무엇인가?",
+    "duty_envelope": "이 출력축 요구를 몇 초씩 몇 번 만족하며, 설계를 바꾸면 어느 운전 조건을 얻거나 잃는가?",
     "bus_energy": "공통 DC 링크에서 어디로 에너지가 흐르며 어느 설계가 전압 한계를 지키는가?",
     "peak_evidence": "계산한 피크 전압의 여유를 이 운전 조건의 실물에도 적용할 수 있는가?",
     "decision_campaign": "남은 시험 시간 안에 어떤 관측으로 두 설계의 채택 여부를 결정할 수 있는가?",
@@ -54,6 +57,9 @@ QUESTIONS = {
 
 
 def decision_module(kind):
+    if kind == "duty_envelope":
+        from . import duty_envelope
+        return duty_envelope
     if kind == "inverse_design":
         from . import inverse_design
         return inverse_design
@@ -91,6 +97,20 @@ def checked_json(value) -> str:
 
 def fingerprint(value) -> str:
     return hashlib.sha256(checked_json(value).encode()).hexdigest()
+
+
+def _file_fingerprint(value, checkpoint):
+    if checkpoint is None:
+        return fingerprint(value)
+    # Canonical JSON of a waveform can occupy the interpreter throughout a single
+    # C encoder call. Stream the identical encoding with interruptible batches.
+    encoder = json.JSONEncoder(sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    parts = encoder.iterencode(value)
+    result = hashlib.sha256()
+    for block in iter(lambda: list(islice(parts, 4096)), []):
+        result.update("".join(block).encode())
+        checkpoint()
+    return result.hexdigest()
 
 
 @lru_cache(maxsize=1)
@@ -285,6 +305,9 @@ class Study:
             if parent == "system" and kind == "peak_evidence":
                 from .peak_evidence import system_link_changes
                 changes.extend("system." + p for p in system_link_changes(task["input"], run))
+            if parent == "inverse_design" and kind == "duty_envelope":
+                from .duty_workflow import source_changes
+                changes.extend("inverse_design." + p for p in source_changes(task["input"], run))
             if kind == "decision_campaign":
                 from .decision_campaign import source_changes
                 changes.extend(parent + "." + p for p in source_changes(task["input"], run))
@@ -436,7 +459,7 @@ class Study:
         return doc
 
     @classmethod
-    def from_dict(cls, doc):
+    def from_dict(cls, doc, *, checkpoint=None):
         from .review import choices_for, view
         if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
             raise InputValidationError(f"지원하는 설계 연구 형식은 {SCHEMA}입니다.", field="schema")
@@ -445,7 +468,7 @@ class Study:
             for k, v in doc["tasks"].items():
                 study.set_task(k, v["input"], v["question"], v.get("sources"), v.get("basis"))
             for key, value in doc["projects"].items():
-                if fingerprint(value) != key:
+                if _file_fingerprint(value, checkpoint) != key:
                     raise InputValidationError("과거 프로젝트 내용이 저장된 식별값과 다릅니다.")
                 Project.from_dict(value)
                 study.projects[key] = copy.deepcopy(value)
@@ -454,7 +477,7 @@ class Study:
                 ref = run["project_ref"]
                 expected = _binding(run["kind"], run["task"], study.projects[ref], run["environment"])
                 if (run["binding"] != expected or
-                        run["id"] != fingerprint({k: v for k, v in run.items() if k != "id"})):
+                        run["id"] != _file_fingerprint({k: v for k, v in run.items() if k != "id"}, checkpoint)):
                     raise InputValidationError("실행 기록의 입력 또는 근거가 변경되었습니다.")
                 if run["id"] in seen:
                     raise InputValidationError("같은 실행 기록이 여러 번 저장되어 있습니다.")
@@ -496,12 +519,16 @@ class Study:
         return study
 
     @classmethod
-    def load(cls, path):
-        path = Path(path).resolve()
-        raw = path.read_bytes()
-        study = cls.from_dict(parse_json(raw.decode("utf-8-sig")))
-        study._saved_files[path] = hashlib.sha256(raw).hexdigest()
+    def from_file_document(cls, path, document, raw, *, checkpoint=None):
+        """Validate parsed file contents and remember the precise bytes for the save conflict check."""
+        study = cls.from_dict(document, checkpoint=checkpoint)
+        study._saved_files[Path(path).resolve()] = hashlib.sha256(raw).hexdigest()
         return study
+
+    @classmethod
+    def load(cls, path):
+        raw = Path(path).read_bytes()
+        return cls.from_file_document(path, parse_json(raw.decode("utf-8-sig")), raw)
 
     def save(self, path, *, create=False):
         path = Path(path).resolve()

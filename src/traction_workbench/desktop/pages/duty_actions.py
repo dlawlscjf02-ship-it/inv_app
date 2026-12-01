@@ -1,0 +1,211 @@
+"""Carry selected inverse-design parts, exact customer duties and original test acquisitions into the study."""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+from PySide6.QtWidgets import QDialog, QFileDialog
+
+from ...errors import InputValidationError
+from ...files import load_json_file
+from ...i18n import tr
+from ...studies.decision_flows import current
+from ...studies.workbook import Study
+from ..widgets import confirm
+from .decision_inputs import DecisionInputs
+
+
+def _body(page):
+    return page.study.tasks.get("duty_envelope", {}).get("input", {})
+
+
+def _set(page, body, *, calculate=False):
+    task = page.study.tasks.get("duty_envelope", {})
+    page.set_input("duty_envelope", body, task.get("question"), task.get("sources"), task.get("basis"))
+    if calculate:
+        page.start()
+
+
+def from_inverse(page):
+    from ...studies.duty_workflow import from_inverse as build, merge_evidence, export_evidence
+    from .duty_inputs import DesignPair
+
+    run = current(page.study, "inverse_design")
+    first = page.target.currentData()
+    candidates = [c["id"] for c in run["result"]["candidates"]]
+    if first not in candidates:
+        raise InputValidationError(
+            tr("기준이 될 역설계 후보를 선택하세요.", "Select an inverse-design candidate as the reference.")
+        )
+    pair = DesignPair(page, first, candidates)
+    if pair.exec() != QDialog.Accepted:
+        return
+    existing = _body(page)
+    if existing and not confirm(
+        page,
+        tr("비교 제품 및 운전 조건 변경", "Change products and operating conditions"),
+        tr(
+            "기존 연구의 운전 조건을 선택한 RFQ 조건으로 교체할까요? 등록한 시험 기록은 함께 가져옵니다.",
+            "Replace the operating conditions with this RFQ and carry over its registered test records?",
+        ),
+    ):
+        return
+    body = build(
+        run["task"]["input"],
+        first,
+        pair.alternative.currentData(),
+        project=page.study.project,
+        alternative_limit_A=pair.cap,
+    )
+    if existing.get("evidence", {}).get("captures"):
+        body = merge_evidence(body, export_evidence(existing))
+    page.set_input("duty_envelope", body, sources={"inverse_design": run["id"]}, basis=run["result"]["rfq_id"])
+
+
+def edit(page):
+    from .duty_inputs import DutyInputs
+
+    body = _body(page)
+    if not body:
+        filename, _ = QFileDialog.getOpenFileName(
+            page, tr("제품과 운전 조건 입력 파일", "Product and duty inputs"), "", "JSON (*.json)"
+        )
+        if not filename:
+            return
+        body = load_json_file(filename)
+    dialog = DutyInputs(page, body)
+    if dialog.exec() == QDialog.Accepted:
+        _set(page, dialog.body)
+
+
+def query(page):
+    from .duty_inputs import QueryInputs
+
+    body = _body(page)
+    if not body or not body.get("profiles"):
+        raise InputValidationError(
+            tr("제품과 기준 운전점을 먼저 설정하세요.", "Define the products and an operating profile first.")
+        )
+    run = page._shown
+    selected = (
+        page.duty_view.condition() if run and page.duty_view.run is run and not page.study.impact(run) else None
+    )
+    dialog = QueryInputs(page, body, selected)
+    if dialog.exec() == QDialog.Accepted:
+        edited = copy.deepcopy(body)
+        rows = edited.setdefault("queries", [])
+        index = next((i for i, row in enumerate(rows) if row["id"] == dialog.entry["id"]), len(rows))
+        if index < len(rows):
+            rows[index] = dialog.entry
+        else:
+            rows.append(dialog.entry)
+        page.duty_view.prefer_query(dialog.entry["id"])
+        _set(page, edited, calculate=True)
+
+
+def _capture(page):
+    from ...studies.duty_evidence import capture_template
+
+    run = current(page.study, "duty_envelope")
+    condition = page.duty_view.condition()
+    design_id = page.duty_view.design_id()
+    if not condition or not design_id or "load_s" not in condition:
+        raise InputValidationError(
+            tr(
+                "실제로 시험한 설계와 운전점을 표에서 선택하세요.",
+                "Select the tested design and a specific duty in the table.",
+            )
+        )
+    design = next(d for d in run["result"]["designs"] if d["id"] == design_id)
+    return capture_template(
+        design["design_key"], copy.deepcopy(condition), identity=design["identity"], port=design["port"]
+    )
+
+
+def export_request(page):
+    from ...mathworks.fault_link import save_new_json
+
+    meta = _capture(page)
+    name, _ = QFileDialog.getSaveFileName(
+        page,
+        tr("이 시험의 계측 양식과 CSV 열 이름 저장", "Save this test metadata and CSV headers"),
+        "duty-test.json",
+        "JSON (*.json)",
+    )
+    if name:
+        save_new_json(meta, name)
+        page.next_action.setText(
+            tr("시험의 포트·운전 조건과 원본 CSV 열 이름 저장 · ", "Saved ports, conditions and CSV headers · ")
+            + name
+        )
+
+
+def import_csv(page):
+    from ...studies.duty_evidence import import_capture
+
+    meta = _capture(page)
+    name, _ = QFileDialog.getOpenFileName(
+        page,
+        tr("선택 조건의 원본 시험 시계열", "Original test acquisition for the selected duty"),
+        "",
+        "CSV (*.csv)",
+    )
+    if not name:
+        return
+    body = copy.deepcopy(_body(page))
+    meta.pop("samples_csv", None)
+    meta.setdefault("source", "")
+    if not meta["source"]:
+        meta["source"] = Path(name).name
+    dialog = DecisionInputs(
+        page, tr("시험품·개정·역할과 계측 오차", "Test article, revision, purpose and uncertainty"), meta
+    )
+    if dialog.exec() == QDialog.Accepted:
+        body["evidence"] = import_capture(body.get("evidence", {}), dialog.body, Path(name).read_bytes())
+        _set(page, body, calculate=True)
+
+
+def import_bundle(page):
+    from ...studies.duty_workflow import export_evidence, merge_evidence
+
+    name, _ = QFileDialog.getOpenFileName(
+        page,
+        tr("인계받은 시험 기록 또는 저장 연구", "Portable evidence or a saved study"),
+        "",
+        "Evidence and studies (*.json)",
+    )
+    if not name:
+        return
+    doc = load_json_file(name)
+    if isinstance(doc, dict) and "tasks" in doc:
+        saved = Study.load(name)
+        task = saved.tasks.get("duty_envelope")
+        if not task:
+            raise InputValidationError(
+                tr("이 연구에 운전 영역 시험 기록이 없습니다.", "The selected study contains no duty evidence.")
+            )
+        doc = export_evidence(task["input"])
+    _set(page, merge_evidence(_body(page), doc), calculate=True)
+
+
+def export_bundle(page):
+    from ...studies.duty_workflow import save_library
+
+    body = _body(page)
+    if not body.get("evidence", {}).get("captures"):
+        raise InputValidationError(
+            tr(
+                "인계할 원본 시험 기록을 먼저 등록하세요.",
+                "Register the original acquisition before handing it over.",
+            )
+        )
+    name, _ = QFileDialog.getSaveFileName(
+        page,
+        tr("시험 원본과 적용 조건 인계", "Export acquisitions and applicability"),
+        "duty-evidence.json",
+        "JSON (*.json)",
+    )
+    if name:
+        save_library(body, name)
+        page.next_action.setText(tr("시험 기록 저장 · ", "Evidence saved · ") + name)

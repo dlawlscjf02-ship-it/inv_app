@@ -1,0 +1,105 @@
+{
+  "id": "C30-35s",
+  "acquisition_id": "FORMULA-C30-35-A",
+  "unit_id": "SYNTH-C30",
+  "origin": "synthetic",
+  "role": "validation",
+  "source": "독립 상수손실 Foster 식 · DEMO-35-A",
+  "design_key": "ef1d83be1d1457ae1b3f0fbbd9cc8f224180b6561551af0158b13d2c39f4288a",
+  "identity": {
+    "assembly_revision": "synthetic-BOM-f4adbe7ca6dc",
+    "control_revision": "synthetic-catalogue-current-limit"
+  },
+  "port": "single-speed gearbox output shaft (differential input)",
+  "sign_convention": "positive_output_power_to_load",
+  "condition": {
+    "speed_rpm": 250.0,
+    "torque_Nm": 900.0,
+    "dc_V": 600.0,
+    "coolant_C": 65.0,
+    "oil_C": 65.0,
+    "load_s": 35.0,
+    "rest_s": 0.0,
+    "cycles": 1,
+    "initial": {
+      "kind": "equilibrium"
+    }
+  },
+  "setup_basis": "합성 조립·제어·출력축",
+  "initial_basis": "시간 0에서 모든 노드 65°C, 냉각수 평형. 합성 시험.",
+  "load_basis": "감속기 출력축 250 rpm, 900 N·m 35초 단회. 휴지 0초. 합성 시험.",
+  "clock_basis": "합성 부하 시작 동기",
+  "metrology": {
+    "qualified": false,
+    "source": "합성 계측 오차",
+    "interpolation_source": "합성 보간 편차",
+    "time_error_s": 0.0,
+    "max_gap_s": 0.26,
+    "channels": {
+      "output_speed_rpm": {
+        "error": 0.25,
+        "interpolation_error": 0.25,
+        "linear_range": [
+          -30000,
+          30000
+        ]
+      },
+      "output_torque_Nm": {
+        "error": 0.5,
+        "interpolation_error": 0.5,
+        "linear_range": [
+          -10000,
+          10000
+        ]
+      },
+      "dc_V": {
+        "error": 0.25,
+        "interpolation_error": 0.25,
+        "linear_range": [
+          0,
+          1500
+        ]
+      },
+      "coolant_C": {
+        "error": 0.1,
+        "interpolation_error": 0.1,
+        "linear_range": [
+          -150,
+          350
+        ]
+      },
+      "oil_C": {
+        "error": 0.1,
+        "interpolation_error": 0.1,
+        "linear_range": [
+          -150,
+          350
+        ]
+      },
+      "winding_C": {
+        "error": 0.2,
+        "interpolation_error": 0.2,
+        "linear_range": [
+          -150,
+          350
+        ],
+        "measurement_of": "winding",
+        "method": "synthetic",
+        "source": "독립 Foster 폐형식 DEMO-35-A · 합성 온도"
+      },
+      "junction_C": {
+        "error": 0.2,
+        "interpolation_error": 0.2,
+        "linear_range": [
+          -150,
+          350
+        ],
+        "measurement_of": "junction",
+        "method": "synthetic",
+        "source": "독립 Foster 폐형식 DEMO-35-A · 합성 온도"
+      }
+    }
+  },
+  "raw_sha256": "9d3692079a00b64bb63289cd806f056fe38c65ef55123de5e13ed3ae312fc13e",
+  "synthetic_fixture": true
+}

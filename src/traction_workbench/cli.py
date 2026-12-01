@@ -383,7 +383,7 @@ def build_parser() -> argparse.ArgumentParser:
         return p
 
     p = sub.add_parser("gui", help="start the desktop application")
-    p.add_argument("--open", help="case JSON to evaluate, or a workspace (*.twb-workspace.json) to open, at start")
+    p.add_argument("--open", help="open a study, project, case JSON or *.twb-workspace.json at startup")
     p.add_argument("--lang", choices=("ko", "en"))
     p.set_defaults(fn=cmd_gui)
     p = sub.add_parser("report", help="PDF engineering report (graphs + decision record) for a case file")

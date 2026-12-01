@@ -181,7 +181,7 @@ class TaskRunner(QObject):
         self.result_hook = None          # (key, args, result) -> None: called before the page shows a result
         self.shown_hook = None           # (key) -> None: called after the page has shown it
 
-    def run(self, key: str, label: str, fn, on_result, *args, on_error=None, on_partial=None, **kwargs) -> Task:
+    def run(self, key: str, label: str, fn, on_result, *args, on_error=None, on_partial=None, accept_result=None, **kwargs) -> Task:
         if self._closed:
             raise RuntimeError("task runner is closed")
         old = self.active.get(key)
@@ -220,6 +220,10 @@ class TaskRunner(QObject):
             if self.active.get(key) is not task:
                 return
             if not _accept():               # queued across a cancel, a replacement or an edit
+                state["outcome"] = "cancelled"
+                return
+            if accept_result is not None and (not accept_result(res) or not _current()):
+                # A UI confirmation can dispatch edits or a replacement request in its nested event loop.
                 state["outcome"] = "cancelled"
                 return
             state["outcome"] = "ok"

@@ -12,6 +12,7 @@ from ...extensions.faultsim.labels import reaction_label
 from ...i18n import tr
 from ...plots import style
 from . import decision_plot
+from . import duty_plot
 
 METRICS = {
     "system_loss_W": ("팩에서 축까지 손실", "Pack-to-shaft loss", "W"),
@@ -70,8 +71,10 @@ def _fmt(value):
     return f"{value:.7g}" if _valid(value) else tr("미관측", "unobserved")
 
 
-def quantities(run):
+def quantities(run, duty_selection=None):
     kind, r = run["kind"], run["result"]
+    if kind == "duty_envelope":
+        return duty_plot.quantities(run, duty_selection)
     if kind == "bus_energy":
         return decision_plot.quantities(run)
     if kind == "experiment":
@@ -314,9 +317,11 @@ def _corr_plot(ax, r, key):
         ax.legend(loc="best", ncols=2, fontsize="x-small")
 
 
-def draw(figure, run, key):
+def draw(figure, run, key, duty_selection=None):
     figure.clear()
     ax = figure.add_subplot(111)
+    if run["kind"] == "duty_envelope":
+        return duty_plot.draw(ax, run, key, duty_selection)
     if run["kind"] == "bus_energy" or key == "customer_torque":
         return decision_plot.draw(ax, run, key)
     r = run["result"]
@@ -327,6 +332,11 @@ def draw(figure, run, key):
 def inspect_point(run, key, x, y):
     if not _valid(x) or not _valid(y):
         return ""
+    if run["kind"] == "duty_envelope":
+        if key.startswith("trace/"):
+            from . import duty_trace
+            return duty_trace.inspect(run, key, x, y)
+        return duty_plot.inspect(duty_plot.hit(run, key, x, y))
     if run["kind"] == "bus_energy" or key == "customer_torque":
         return decision_plot.inspect(run, key, x, y)
     r, kind = run["result"], run["kind"]
@@ -408,9 +418,11 @@ def inspect_point(run, key, x, y):
     return sample
 
 
-def columns(run, key):
+def columns(run, key, duty_selection=None):
     """Plotted observations for PlotPanel's CSV export, with their original identities."""
     r, kind = run["result"], run["kind"]
+    if kind == "duty_envelope":
+        return duty_plot.columns(run, key, duty_selection)
     if kind == "bus_energy" or key == "customer_torque":
         return decision_plot.columns(run, key)
     if kind == "experiment":

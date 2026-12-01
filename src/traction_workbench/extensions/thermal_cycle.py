@@ -106,12 +106,16 @@ def _magnet_dependent(motor) -> bool:
                                                      if p.magnet_temp_C is not None}) >= 2
 
 
+magnet_temperature_dependent = _magnet_dependent
+
+
 class _Losses:
     """Operating-point losses of a phase at the current node temperatures (cached on a temperature grid)."""
 
     def __init__(self, drive, scenario: Scenario, fb: Feedback, settings: NumericalSettings, tol_K: float = 0.5,
-                 magnet_node: str | None = None):
+                 magnet_node: str | None = None, track_ports: bool = False):
         self.scenario, self.settings, self.tol = scenario, settings, tol_K
+        self.track_ports = track_ports
         m = drive.motor
         self.notes = []
         if fb.enabled and m.rs_temperature is None and fb.rs_law is not None:
@@ -166,6 +170,13 @@ class _Losses:
                "reason": "" if ok else (sol.policy_claim.detail or "; ".join(det.get("problems", [])) or
                                        sol.policy_claim.status.value),
                "status": sol.policy_claim.status.value, "T_w": tw, "T_j": tj, "T_m": tm}
+        if self.track_ports and ok:
+            p = sol.point
+            if sol.model_issues or not dict(sol.acceptance).get("passed") or p.Pdc_W is None:
+                out.update(ok=False, status="UNKNOWN", reason="unqualified current, torque or DC port witness")
+            else:
+                out["ports"] = {"current_A": p.i_peak_A, "voltage_margin_V": p.voltage_margin_V,
+                                "dc_power_W": p.Pdc_W, "shaft_torque_Nm": p.Tshaft_Nm}
         self.cache[key] = out
         return out
 
@@ -195,6 +206,10 @@ def _initial_states(model: ThermalModel, init: InitialState, losses_pre: dict | 
         if nd.node_id not in given:
             raise InputValidationError(f"node temperatures missing for {nd.node_id!r}", field="initial_state")
         if nd.cauer is None:
+            if len(r) == 1 and len(given[nd.node_id]) == 1 and r[0] > 0:
+                # With one Foster term the observed temperature rise uniquely fixes its only state.
+                out.append(np.array([_finite(nd.node_id, given[nd.node_id][0]) - ref]))
+                continue
             raise InputValidationError(
                 f"node {nd.node_id!r} is a Foster network: its inner states are not physical layer temperatures - "
                 f"enter the network as Cauer (layer R, C) to start from measured node temperatures, or start from "
@@ -268,7 +283,7 @@ def _stationary_times(x, r, tau, P, d: float) -> list:
     return _expsum_zeros(-e / tau, 1.0 / tau, d)
 
 
-def _phase_max(x, r, tau, P, d, with_time: bool = False):
+def _phase_max(x, r, tau, P, d, with_time: bool = False, include_minimum: bool = False):
     """max over t in [0, d] of sum_i x_i(t) on the exact trajectory x_i(t) = c_i + (x_i - c_i) exp(-t / tau_i),
     c_i = R_i P.  When every term moves the same way the extremes are the ends; when terms move in opposite
     directions (a fast term heating while a slower one cools, e.g. after a hot soak or from measured node
@@ -283,6 +298,8 @@ def _phase_max(x, r, tau, P, d, with_time: bool = False):
     cands = [0.0] + (_stationary_times(x, r, tau, P, d) if d > 0 else []) + ([float(d)] if d > 0 else [])
     vals = [f(t) for t in cands]
     k = int(np.argmax(vals))
+    if include_minimum:
+        return vals[k], cands[k], min(vals)
     return (vals[k], cands[k]) if with_time else vals[k]
 
 
@@ -308,11 +325,13 @@ def _crossing(x, r, tau, P, ref, limit, dt) -> float | None:
 def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, cycles: int = 20,
                   initial: InitialState | None = None, feedback: Feedback | None = None, steps_per_phase: int = 24,
                   settings: NumericalSettings = DEFAULT_SETTINGS,
-                  allowed: bool = True, cache_K: float = 0.5, resolution_check: bool = True) -> dict:
+                  allowed: bool = True, cache_K: float = 0.5, resolution_check: bool = True,
+                  finite_horizon: bool = False) -> dict:
     """The duty cycle ``phases`` repeated ``cycles`` times (or until the periodic cycle is reached) from ``initial``.
     ``phases[0]`` is the pulse (the allowed duration / torque refer to it).  ``resolution_check``: the run is repeated
     with twice the steps per phase and half the loss-cache grid; the changes are reported and a verdict that changes
-    with the resolution is not a verdict (review of 63a2b61, 3.2)."""
+    with the resolution is not a verdict (review of 63a2b61, 3.2). With ``finite_horizon``, explicitly run every
+    requested cycle and record the extrema and accepted port witnesses over that finite history."""
     if scenario.coolant_temp_C is None:
         raise InputValidationError("coolant temperature must be stated for a thermal evaluation", field="coolant_temp_C")
     if not phases:
@@ -325,7 +344,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
     if not (_finite("cache_K", cache_K) > 0):
         raise InputValidationError("the loss-cache grid must be > 0 K", field="cache_K")
     w_id, j_id, m_id = _feedback_nodes(model)
-    L = _Losses(drive, scenario, fb, settings, cache_K, magnet_node=m_id)
+    L = _Losses(drive, scenario, fb, settings, cache_K, magnet_node=m_id, track_ports=finite_horizon)
     ids = [nd.node_id for nd in model.nodes]
     iw = ids.index(w_id) if w_id in ids else None
     ij = ids.index(j_id) if j_id in ids else None
@@ -363,6 +382,9 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
             if ev["losses"] == pre:
                 break
             pre = ev["losses"]
+        else:
+            if finite_horizon:
+                raise InputValidationError("preload loss-temperature fixed point did not converge", field="initial_state")
     first = L.at(phases[0], *t_start)
     refs = refs_for(pre if pre is not None else (first["losses"] or {}))
     x = _initial_states(model, init, pre, refs)
@@ -371,6 +393,16 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
     # time stepping: one cycle from given Foster states, losses re-evaluated per step
     bounds, losses_seen, losses_max = [], [], {}
     tr_t, tr_T = [0.0], [list(temps0)]
+    peak_events = {n: {"temperature_C": T, "minimum_C": T, "t_s": 0., "cycle": 1, "phase": None} for n, T in zip(ids, temps0)}
+    node_crossings = {}
+    port_ranges = [{} for _ in phases]
+
+    def observe_port(ev, k):
+        data = ev["ports"]
+        bounds = port_ranges[k]
+        for key, value in data.items():
+            lo, hi = bounds.get(key, (value, value))
+            bounds[key] = (min(lo, value), max(hi, value))
 
     def run_cycle(xs, temps, c, t, record):
         xs = [xx.copy() for xx in xs]
@@ -386,6 +418,8 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                                                  "status": ev["status"], "T_w": ev["T_w"], "T_j": ev["T_j"],
                                                  "T_m": ev["T_m"]}, t, refs
                 los = ev["losses"]
+                if finite_horizon and record:
+                    observe_port(ev, k)
                 if L.active:
                     # predictor-corrector (Heun): the losses at the start of the step lag the heating, so the first
                     # limit came late (engineering review 2 of 63a2b61, F-11) - predict the end-of-step temperatures
@@ -409,20 +443,39 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                 if bad:
                     return xs, temps, peak, fl, {"t_s": t, "cycle": c + 1, "phase": k, "status": "UNKNOWN",
                                                  "reason": f"heat source of node {bad[0]!r} not available"}, t, refs
-                if fl is None:
+                if fl is None or (finite_horizon and record and len(node_crossings) != len(ids)):
                     # every node's first crossing inside this step, then the earliest: the node order of the model
                     # never decides which limit is reached first (review of 63a2b61, 2.2)
-                    hits = [(tc, nd.node_id) for i, nd in enumerate(model.nodes)
+                    hits = [(tc, nd.node_id) for i, nd in enumerate(model.nodes) if fl is None or nd.node_id not in node_crossings
                             if (tc := _crossing(xs[i], R[i], tau[i], Ps[i], refs[i], nd.limit_C, dt)) is not None]
                     if hits:
-                        t0, node = min(hits)
-                        fl = {"t_s": t + t0, "cycle": c + 1, "phase": k, "node": node,
-                              "nodes_at_limit": sorted(n for tc, n in hits if tc <= t0 + 1e-12 * dt)}
+                        if finite_horizon and record:
+                            for tc, node in hits:
+                                node_crossings.setdefault(node, {"t_s": t+tc, "cycle": c+1, "phase": k})
+                        if fl is None:
+                            t0, node = min(hits)
+                            fl = {"t_s": t + t0, "cycle": c + 1, "phase": k, "node": node,
+                                  "nodes_at_limit": sorted(n for tc, n in hits if tc <= t0 + 1e-12 * dt)}
                 for i, nd in enumerate(model.nodes):
-                    peak[i] = max(peak[i], refs[i] + _phase_max(xs[i], R[i], tau[i], Ps[i], dt))
+                    if finite_horizon and record:
+                        rise, offset, lowest = _phase_max(xs[i], R[i], tau[i], Ps[i], dt, include_minimum=True)
+                        total = refs[i] + rise
+                        event = peak_events[nd.node_id]
+                        event["minimum_C"] = min(event["minimum_C"], refs[i] + lowest)
+                        if total > event["temperature_C"]:
+                            event.update(temperature_C=total, t_s=t+offset, cycle=c+1, phase=k)
+                    else:
+                        total = refs[i] + _phase_max(xs[i], R[i], tau[i], Ps[i], dt)
+                    peak[i] = max(peak[i], total)
                     xs[i] = _advance(xs[i], R[i], tau[i], Ps[i], dt)
                 t += dt
                 temps = [ref + float(np.sum(xx)) for ref, xx in zip(refs, xs)]
+                if finite_horizon and L.active and record:
+                    endpoint = L.at(ph, *fbT(temps))
+                    if not endpoint["ok"]:
+                        return xs, temps, peak, fl, {"t_s": t, "cycle": c+1, "phase": k,
+                                                     "status": endpoint["status"], "reason": endpoint["reason"]}, t, refs
+                    observe_port(endpoint, k)
                 if record:
                     tr_t.append(t)
                     tr_T.append(list(temps))
@@ -437,24 +490,25 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
     A = [np.exp(-T_cyc / tt) for tt in tau]
     periodic, x_star = None, None
     xs, ts_ = [xx.copy() for xx in x], list(temps0)
-    for it in range(1, 41):
-        x_end, t_end, peak, _fl, stp, _t, refs_end = run_cycle(xs, ts_, 0, 0.0, False)
-        if stp:
-            periodic = {"reached": False, "stopped": stp, "iterations": it}
-            break
-        res = _state_residual(x_end, xs)
-        if it > 1 and res < PERIODIC_TOL_K:
-            periodic = {"reached": True, "iterations": it, "peak_C": dict(zip(ids, peak)),
-                        "start_C": dict(zip(ids, ts_)), "end_C": dict(zip(ids, t_end)),
-                        "state_residual_K": res,
-                        "tolerance_K": PERIODIC_TOL_K * max(len(tt) for tt in tau)}
-            x_star = xs
-            break
-        xs = [(xe - a * x0) / (1.0 - a) for xe, a, x0 in zip(x_end, A, xs)]
-        ts_ = [ref + float(np.sum(xx)) for ref, xx in zip(refs_end, xs)]
-    else:
-        periodic = {"reached": False, "iterations": 40, "peak_C": dict(zip(ids, peak)),
-                    "note": "the periodic fixed point did not settle in 40 iterations (strong feedback)"}
+    if not finite_horizon:
+        for it in range(1, 41):
+            x_end, t_end, peak, _fl, stp, _t, refs_end = run_cycle(xs, ts_, 0, 0.0, False)
+            if stp:
+                periodic = {"reached": False, "stopped": stp, "iterations": it}
+                break
+            res = _state_residual(x_end, xs)
+            if it > 1 and res < PERIODIC_TOL_K:
+                periodic = {"reached": True, "iterations": it, "peak_C": dict(zip(ids, peak)),
+                            "start_C": dict(zip(ids, ts_)), "end_C": dict(zip(ids, t_end)),
+                            "state_residual_K": res,
+                            "tolerance_K": PERIODIC_TOL_K * max(len(tt) for tt in tau)}
+                x_star = xs
+                break
+            xs = [(xe - a * x0) / (1.0 - a) for xe, a, x0 in zip(x_end, A, xs)]
+            ts_ = [ref + float(np.sum(xx)) for ref, xx in zip(refs_end, xs)]
+        else:
+            periodic = {"reached": False, "iterations": 40, "peak_C": dict(zip(ids, peak)),
+                        "note": "the periodic fixed point did not settle in 40 iterations (strong feedback)"}
 
     per_cycle, first_limit, stop, repeats = [], None, None, 0
     t, temps = 0.0, list(temps0)
@@ -489,7 +543,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
     resolution = None
     if resolution_check and stop is None:
         fine = repeated_load(drive, scenario, model, phases, cycles, initial, feedback, 2 * steps_per_phase, settings,
-                             allowed=allowed, cache_K=cache_K / 2.0, resolution_check=False)
+                             allowed=allowed, cache_K=cache_K / 2.0, resolution_check=False, finite_horizon=finite_horizon)
         resolution = _resolution_compare(steps_per_phase, cache_K, first_limit, periodic, per_cycle, fine, ids,
                                          allowed_out)
 
@@ -566,6 +620,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                       detail=f"{ran}{per_note}")
     step = max(1, len(tr_t) // 1500)
     return {"claim": claim.to_dict(), "cycles_run": len(per_cycle), "cycles_requested": cycles,
+            **({"peak_events": peak_events, "node_crossings": node_crossings, "port_ranges": port_ranges} if finite_horizon else {}),
             "cycles_repeating_periodic": repeats, "horizon_margin_K": margin_h,
             "first_limit": first_limit, "stopped": stop,
             "initial": {"kind": init.kind, "temperatures_C": dict(zip(ids, temps0)),

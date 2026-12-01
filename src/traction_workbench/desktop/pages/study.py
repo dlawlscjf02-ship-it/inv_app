@@ -55,14 +55,16 @@ from ...studies.workbook import (
     example_input,
     execute,
     experiment_from_requirement,
-    fingerprint,
     sections_for,
     system_from_offer,
 )
 from ...studies.pe_review import KINDS as DECISION_KINDS
 from ..widgets import PlotPanel, combo, confirm, primary_button
+from . import study_open
 from . import study_conditions as editors
 from . import decision_actions
+from . import duty_actions
+from .duty_view import DutyView
 
 ENGLISH = {
     "requirement": "Requirement fit",
@@ -75,6 +77,7 @@ ENGLISH = {
     "bus_energy": "Common DC link energy paths",
     "peak_evidence": "Voltage margin and bench evidence",
     "decision_campaign": "Design selection trials",
+    "duty_envelope": "Product duty envelope",
 }
 PROJECT_ORIGIN = {
     "synthetic": "합성 예제",
@@ -178,6 +181,18 @@ class StudyPage(QWidget):
         self.cover_regen = _button(form, tr("미시험 회생점 추가", "Add untested regen points"), self._cover_regen)
         self.secondary = _button(form, "", self.secondary_action)
         self.transfer = _button(form, "", self._related_action)
+        self.duty_measurements = QPushButton(tr("시험 기록 인계·가져오기", "Transfer test evidence"))
+        form.addWidget(self.duty_measurements)
+        self.duty_menu = QMenu(self.duty_measurements)
+        for ko, en, action in (
+            ("선택한 조건의 시험 CSV 가져오기", "Import a test CSV for this point", duty_actions.import_csv),
+            ("선택한 시험의 계측 양식 저장", "Export a metadata template for this test", duty_actions.export_request),
+            ("다른 연구의 시험 기록 가져오기", "Import evidence from another study", duty_actions.import_bundle),
+            ("시험 기록을 다음 연구에 인계", "Export evidence for another study", duty_actions.export_bundle),
+        ):
+            self.duty_menu.addAction(tr(ko, en)).triggered.connect(
+                lambda checked=False, func=action: self._perform(lambda: func(self)))
+        self.duty_measurements.setMenu(self.duty_menu)
         self.harness = _button(form, tr("연결된 MATLAB 하니스 실행", "Run local MATLAB harness"),
                                lambda: self._perform(lambda: decision_actions.run_harness(self)))
         self.related_menu = QMenu(self.transfer)
@@ -246,6 +261,10 @@ class StudyPage(QWidget):
         self.decision_table.setMaximumHeight(200)
         self.decision_table.currentCellChanged.connect(self._select_decision_row)
         fl.addWidget(self.decision_table)
+        self.duty_view = DutyView()
+        self.duty_view.selected.connect(self._duty_point_changed)
+        self.duty_view.plot_requested.connect(lambda: self.tabs.setCurrentWidget(self.graph_page))
+        fl.addWidget(self.duty_view, 1)
         self.fault_point = QComboBox()
         self.fault_point.setAccessibleName(tr("근거와 저장할 파형의 고장 운전점", "Fault point for evidence and waveform export"))
         self.fault_point.currentIndexChanged.connect(self._show_fault_point)
@@ -304,6 +323,8 @@ class StudyPage(QWidget):
         cl = QHBoxLayout(choice)
         cl.setContentsMargins(0, 2, 0, 2)
         self.target = QComboBox()
+        self.target.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.target.setMinimumContentsLength(10)
         cl.addWidget(self.target)
         self.disposition = combo([(v, k) for k, v in ACTIONS.items()])
         cl.addWidget(self.disposition)
@@ -434,6 +455,8 @@ class StudyPage(QWidget):
         self.record_btn.setEnabled(False)
 
     def quick_edit(self):
+        if self.kind == "duty_envelope":
+            return self._perform(lambda: duty_actions.edit(self))
         if self.kind in DECISION_KINDS:
             return self._perform(lambda: decision_actions.edit(self))
         self._perform(
@@ -459,6 +482,8 @@ class StudyPage(QWidget):
                 self.export_customer()
             elif self.kind == "system":
                 self.export_trajectory()
+            elif self.kind == "duty_envelope":
+                duty_actions.query(self)
             elif self.kind in DECISION_KINDS:
                 fn = {"inverse_design": decision_actions.fork_candidate, "bus_energy": decision_actions.link_campaign,
                       "peak_evidence": decision_actions.add_capture, "decision_campaign": decision_actions.export_plan}[self.kind]
@@ -470,6 +495,7 @@ class StudyPage(QWidget):
 
     def _related_action(self):
         action = {"offer": decision_actions.start_inverse, "protection": decision_actions.service,
+                  "inverse_design": duty_actions.from_inverse,
                   "decision_campaign": decision_actions.import_observations}.get(self.kind)
         if action:
             self._perform(lambda: action(self))
@@ -738,6 +764,7 @@ class StudyPage(QWidget):
             "bus_energy": ("전력 포트·보호 개입 편집", "두 후보를 구분할 시험 선택", "Edit power ports and interventions", "Plan discriminating trials"),
             "peak_evidence": ("피크·계측 오차 근거 편집", "시험 파형 CSV 추가", "Edit peak and error bounds", "Add measured CSV"),
             "decision_campaign": ("후보별 예측·시험 시간 편집", "등록한 시험 카드 내보내기", "Edit predictions and time budget", "Export preregistered cards"),
+            "duty_envelope": ("운전 조건·설계 제어 편집", "고객의 운전점·지속시간 조회", "Edit operating conditions and controls", "Evaluate a customer duty"),
         }
         a, b, c, d = actions[self.kind]
         self.quick.setText(tr(a, c))
@@ -755,11 +782,20 @@ class StudyPage(QWidget):
         related = {"offer": ("이 RFQ로 PE 부품 역설계", "Search PE parts for this RFQ"),
                    "protection": ("고객 출력축 토크 요구 편집", "Edit delivered torque criteria"),
                    "decision_campaign": ("시험 결과 가져와 판정", "Import and judge test results"),
+                   "inverse_design": ("선택 부품으로 운전 영역 비교", "Compare the selected products' envelopes"),
                    "system": ("선택 후보로 후속 시험", "Follow up on selected design")}
         self.transfer.setVisible(self.kind in related and (self.kind != "offer" or body.get("boundary") == "e_axle"))
         if self.kind in related:
             self.transfer.setText(tr(*related[self.kind]))
         self.transfer.setEnabled(bool(body) if self.kind == "protection" else current_run)
+        duty = self.kind == "duty_envelope"
+        self.duty_measurements.setVisible(duty)
+        self.duty_measurements.setEnabled(bool(duty and body))
+        self.duty_menu.actions()[0].setEnabled(current_run)
+        self.duty_menu.actions()[1].setEnabled(current_run)
+        self.duty_view.setVisible(duty and run is not None)
+        self.evidence.setVisible(not duty)
+        self.details.setVisible(not duty)
         self.harness.setVisible(self.kind == "decision_campaign")
         self.harness.setEnabled(bool(self.kind == "decision_campaign" and current_run and
                                       run["result"]["origin"] != "bench" and any(c.get("mapping") for c in run["result"]["cards"])))
@@ -829,7 +865,11 @@ class StudyPage(QWidget):
             if keep is not None:
                 self.target.setCurrentIndex(self.target.findData(keep))
             result = run["result"]
-            if self.kind in DECISION_KINDS:
+            if duty:
+                self.duty_view.set_run(run, self.target.currentData())
+                obs = tr("선택한 표본의 결과입니다. 점 사이와 표시 범위 밖은 추가 검증이 필요합니다.",
+                         "Results apply to selected samples. Intervening and out-of-range conditions need further evidence.")
+            elif self.kind in DECISION_KINDS:
                 matrix = v["matrix"]
                 if matrix["rows"]:
                     self.decision_table.setVisible(True)
@@ -963,6 +1003,10 @@ class StudyPage(QWidget):
     def _decision_evidence(self, *_):
         if self.kind not in DECISION_KINDS or self._shown is None:
             return
+        if self.kind == "duty_envelope":
+            if self.duty_view.run is self._shown:
+                self.duty_view.select_design(self.target.currentData())
+            return
         choice = self.target.currentData()
         source = self._shown["result"]
         rows = getattr(self, "_decision_rows", [])
@@ -979,6 +1023,17 @@ class StudyPage(QWidget):
             _rows(self.evidence, [(r["label"], evidence_text(r)) for r in rows])
             self.evidence.selectRow(0)
         self._inspect_evidence(0)
+
+    def _duty_point_changed(self):
+        if self.kind == "duty_envelope":
+            design = self.duty_view.design_id()
+            if design and self.target.findData(design) >= 0 and self.target.currentData() != design:
+                self.target.setCurrentIndex(self.target.findData(design))
+            if self._shown is not None and self.duty_view.run is self._shown:
+                historical = self._changes.get(self._shown["id"])
+                self.headline.setText((tr("이전 결과 · ", "Historical · ") if historical else "") + self.duty_view.headline())
+            if self.tabs.currentWidget() is self.graph_page:
+                self._tab_changed()
 
     def _refresh_history(self):
         self._affected = self.study.impacts_by_input(self._changes)
@@ -1172,7 +1227,11 @@ class StudyPage(QWidget):
         previous = self.graph_metric.currentData()
         self.graph_metric.clear()
         if self._shown:
-            for label, key in quantities(self._shown):
+            duty_selected = None
+            if self.kind == "duty_envelope":
+                from . import duty_plot
+                duty_selected = duty_plot.selection(self.duty_view)
+            for label, key in quantities(self._shown, duty_selected):
                 self.graph_metric.addItem(label, key)
             pending = getattr(self, "_pending_bus_curve", None)
             if self.kind == "bus_energy" and pending and pending[0] == self._shown["id"]:
@@ -1192,6 +1251,16 @@ class StudyPage(QWidget):
 
         if self._shown and self.graph_metric.currentData():
             run, key = self._shown, self.graph_metric.currentData()
+            if self.kind == "duty_envelope":
+                from . import duty_plot
+                selected = duty_plot.selection(self.duty_view)
+                self.chart.draw(draw, run, key, selected, name=self.kind, csv=lambda: columns(run, key, selected))
+                if key.startswith("trace/"):
+                    from . import duty_trace
+                    self.graph_note.setText(duty_trace.note(run,key))
+                    return
+                self.graph_note.setText(duty_plot.context(run,key,selected))
+                return
             self.chart.draw(draw, run, key, name=self.kind, csv=lambda: columns(run, key))
             self.graph_note.setText(
                 tr(
@@ -1207,6 +1276,18 @@ class StudyPage(QWidget):
         from .study_plot import inspect_point
 
         if self._shown and self.graph_metric.currentData():
+            if self.kind == "duty_envelope":
+                from . import duty_plot
+                key = self.graph_metric.currentData()
+                if key.startswith("trace/"):
+                    from . import duty_trace
+                    self.graph_note.setText(duty_trace.inspect(self._shown,key,x,y))
+                    return
+                point = duty_plot.hit(self._shown, key, x, y, duty_plot.selection(self.duty_view))
+                if point:
+                    self.duty_view.select_point(point["source_group"], point["condition_id"], point["design_id"], point["load_s"])
+                self.graph_note.setText(duty_plot.inspect(point))
+                return
             self.graph_note.setText(inspect_point(self._shown, self.graph_metric.currentData(), x, y))
 
     def redraw(self):
@@ -1214,14 +1295,7 @@ class StudyPage(QWidget):
             self.chart.redraw()
 
     def _document_signature(self):
-        return fingerprint(
-            [
-                self.study.project.to_dict(),
-                self.study.tasks,
-                self.study.choices,
-                [r["id"] for r in self.study.runs],
-            ]
-        )
+        return study_open.signature(self.study)
 
     def save_study(self, path=None):
         if path is None:
@@ -1239,34 +1313,24 @@ class StudyPage(QWidget):
         return False
 
     def open_study(self, path=None):
-        interactive = path is None
-        if interactive:
+        """The button opens in the background. A supplied path retains the synchronous API."""
+        if path is None:
             path, _ = QFileDialog.getOpenFileName(
                 self, tr("연구 열기", "Open study"), "", "Engineering study (*.json)"
             )
+            return bool(path and self.request_open(path))
         if not path:
             return False
+        self.win.runner.cancel(study_open.KEY)
         new = self._perform(lambda: Study.load(path))
         if new is None:
             return False
-        pending = any(self._unsaved_notes.values()) or self._document_signature() != self._saved_study
-        if pending and not confirm(
-            self,
-            tr("연구 열기", "Open study"),
-            tr(
-                "저장하지 않은 입력 또는 선택 이유가 있습니다. 변경을 버리고 선택한 연구를 열까요?",
-                "Discard unsaved study inputs or decision notes and open the selected study?",
-            ),
-        ):
+        if not study_open.can_replace(self, confirm):
             return False
-        self.study = new
-        self.file_path = str(path)
-        self._unsaved_notes.clear()
-        self.win.state.set_project(new.project)
-        self.select_kind(new.runs[-1]["kind"] if new.runs else next(iter(new.tasks), "offer"))
-        self._saved_study = self._document_signature()
-        self.refresh()
-        return True
+        return study_open.install(self, path, study_open.Prepared("study", new, study_open.signature(new)))
+
+    def request_open(self, path, *, generic=False):
+        return study_open.request(self, path, generic=generic, confirm=confirm)
 
     def export_report(self, path=None):
         if path is None:

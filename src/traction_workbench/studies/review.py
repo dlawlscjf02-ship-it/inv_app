@@ -5,6 +5,7 @@ import csv
 import io
 import json
 from html import escape
+from itertools import chain
 
 from ..errors import InputValidationError
 from ..i18n import constraint_label
@@ -12,7 +13,8 @@ from ..i18n import constraint_label
 LABELS = {"requirement": "요구 적합성", "experiment": "설계 대안 비교",
           "protection": "고장과 보호 반응", "correlation": "측정 상관·다음 시험", "offer": "공급 범위·고객 RFQ", "system": "시스템 설계 선택",
           "inverse_design": "고객 요구로 PE 부품 역설계", "bus_energy": "공통 DC 링크 에너지 경로",
-          "peak_evidence": "전압 여유와 실물 근거", "decision_campaign": "후보 선택을 위한 시험 계획"}
+          "peak_evidence": "전압 여유와 실물 근거", "decision_campaign": "후보 선택을 위한 시험 계획",
+          "duty_envelope": "제품별 운전 가능 영역"}
 STATUS = {"PASS": "충족", "FAIL": "위반", "UNKNOWN": "미확정", "NOT_APPLICABLE": "적용 제외",
           "INPUT_REQUIRED": "입력 보완", "NOT_RUN": "미실행", "COMPARED": "비교 완료"}
 STATUS.update(REVERSAL="선택 변경", SUPPORTED="시험 조건에서 선택 지지", ALL_EXCLUDED="모든 후보 기각",
@@ -63,7 +65,7 @@ def display(value):
     if isinstance(value, (list, tuple)) and value and all(type(x) in (float, int) for x in value):
         return "[" + ", ".join(display(x) for x in value) + "]"
     if isinstance(value, (list, dict)):
-        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+        return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True)
     if isinstance(value, float):
         return f"{value:.7g}"
     return str(value)
@@ -376,10 +378,14 @@ def csv_report(study):
     for run in study.runs:
         v = view(run)
         currency = "stale" if study.impact(run) else "current"
-        for row in v["rows"]:
+        rows = v["rows"]
+        if run["kind"] == "duty_envelope":
+            from .duty_review import cell_evidence
+            rows = chain(rows, cell_evidence(run["result"]))
+        for row in rows:
             writer.writerow([run["id"], run["task"]["question"], run["kind"], v["status"],
                              currency, row["label"],
-                             json.dumps(row["value"], ensure_ascii=False), json.dumps(row["path"], ensure_ascii=False)])
+                             json.dumps(row["value"], ensure_ascii=False, sort_keys=True), json.dumps(row["path"], ensure_ascii=False)])
     return output.getvalue()
 
 
@@ -427,6 +433,9 @@ def html_report(study):
                        + f'<p>재사용한 원본 실행 <a href="#run-{source_id}">{source_id}</a></p>')
         matrix = v.get("matrix", {})
         comparison = _table(matrix["headers"], matrix["rows"]) if matrix.get("rows") else ""
+        if kind == "duty_envelope":
+            from .duty_review import html as duty_html
+            comparison += duty_html(run["result"])
         evidence_table = _table(["근거", "값"], rows)
         if "matrix" in v or "output_service" in run["result"]:
             # Keep every traceable field available online; a design review prints the decision and the physical witnesses.
@@ -456,8 +465,8 @@ def html_report(study):
 {comparison}{evidence_table}<p>{_e(v['next'])}</p>{lineage}
 <h3>설계 선택</h3>{_table(['선택', '대상', '이유', '기록 시각'], actions) if actions else '<p>미기록</p>'}
 <details><summary>적용 범위·가정·미평가 항목</summary>{_table(['항목', '모델 근거'], fields)}</details>
-<details><summary>실행 입력·수치 설정·출처</summary><pre>{_e(json.dumps(run['task']['input'], ensure_ascii=False, indent=2))}</pre>
-<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{_e(json.dumps(sources, ensure_ascii=False, indent=2))}</pre>
+<details><summary>실행 입력·수치 설정·출처</summary><pre>{_e(json.dumps(run['task']['input'], ensure_ascii=False, indent=2, sort_keys=True))}</pre>
+<h3>계산에 사용한 프로젝트 자료와 출처</h3><pre>{_e(json.dumps(sources, ensure_ascii=False, indent=2, sort_keys=True))}</pre>
 <h3>구현·실행 환경</h3><pre>{_e(run['environment'])}</pre>
 </details><p class="stamp">실행 SHA-256 <code>{_e(run['id'])}</code></p></article>""")
     if not sections:

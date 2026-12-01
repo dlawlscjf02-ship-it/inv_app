@@ -15,8 +15,7 @@ def _parse(argv):
     ap = argparse.ArgumentParser(prog="TractionWorkbench", add_help=True)
     ap.add_argument("--lang", choices=("ko", "en"))
     ap.add_argument("--theme", choices=("light", "dark"))
-    ap.add_argument("--open", dest="open_case", help="case JSON to evaluate, or a workspace (*.twb-workspace.json) to "
-                                                   "open, at start")
+    ap.add_argument("--open", dest="open_case", help="open a study, project, case JSON or *.twb-workspace.json at startup")
     ap.add_argument("--self-test", dest="self_test", metavar="OUT_DIR", help="headless self-test, writes a report")
     args, _unknown = ap.parse_known_args(argv)
     return args
@@ -58,7 +57,7 @@ def main(argv=None) -> int:
     if args.open_case and str(args.open_case).endswith(SUFFIX):
         QTimer.singleShot(0, lambda: win.open_workspace(args.open_case))
     elif args.open_case:
-        win.open_case(args.open_case)
+        QTimer.singleShot(0, lambda: win.open_case(args.open_case))
     else:
         QTimer.singleShot(0, win.offer_recovery)       # the last session's unsaved work, if any
     return app.exec()

@@ -308,4 +308,4 @@ class CompanyFaultDialog(QDialog):
         win = self.page.win
         self.accept()
         win.show_page("study")
-        win.pages["study"].open_study(self.result_path)
+        win.pages["study"].request_open(self.result_path)

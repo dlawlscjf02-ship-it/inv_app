@@ -1,0 +1,13 @@
+{
+  "speed_rpm": 250.0,
+  "torque_Nm": 900.0,
+  "dc_V": 600.0,
+  "coolant_C": 65.0,
+  "oil_C": 65.0,
+  "rest_s": 0.0,
+  "cycles": 1,
+  "initial": {
+    "kind": "equilibrium"
+  },
+  "load_s": 30
+}

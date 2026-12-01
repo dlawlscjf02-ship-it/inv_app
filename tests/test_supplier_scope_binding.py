@@ -128,3 +128,18 @@ def test_excluded_scope_cannot_hide_a_violation_or_make_empty_coverage_pass(refe
     result = run_offer(offer, reference)['lines'][0]
     assert result['verdict'] == 'UNKNOWN'
     assert any(c['id'] == 'no_in_scope_clause' for c in result['checks'])
+
+
+@pytest.mark.parametrize(('wording', 'expected'), [
+    ('Phase current shall be 200 A peak.', 'PASS'),
+    ('Output phase current must be 200 A peak.', 'PASS'),
+    ('Phase current shall be 150 A peak.', 'INPUT_REQUIRED'),
+    ('Phase current must not be 200 A peak.', 'UNKNOWN'),
+    ('Phase current shall be below 200 A peak.', 'UNKNOWN'),
+    ('Phase current shall be at least 200 A peak.', 'UNKNOWN'),
+    ('Phase current shall be 200 A peak and insulation resistance shall exceed 100 MΩ.', 'UNKNOWN'),
+])
+def test_signed_english_current_at_point_is_not_an_inequality_or_waiver(reference, wording, expected):
+    offer = example_offer('inverter')
+    offer['lines'][0]['text'] = wording
+    assert run_offer(offer, reference)['verdict'] == expected

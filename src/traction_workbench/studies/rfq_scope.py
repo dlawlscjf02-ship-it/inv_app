@@ -50,6 +50,8 @@ _SITE_LIMIT = _inequality(_GRID_CURRENT, r'A(?:\s*RMS)?', _UPPER)
 _DIMENSIONED = re.compile(_VALUE + r'\s*(?:N\s*[·⋅*]?\s*m|rpm|°\s*C|℃|k?Hz|k?W|k?V|A|%|ms|sec|s|초|상)'
                           r'(?![a-zA-Z])', re.I)
 _FACTOR = re.compile(r'(?:역률|power\s*factor|\bpf|효율|efficiency)\s*(?:=|:)?\s*' + _VALUE + r'\s*%?', re.I)
+_PHASE_CURRENT_AT_POINT = re.compile(r'\b(phase\s+current)\s+(?:shall|must)\s+be\s+(?=' +
+                                     _VALUE + r'\s*A\s*(?:rms|peak|pk)\b)', re.I)
 
 
 def _known(word):
@@ -69,7 +71,9 @@ def unmodelled_clauses(text, mode=None):
         # A declared parked event explicitly excludes simultaneous traction.
         if mode == 'parked_charge' and re.fullmatch(r'정차\s*충전\s*,?\s*동시\s*견인\s*금지', clause):
             continue
-        remaining = clause
+        # This form asserts a point value that _text_input compares to the signed
+        # phase-current field. Negators, inequalities and additional obligations survive.
+        remaining = _PHASE_CURRENT_AT_POINT.sub(r'\1 ', clause)
         for expression in _CHECKED_LIMITS:
             remaining = expression.sub(' ', remaining)
         if mode == 'parked_charge':

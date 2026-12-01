@@ -283,7 +283,24 @@ def test_csv_reuse_component_handover_and_source_identity(app, desk, tmp_path, m
     settle(app, win)
     fresh = p.study.latest("duty_envelope")
     assert fresh["task"]["sources"]["inverse_design"] == inverse["id"]
-    assert not any(r["evidence"]["matched_ids"] for c in fresh["result"]["cells"] for r in c["results"])
+    # Signed output port and the same assembly, control and operating condition admit a shared load prefix.
+    # The new RFQ declares no tracking tolerances, so even this identified trace cannot approve the new duty.
+    matched_durations = []
+    for cell in fresh["result"]["cells"]:
+        for entry in cell["results"]:
+            evidence = entry["evidence"]
+            assert evidence["observed_status"] == evidence["status"] == "UNKNOWN"
+            same_request = (entry["design_key"] == design["design_key"] and
+                            all(cell["condition"][k] == record["condition"][k]
+                                for k in ("speed_rpm", "torque_Nm", "dc_V", "coolant_C", "oil_C", "initial")))
+            assert evidence["matched_ids"] == ([record["id"]] if same_request else [])
+            if same_request:
+                shared = evidence["records"][0]["shared_profile_s"]
+                assert shared == min(cell["load_s"], record["condition"]["load_s"])
+                matched_durations.append(shared)
+    assert 30 in matched_durations and any(
+        entry["design_key"] != design["design_key"] for entry in fresh["result"]["designs"]
+    )
     saved = tmp_path / "linked.twb-study.json"
     assert p.save_study(saved) and Study.load(saved).latest("duty_envelope")["id"] == fresh["id"]
     folder = os.environ.get("TWB_DUTY_DESKTOP_EVIDENCE")

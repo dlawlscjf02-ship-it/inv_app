@@ -33,6 +33,29 @@ def search():
     return evaluate(example(), builtin_project())
 
 
+def test_replaying_prior_release_recovers_only_versioned_input_fingerprints(monkeypatch):
+    from traction_workbench import decision
+    from traction_workbench.studies import commands, workbook
+
+    study = workbook.Study(builtin_project())
+    study.set_task("inverse_design", single())
+    old_version = "historical-release"
+    environment = dict(workbook.runtime(), software=old_version)
+    with monkeypatch.context() as previous:
+        previous.setattr(decision, "__version__", old_version)
+        previous.setattr(workbook, "runtime", lambda: environment)
+        old = study.run("inverse_design")
+    new, proven = commands._replay(study, old)
+    delta, identities = commands._replay_differences("inverse_design", old["result"], new["result"], proven)
+    assert not delta and len(identities) == 2 * len(old["result"]["rows"])
+
+    bad = copy.deepcopy(old["result"])
+    bad["rows"][0]["static_record_sha256"] = "0" * 64
+    bad["candidates"][0]["points"][0]["checks"][0]["status"] = "changed"
+    delta, _ = commands._replay_differences("inverse_design", bad, new["result"], proven)
+    assert set(delta) == {"rows[0].static_record_sha256", "candidates[0].points[0].checks[0].status"}
+
+
 def test_same_rfq_everywhere_one_catalog_witness_and_real_voltage_limited_high_speed(search):
     assert search["status"] == "PASS" and search["feasible"] == ["M140 / I280 / G9 / C30"]
     assert search["combination_count"] == 24

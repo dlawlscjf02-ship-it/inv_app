@@ -507,7 +507,16 @@ def _nearest(rows):
     return [entry for key in sorted(best) for entry in best[key]]
 
 
-def evaluate(body, project):
+def _prove_static_version(record, proof):
+    from ..decision import sha256_of
+    if record:
+        # Reconstruct the archived W1 fingerprint from all inputs. Only the version tag may differ.
+        snapshot, digest = record["input_snapshot"], record["input_sha256"]
+        if digest not in proof["digests"] and digest == sha256_of(snapshot):
+            proof["digests"][digest] = sha256_of({**snapshot, "software_version": proof["archived_version"]})
+
+
+def evaluate(body, project, *, version_proof=None):
     """Test every catalogue combination on every RFQ point. No weighted sum of unlike engineering quantities."""
     offer, groups, count = _parse(body)
     candidates, rows = [], []
@@ -530,6 +539,8 @@ def evaluate(body, project):
                              if any(p.get("scope") == "duration" for p in offer["lines"]) else complete)
                 for p, a, b in zip(offer["lines"], complete["lines"], projected["lines"]):
                     points.append(_line(p, a, b, product, parts))
+                    if version_proof is not None:
+                        _prove_static_version(b.get("evidence", {}).get("drive_record"), version_proof)
             for point in points:
                 point["candidate_id"] = candidate_id
             rows.extend(points)

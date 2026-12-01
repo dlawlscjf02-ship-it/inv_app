@@ -17,6 +17,7 @@ from .workbook import (
     changed_paths,
     example_input,
     experiment_from_requirement,
+    runtime,
     system_from_offer,
 )
 
@@ -138,7 +139,24 @@ def _show(obj):
     print(document)
 
 
-def _replay_differences(kind, before, after):
+def _static_references(result):
+    for i, row in enumerate(result.get("rows", [])):
+        yield f"rows[{i}].static_record_sha256", row.get("static_record_sha256")
+    for i, candidate in enumerate(result.get("candidates", [])):
+        for j, row in enumerate(candidate["points"]):
+            yield f"candidates[{i}].points[{j}].static_record_sha256", row.get("static_record_sha256")
+
+
+def _replay(study, old):
+    old_version = old["environment"].get("software")
+    if old["kind"] != "inverse_design" or not old_version or old_version == runtime()["software"]:
+        return study.replay(old["id"]), {}
+    proof = {"archived_version": old_version, "digests": {}}
+    run = study.replay(old["id"], execution=proof)
+    return run, proof["digests"]
+
+
+def _replay_differences(kind, before, after, archived_static_digests=None):
     """Separate named evidence identities from observations. Keep every other changed field, including error codes."""
     from ..decision import sha256_of
 
@@ -157,6 +175,11 @@ def _replay_differences(kind, before, after):
                 if (result.get(field) or {}).get("record_id") == expected}
 
     identity_fields = linked_ids(before) & linked_ids(after) if kind == "requirement" else set()
+    if kind == "inverse_design" and archived_static_digests:
+        previous = dict(_static_references(before))
+        for path, digest in _static_references(after):
+            if digest in archived_static_digests and previous.get(path) == archived_static_digests[digest]:
+                identity_fields.add(path)
     if kind == "offer":
         for i, (old_line, new_line) in enumerate(zip(before["lines"], after["lines"])):
             records = [(line.get("evidence") or {}).get("drive_record") for line in (old_line, new_line)]
@@ -268,8 +291,8 @@ def _handle(args):
     elif op == "replay":
         run_id = _id(study, args.run_id)
         old = next(r for r in study.runs if r["id"] == run_id)
-        new = study.replay(run_id)
-        differences, identity = _replay_differences(old["kind"], old["result"], new["result"])
+        new, static_digests = _replay(study, old)
+        differences, identity = _replay_differences(old["kind"], old["result"], new["result"], static_digests)
         _show(
             {
                 "run": run_id,

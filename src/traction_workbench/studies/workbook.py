@@ -192,6 +192,8 @@ def _protection(project, body):
 
 def compute(kind: str, body: dict, project: Project, *, previous_system=None, execution=None) -> dict:
     module = decision_module(kind)
+    if kind == "inverse_design" and execution and "archived_version" in execution:
+        return module.evaluate(body, project, version_proof=execution)
     if module:
         return module.evaluate(body, project)
     if kind == "system":
@@ -398,9 +400,10 @@ class Study:
         paths.extend(changed_paths(earlier["binding"]["environment"], later["binding"]["environment"], "environment"))
         return paths
 
-    def replay(self, run_id):
+    def replay(self, run_id, *, execution=None):
         original = _single_run(self.runs, run_id)
-        return execute(original["kind"], original["task"], self.projects[original["project_ref"]])
+        return execute(original["kind"], original["task"], self.projects[original["project_ref"]],
+                       execution=execution)
 
     def current_choices(self, run_id):
         selected = {}

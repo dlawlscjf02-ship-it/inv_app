@@ -38,7 +38,7 @@ twb study duty-brief revised.twb-study.json decision.html
 
 CSV에는 시간·단위가 있는 채널 헤더가 들어 있다. 실제 기록에 시험품 ID, 조립·제어 개정, 포트, 동기화, 허용 오차와 교정 근거를 붙인 뒤 `twb study duty-record revised.twb-study.json bench.json waveform.csv`로 반입한다. 불일치하거나 모순되는 근거는 원자료에서 확인한다.
 
-0.8 연구는 **파일 열기**로 읽을 수 있다. 연결된 연구에서 현재 실행 환경으로 재검증하면 원본 RFQ 해석까지 다시 계산해 새 연구 파일에 저장한다. 명령행에서는 `twb study duty-revalidate archived.twb-study.json --out current.twb-study.json`을 쓴다. 원본 RFQ 자체가 편집된 경우 바뀐 요구로 새 인계를 수행한다. 과거 버전에서 기록된 수치와 상태는 `twb study replay 파일 실행ID`로 비교한다. 기존 필드의 차이, 버전 지문, 새로 추가된 판정이 별도로 표시된다.
+0.8 연구는 **파일 열기**로 읽을 수 있다. 연결된 연구에서 현재 실행 환경으로 재검증하면 원본 RFQ 해석까지 다시 계산해 새 연구 파일에 저장한다. 명령행에서는 `twb study duty-revalidate archived.twb-study.json --out current.twb-study.json`을 쓴다. 원본 RFQ 자체가 편집된 경우 바뀐 요구로 새 인계를 수행한다. 같은 고객·RFQ 번호의 개정에서는 엔지니어가 따로 등록한 반복·경계 질의와 원시 파형을 가져오고, 서명한 원문 요구는 새 개정으로 교체한다. 원문과 같은 이름을 쓴 추가 조건은 별도 이름과 지문을 갖는다. 과거 버전에서 기록된 수치와 상태는 `twb study replay 파일 실행ID`로 비교한다. 기존 필드의 차이, 버전 지문, 새로 추가된 판정이 별도로 표시된다.
 
 독립 합성 인수조건은 별도 파일에 고정했다. 수치 및 판정 대조를 다시 실행하려면 아래 명령을 쓴다. 회사의 R2026b 모델과 실제 부품 파형은 고객 환경에서 실행·취득해 같은 포트와 단위로 연결한다. 이 합성 인수는 실물 성능이나 판매 효과를 측정하지 않는다. [사전 고정한 입력과 기대값](../verification/pe_design_audit_protocol.json) · [보존된 네 가지 업무와 기존 기능 인수](rebuild-evidence/README.md)
 

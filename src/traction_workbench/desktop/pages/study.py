@@ -152,6 +152,7 @@ class StudyPage(QWidget):
         self._derived_duty = None
         self._stale_duty_sources = []
         self._duty_disposition_for = None
+        self._campaign_disposition_for = None
         if win.state.project.origin == "synthetic":
             self.study.set_task(self.kind, example_input(self.kind), basis="합성 예제 조건")
             self.study.set_task("requirement", example_input("requirement"), basis="합성 예제 조건")
@@ -787,6 +788,9 @@ class StudyPage(QWidget):
         self.to_tool.setText(tr("프로젝트 자료 열기", "Open project data") if self.kind in {"offer", "correlation", "system"} | DECISION_KINDS
                              else tr("전문 분석 화면 열기", "Open specialist analysis"))
         run = self.study.latest(self.kind)
+        same_run = self._shown is run
+        if self.kind == "decision_campaign" and not same_run:
+            self._campaign_disposition_for = None
         self._shown = run
         current_run = bool(run and not self._changes[run["id"]])
         self.secondary.setEnabled(current_run if self.kind in ("inverse_design", "bus_energy", "decision_campaign", "offer") else True)
@@ -859,7 +863,7 @@ class StudyPage(QWidget):
         self.evidence.setRowCount(0)
         self.details.clear()
         same_kind = getattr(self, "_target_kind", None) == self.kind
-        selected = self.target.currentData() if same_kind else None
+        selected = self.target.currentData() if same_kind and (same_run or self.kind != "decision_campaign") else None
         self._target_kind = self.kind
         self.target.clear()
         self.record_btn.setEnabled(False)
@@ -887,6 +891,8 @@ class StudyPage(QWidget):
                 if options
                 else None
             )
+            if keep is None and self.kind == "decision_campaign":
+                keep = run["result"].get("selected")
             if keep is not None:
                 self.target.setCurrentIndex(self.target.findData(keep))
             result = run["result"]
@@ -920,6 +926,9 @@ class StudyPage(QWidget):
                             head.setSectionResizeMode(1, QHeaderView.ResizeToContents)
                             head.setSectionResizeMode(2, QHeaderView.ResizeToContents)
                             head.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+                        elif self.kind == "decision_campaign":
+                            for column in (0, 1, 5, 6, 7, 8, 9):
+                                head.setSectionResizeMode(column, QHeaderView.ResizeToContents)
                 self._decision_targets = matrix["targets"]
                 self._decision_rows = v["rows"]
                 if selected is None and not options and self.kind == "inverse_design" and result["feasible"]:
@@ -1045,6 +1054,14 @@ class StudyPage(QWidget):
         choice = self.target.currentData()
         source = self._shown["result"]
         rows = getattr(self, "_decision_rows", [])
+        if self.kind == "decision_campaign" and rows and choice:
+            saved = self.study.current_choices(self._shown["id"]).get(choice, {}).get("action")
+            selection = (id(self._shown), choice, saved)
+            if self._campaign_disposition_for != selection:
+                self._campaign_disposition_for = selection
+                suggested = ("reject" if choice in source.get("excluded", []) else
+                             "adopt" if choice == source.get("selected") else "defer")
+                self.disposition.setCurrentIndex(self.disposition.findData(saved or suggested))
         if self.kind in ("inverse_design", "bus_energy"):
             key = "id" if self.kind == "inverse_design" else "name"
             rows = [r for r in rows if r["path"][0] != "candidates" or source["candidates"][r["path"][1]][key] == choice]

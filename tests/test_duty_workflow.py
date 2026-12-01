@@ -38,6 +38,33 @@ def test_all_static_source_and_current_only_repair_do_not_require_inventing_a_ho
     assert not derived["physical_fit_ids"] and derived["query_count"] == 0
 
 
+def test_rehandoff_keeps_independent_duties_and_never_substitutes_them_for_revised_customer_lines():
+    study = Study(builtin_project())
+    offer = inverse_design.example()
+    def handoff(source):
+        study.set_task("inverse_design", source)
+        p = study.run("inverse_design")
+        return duty_workflow.from_inverse(source, WEAK, STRONG), p["id"]
+    initial, first_id = handoff(offer)
+    original = initial["queries"][0]
+    initial["queries"] = [{**original, "load_s": 3}, {**original, "id": "REPEAT", "cycles": 6, "rest_s": 5}]
+    study.set_task("duty_envelope", initial, sources={"inverse_design": first_id})
+    revised = copy.deepcopy(offer)
+    revised["offer"]["revision"] = "B"
+    low = revised["offer"]["lines"][0]
+    low.update(duration_s=40, text=low["text"].replace("30 s", "40 s"))
+    body, _ = handoff(revised)
+    carried = duty_workflow.carry_forward(study, body)
+    assert [(q["id"], q["load_s"]) for q in carried["queries"]] == [
+        ("LOW", 40), ("LOW · 이전 연구 추가 조건", 3), ("REPEAT", 30)]
+    assert [r["from"] for r in carried["source_rfq"]["carried_queries"]] == ["LOW", "REPEAT"]
+    assert initial["queries"][0]["load_s"] == 3
+    unrelated = copy.deepcopy(revised)
+    unrelated["offer"]["customer"] += " II"
+    another, _ = handoff(unrelated)
+    assert [q["id"] for q in duty_workflow.carry_forward(study, another)["queries"]] == ["LOW"]
+
+
 def test_rfq_transfer_preserves_port_duration_and_parent_but_separates_exploration():
     study = Study(builtin_project())
     original = inverse_design.example()

@@ -649,3 +649,112 @@ def test_repair_keeps_unproven_original_customer_clause_visible_in_first_rows(ap
     assert "250000" in lines[1] and "68 dBA" in lines[1] and "125" in lines[2]
     assert "donor_id" not in v.detail.toPlainText() and "source_card" not in v.detail.toPlainText()
     shot(win, "17-protected-source-repair.png")
+
+
+def test_revised_rfq_handover_retains_repeat_query_and_raw_trial(app, desk, tmp_path):
+    from traction_workbench.studies.duty_workflow import export_evidence
+    from traction_workbench.studies import duty_evidence
+
+    win, p = desk
+    hot, cool = "M140 / I280 / G9 / C140", "M140 / I280 / G9 / C30"
+
+    def transfer():
+        p.target.setCurrentIndex(p.target.findData(hot))
+
+        def pick(dialog):
+            dialog.alternative.setCurrentIndex(dialog.alternative.findData(cool))
+
+        operate(app, DesignPair, pick, p.transfer.click)
+        assert p.kind == "duty_envelope"
+
+    p.select_kind("inverse_design")
+    p.example_btn.click()
+    p.run_btn.click()
+    settle(app, win)
+    transfer()
+    p.run_btn.click()
+    settle(app, win)
+
+    def add_repeat(dialog):
+        dialog.existing.setCurrentIndex(1)
+        for key, value in [
+            ("id", "REPEAT"),
+            ("speed_rpm", "260"),
+            ("rest_s", "5"),
+            ("load_s", "35"),
+            ("cycles", "6"),
+        ]:
+            dialog.fields[key].setText(value)
+
+    operate(app, QueryInputs, add_repeat, p.secondary.click)
+    settle(app, win)
+    original = p.study.latest("duty_envelope")
+    query = next(q for q in original["result"]["queries"] if q["id"] == "REPEAT")
+    info = next(d for d in original["result"]["designs"] if d["id"] == cool)
+    raw = duty_evidence.example(
+        info["design_key"], query["condition"], identity=info["identity"], port=info["port"]
+    )
+    body = copy.deepcopy(original["task"]["input"])
+    body["evidence"] = raw
+    body["acceptance"] = duty_evidence.example_acceptance(info["port"])
+    p.set_input("duty_envelope", body, sources=original["task"]["sources"])
+    p.run_btn.click()
+    settle(app, win)
+    preserved = export_evidence(p.study.tasks["duty_envelope"]["input"])
+    capture_id = raw["captures"][0]["id"]
+    assert p.duty_view.select_point("queries", "REPEAT", cool)
+    prior = p.duty_view.entry()[3]["evidence"]
+    assert prior["matched_ids"] == [capture_id] and prior["observed_status"] == "PASS" and prior["status"] == "UNKNOWN"
+    latest = p.study.latest("duty_envelope")["id"]
+    parent = copy.deepcopy(p.study.tasks["inverse_design"]["input"])
+    parent["offer"]["revision"] = "B"
+    low = next(line for line in parent["offer"]["lines"] if line["id"] == "LOW")
+    assert low["duration_s"] == 30 and "30 s" in low["text"]
+    low.update(duration_s=28, text=low["text"].replace("30 s", "28 s"), evidence_ref="DEMO-INVERSE / B / LOW")
+    p.set_input("inverse_design", parent)
+    p.run_btn.click()
+    settle(app, win)
+    new_source = p.study.latest("inverse_design")["id"]
+    transfer()
+    assert "REPEAT" in p.next_action.text()
+    task = p.study.tasks["duty_envelope"]
+    questions = {q["id"]: q for q in task["input"]["queries"]}
+    assert questions["LOW"]["load_s"] == 28 and questions["REPEAT"]["load_s"] == 35
+    assert task["sources"]["inverse_design"] == new_source and task["input"]["source_rfq"]["revision"] == "B"
+    assert [q["from"] for q in task["input"]["source_rfq"]["carried_queries"]] == ["REPEAT"]
+    assert set(questions) == {"LOW", "REPEAT"} and export_evidence(task["input"]) == preserved
+    assert task["input"]["acceptance"] == {"port": info["port"]}
+    p.run_btn.click()
+    settle(app, win)
+    result = p.study.latest("duty_envelope")
+    assert result["id"] != latest and not p.study.impact(result)
+    assert result["result"]["decision"]["query_count"] == 2
+    assert p.duty_view.select_point("queries", "REPEAT", cool)
+    pending = p.duty_view.entry()[3]["evidence"]
+    assert pending["matched_ids"] == [capture_id] and pending["observed_status"] == pending["status"] == "UNKNOWN"
+    assert any("RFQ 허용대" in reason for reason in pending["records"][0]["issues"])
+    # Enter the new revision's independently supplied example tolerances in the normal product inputs.
+    bands = {**body["acceptance"], "source": "DEMO-INVERSE / B / acceptance", "speed_rpm": 4.0}
+
+    def edit_bands(dialog):
+        assert dialog.body["port"] == info["port"] and dialog.body["speed_rpm"] is None
+        for key, value in bands.items():
+            dialog.items[key,].setText(1, str(value))
+
+    operate(app, DutyInputs, lambda d: operate(app, DecisionInputs, edit_bands, d.acceptance.click), p.quick.click)
+    assert p.study.tasks["duty_envelope"]["input"]["acceptance"] == bands
+    p.run_btn.click()
+    settle(app, win)
+    result = p.study.latest("duty_envelope")
+    assert p.duty_view.select_point("queries", "REPEAT", cool)
+    verified = p.duty_view.entry()[3]["evidence"]
+    assert verified["matched_ids"] == [capture_id] and verified["observed_status"] == "PASS"
+    assert verified["status"] == "UNKNOWN" and verified["records"][0]["source_sha256"] == prior["records"][0]["source_sha256"]
+    shot(win, "18-revised-rfq-preserves-repeat.png")
+    saved = tmp_path / "revised-rfq.twb-study.json"
+    assert p.save_study(saved)
+    again = Study.load(saved)
+    assert (
+        again.latest("duty_envelope")["id"] == result["id"]
+        and export_evidence(again.tasks["duty_envelope"]["input"]) == preserved
+    )

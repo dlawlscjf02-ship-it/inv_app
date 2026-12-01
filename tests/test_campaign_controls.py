@@ -273,3 +273,61 @@ def test_live_octave_shaft_and_voltage_instrument_replay_and_render(tmp_path, mo
     assert "정상 대조" in matrix["headers"]
     assert any("T-NORMAL · 확인" in row for row in matrix["rows"])
     assert "reducer_output_shaft" in html_report(reopened)
+
+
+def test_replay_lists_new_control_provenance_but_keeps_changed_verdicts():
+    from traction_workbench.studies.commands import _added_review_fields
+    before = {"environment": {"software": "0.7.0"}, "kind": "decision_campaign",
+              "result": {"evidence": [{"card_id": "HV", "status": "PASS"}], "selected": "B"}}
+    now = {"result": {"evidence": [{"card_id": "HV", "status": "UNKNOWN", "control_status": "UNKNOWN"}],
+                      "selected": None, "supported": []}}
+    assert _added_review_fields(before, now) == {"evidence[0].control_status", "supported"}
+
+
+def test_desktop_choice_starts_on_supported_article_and_keeps_an_intentional_disposition(tmp_path, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from traction_workbench.desktop.main_window import MainWindow
+    from traction_workbench.project import builtin_project
+    from traction_workbench.studies.workbook import Study
+
+    app = QApplication.instance() or QApplication([])
+    prev = app.property("twb_selftest")
+    app.setProperty("twb_selftest", True)
+    win = MainWindow()
+    try:
+        win.show()
+        win.show_page("study")
+        page = win.pages["study"]
+        b = axle()
+        study = Study(builtin_project())
+        study.set_task("decision_campaign", b)
+        study.run("decision_campaign")
+        untested = tmp_path / "not-tested.twb-study.json"
+        study.save(untested)
+        study.set_task("decision_campaign", dc.attach(b, external_case(b)))
+        run = study.run("decision_campaign")
+        path = tmp_path / "completed.twb-study.json"
+        study.save(path)
+        assert page.open_study(untested)
+        assert page.target.currentData() == "A" and page.disposition.currentData() == "defer"
+        assert page.open_study(path)
+        assert page.target.currentData() == "B" and page.disposition.currentData() == "adopt"
+        a_row = page._decision_targets.index("A")
+        page.decision_table.selectRow(a_row)
+        assert page.target.currentData() == "A" and page.disposition.currentData() == "reject"
+        # A human may choose to defer a witnessed failure with a recorded reason; a refresh keeps the draft.
+        page.disposition.setCurrentIndex(page.disposition.findData("defer"))
+        page.reason.setText("Investigate signed torque calibration before making the disposition.")
+        page.refresh()
+        assert page.target.currentData() == "A" and page.disposition.currentData() == "defer"
+        page.record_choice()
+        assert page.study.current_choices(run["id"])["A"]["action"] == "defer"
+        saved = tmp_path / "human-choice.twb-study.json"
+        assert page.save_study(saved) and page.open_study(saved)
+        assert page.target.currentData() == "A" and page.disposition.currentData() == "defer"
+    finally:
+        win.close()
+        app.processEvents()
+        app.setProperty("twb_selftest", prev)

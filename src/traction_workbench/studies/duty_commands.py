@@ -61,9 +61,7 @@ def handle(study, path, args):
         parent = current(study, "inverse_design")
         body = flow.from_inverse(parent["task"]["input"], args.baseline, args.alternative, study.project,
                                  alternative_limit_A=args.limit)
-        retained = study.tasks.get(kind, {}).get("input")
-        if retained:
-            body = flow.merge_evidence(body, flow.export_evidence(retained))
+        body = flow.carry_forward(study, body)
         study.set_task(kind, body, sources={"inverse_design": parent["id"]},
                        basis=f"{parent['result']['rfq_id']} · {args.baseline} / {args.alternative}")
         study.save(path)

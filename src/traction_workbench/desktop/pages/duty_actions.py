@@ -28,7 +28,7 @@ def _set(page, body, *, calculate=False):
 
 
 def from_inverse(page):
-    from ...studies.duty_workflow import from_inverse as build, merge_evidence, export_evidence
+    from ...studies.duty_workflow import carry_forward, from_inverse as build
     from .duty_inputs import DesignPair
 
     run = current(page.study, "inverse_design")
@@ -46,8 +46,8 @@ def from_inverse(page):
         page,
         tr("비교 제품 및 운전 조건 변경", "Change products and operating conditions"),
         tr(
-            "기존 연구의 운전 조건을 선택한 RFQ 조건으로 교체할까요? 등록한 시험 기록은 함께 가져옵니다.",
-            "Replace the operating conditions with this RFQ and carry over its registered test records?",
+            "선택한 RFQ의 계약 조건으로 연구를 갱신할까요? 같은 고객·RFQ에 추가한 질의를 보존하고, 시험 원자료는 새 조건에 맞는지 다시 확인합니다.",
+            "Use the selected RFQ's contract, retain added duties for the same customer and RFQ, and recheck the raw acquisitions against the new conditions?",
         ),
     ):
         return
@@ -58,9 +58,14 @@ def from_inverse(page):
         project=page.study.project,
         alternative_limit_A=pair.cap,
     )
-    if existing.get("evidence", {}).get("captures"):
-        body = merge_evidence(body, export_evidence(existing))
+    body = carry_forward(page.study, body)
     page.set_input("duty_envelope", body, sources={"inverse_design": run["id"]}, basis=run["result"]["rfq_id"])
+    retained = [q["id"] for q in body["source_rfq"].get("carried_queries", [])]
+    if retained:
+        page.next_action.setText(
+            tr("새 RFQ와 함께 인계한 사용자 질의 · ", "User duties carried into the new RFQ · ")
+            + ", ".join(retained)
+        )
 
 
 def edit(page, focus=None):

@@ -161,6 +161,34 @@ def _replay(study, old):
     return run, proof["digests"]
 
 
+def _added_review_fields(old, new):
+    """Identify supplementary reports absent in the archived format. Never exempt an existing result or verdict."""
+    kind = old["kind"]
+    before, after = old["result"], new["result"]
+    version = old["environment"]["software"]
+    if kind == "duty_envelope" and version == "0.8.0":
+        top = ("decision", "test_plan", "model_comparison_runs")
+        groups = (("source_rfq.lines", "id", ("condition_sha256",)),)
+    elif kind == "decision_campaign" and version in ("0.7.0", "0.8.0"):
+        top = ("supported",)
+        groups = (("candidates", "id", ("pending_validation_for", "unverified_controls")),
+                  ("tests", "id", ("control_test_id", "quantity", "statistic")),
+                  ("evidence", "card_id", ("acquisition_ref", "coverage_complete", "coverage_issues", "port", "quantity",
+                                           "signal_path", "source_revision", "control_card_id", "control_status",
+                                           "control_test_id")))
+    else:
+        return set()
+    fields = {key for key in top if key not in before and key in after}
+    for path, label, optional in groups:
+        prior, current = before, after
+        for key in path.split("."):
+            prior, current = prior.get(key, {}), current.get(key, {})
+        for i, (a, b) in enumerate(zip(prior, current)):
+            if label in a and a[label] == b.get(label):
+                fields.update(f"{path}[{i}].{field}" for field in optional if field not in a and field in b)
+    return fields
+
+
 def _replay_differences(kind, before, after, archived_static_digests=None):
     """Separate named evidence identities from observations. Keep every other changed field, including error codes."""
     from ..decision import sha256_of
@@ -298,18 +326,9 @@ def _handle(args):
         old = next(r for r in study.runs if r["id"] == run_id)
         new, static_digests = _replay(study, old)
         differences, identity = _replay_differences(old["kind"], old["result"], new["result"], static_digests)
-        added = []
-        if old["kind"] == "duty_envelope" and old["environment"]["software"] == "0.8.0":
-            # Report the new analyses explicitly. The old physical results, values and dispositions still have to match.
-            introduced = {k for k in ("decision", "test_plan", "model_comparison_runs")
-                          if k not in old["result"] and k in new["result"]}
-            old_lines = old["result"].get("source_rfq", {}).get("lines", [])
-            new_lines = new["result"].get("source_rfq", {}).get("lines", [])
-            for i, (a, b) in enumerate(zip(old_lines, new_lines)):
-                if a.get("id") == b.get("id") and "condition_sha256" not in a and "condition_sha256" in b:
-                    introduced.add(f"source_rfq.lines[{i}].condition_sha256")
-            added = [d for d in differences if d in introduced]
-            differences = [d for d in differences if d not in introduced]
+        introduced = _added_review_fields(old, new)
+        added = [d for d in differences if d in introduced]
+        differences = [d for d in differences if d not in introduced]
         _show(
             {
                 "run": run_id,

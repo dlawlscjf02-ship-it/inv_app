@@ -50,7 +50,7 @@ def from_inverse(inverse_input, baseline_candidate, alternative_candidate, proje
     durations = sorted(set([min(holds) / 2, *holds, max(holds) * 1.5])) if holds else [5., 15., 30.]
     return {"schema": "twb-duty-envelope/1", "baseline_id": baseline["id"], "designs": [baseline, alternative],
             "profiles": profiles, "durations_s": durations, "resolution_s": (durations[-1] - durations[0]) / 12,
-            "queries": queries, "evidence": {"captures": []},
+            "queries": queries, "evidence": {"captures": []}, "acceptance": {"port": OUTPUT_PORT},
             "source_rfq": {"id": offer["rfq_id"], "revision": offer["revision"], "rfq_sha256": content_sha256(offer),
                            "catalog_sha256": content_sha256(inverse_input["catalog"]),
                            "selected": [baseline_candidate, alternative_candidate], "lines": lines,
@@ -273,6 +273,58 @@ def merge_evidence(body, portable_evidence):
         raise InputValidationError("운전 영역 시험 자료의 형식 또는 내용 지문이 일치하지 않습니다.", field="library")
     evidence = combine(body.get("evidence", {"captures": []}), portable_evidence["evidence"])
     return {**body, "evidence": evidence}
+
+
+def carry_forward(study, new_body):
+    """Reissue the signed RFQ at its new revision and preserve separately entered engineering questions."""
+    from .duty_envelope import MAX_QUERIES, _condition
+    previous = study.tasks.get("duty_envelope")
+    if previous is None:
+        return new_body
+    old = previous["input"]
+    body = merge_evidence(new_body, export_evidence(old))
+    old_source = old.get("source_rfq") or {}
+    source = body["source_rfq"]
+    if not old_source or source["id"] != old_source.get("id"):
+        return body
+    old_ref = previous.get("sources", {}).get("inverse_design")
+    prior = next((r for r in study.runs if r["id"] == old_ref), None)
+    current = study.latest("inverse_design")
+    # Suppliers can use the same RFQ number for distinct customers. A new contract starts with its own duties.
+    if source["rfq_sha256"] != old_source.get("rfq_sha256"):
+        if not prior or not current or (prior["result"]["rfq_sha256"] != old_source.get("rfq_sha256") or
+                current["result"]["rfq_sha256"] != source["rfq_sha256"] or
+                prior["task"]["input"]["offer"]["customer"] != current["task"]["input"]["offer"]["customer"]):
+            return body
+    previous_lines = (_transfer_lines(prior["task"]["input"]["offer"])[2] if prior else old_source.get("lines", []))
+    if source["rfq_sha256"] == old_source.get("rfq_sha256") and old.get("acceptance"):
+        body["acceptance"] = deepcopy(old["acceptance"])
+    previous_direct = {r["id"]: r.get("condition_sha256") for r in previous_lines if r.get("usage") == "duty_query"}
+    by_name = {q["id"]: content_sha256(_condition(q, query=True)) for q in body["queries"]}
+    reserved = {r["id"] for r in source["lines"]}
+    queries, carried = list(body["queries"]), []
+    for q in old.get("queries", []):
+        name = q["id"]
+        digest = content_sha256(_condition(q, query=True))
+        if name in previous_direct and digest == previous_direct[name]:
+            continue  # The signed new revision owns changed, retained and retired originals.
+        if by_name.get(name) == digest:
+            continue
+        target = name
+        if target in reserved or target in by_name:
+            target = name + " · 이전 연구 추가 조건"
+            i = 2
+            while target in reserved or target in by_name:
+                target = f"{name} · 이전 연구 추가 조건 {i}"
+                i += 1
+        queries.append({**deepcopy(q), "id": target})
+        by_name[target] = digest
+        carried.append({"from": name, "id": target, "condition_sha256": digest})
+    if len(queries) > MAX_QUERIES:
+        raise InputValidationError(f"새 원문과 이전 연구 추가 조건이 {MAX_QUERIES}행을 넘습니다. 연구를 나누세요.", field="queries")
+    if carried:
+        source = {**source, "carried_queries": carried, "prior_rfq_sha256": old_source["rfq_sha256"]}
+    return {**body, "queries": queries, "source_rfq": source}
 
 
 @contextmanager

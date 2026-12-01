@@ -378,11 +378,10 @@ class DutyInputs(QDialog):
     def edit_acceptance(self):
         from ...studies.duty_evidence import example_acceptance
 
-        data = self.body.get("acceptance")
-        if data is None:
-            template = example_acceptance()
-            data = {key: None for key in template}
-            data.update(source="", port=template["port"])
+        template = example_acceptance()
+        data = dict.fromkeys(template)
+        data.update(source="", port=template["port"])
+        data.update(self.body.get("acceptance") or {})
         dlg = DecisionInputs(self, self.acceptance.text(), data)
         if dlg.exec() == QDialog.Accepted:
             self.body["acceptance"] = dlg.body

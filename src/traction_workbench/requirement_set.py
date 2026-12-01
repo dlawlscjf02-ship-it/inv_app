@@ -26,6 +26,7 @@ import io
 import math
 
 from .analysis.variation import PARAMETERS, apply, describe_parameter
+from .catalogue import candidate_ratings
 from .decision import evaluate_requirement
 from .errors import InputValidationError
 from .models.components import DriveModel
@@ -281,7 +282,7 @@ def decision_row(record, limits: DcSourceLimits) -> dict:
 
 
 def evaluate_set(requirements, drive: DriveModel, limits: DcSourceLimits, *, ratings=(), scenario=None,
-                 range_samples: int = 5, with_capability: bool = True, progress=None) -> dict:
+                 range_samples: int = 5, with_capability: bool = True, progress=None, catalogue=None) -> dict:
     """Every requirement on the same drive, limits, ratings and scenario template -> rows + summary + records."""
     rows, records = [], []
     n = max(1, len(requirements))
@@ -289,7 +290,7 @@ def evaluate_set(requirements, drive: DriveModel, limits: DcSourceLimits, *, rat
         if progress is not None:
             progress(i / n, f"{req.req_id}")
         rec = evaluate_requirement(req, drive, scenario=scenario, source_limits=limits, ratings=tuple(ratings),
-                                   range_samples=range_samples, with_capability=with_capability)
+                                   range_samples=range_samples, with_capability=with_capability, catalogue=catalogue)
         records.append(rec)
         rows.append(decision_row(rec, limits))
     summary = {"PASS": sum(r["verdict"] == "PASS" for r in rows), "FAIL": sum(r["verdict"] == "FAIL" for r in rows),
@@ -353,12 +354,12 @@ def parse_candidates(text: str) -> list[dict]:
 
 def evaluate_candidates(requirements, drive: DriveModel, limits: DcSourceLimits, candidates, *, ratings=(),
                         baseline: dict | None = None, range_samples: int = 5, with_capability: bool = False,
-                        progress=None) -> dict:
+                        progress=None, catalogue=None) -> dict:
     """Every candidate re-evaluated against EVERY requirement.  ``candidates``: [{"name", "changes": {param:
     value}}].  Per candidate: the verdict of each requirement, what improves and what worsens against the baseline
     (the unchanged design), and whether every requirement is met - no weighted sum, no ranking by a score."""
     base = baseline or evaluate_set(requirements, drive, limits, ratings=ratings, range_samples=range_samples,
-                                    with_capability=with_capability)
+                                    with_capability=with_capability, catalogue=catalogue)
     rank = {"PASS": 2, "UNKNOWN": 1, "FAIL": 0}
     out = []
     total = max(1, len(candidates))
@@ -369,7 +370,7 @@ def evaluate_candidates(requirements, drive: DriveModel, limits: DcSourceLimits,
         for ch in changes:
             d, sc = apply(d, sc, ch["parameter"], ch["value"])
         res = evaluate_set(requirements, d, sc.source_limits, ratings=ratings, range_samples=range_samples,
-                           with_capability=with_capability,
+                           with_capability=with_capability, catalogue=candidate_ratings(catalogue, drive, cand.get("changes") or {}),
                            progress=None if progress is None else (lambda f, m, k=k: progress((k + f) / total, m)))
         verdicts = {r["id"]: r["verdict"] for r in res["rows"]}
         improves = [r["id"] for r in base["rows"] if rank[verdicts[r["id"]]] > rank[r["verdict"]]]

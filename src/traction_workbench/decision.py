@@ -21,6 +21,8 @@ from . import __version__, progress
 from .analysis.error_budget import ErrorBudget, aggregate_robustness, constraint_robustness, torque_robustness
 from .analysis.margin_sensitivity import loss_limited_margin
 from .analysis.rating import RatingEnvelope, duration_claim
+from .catalogue import rating_evidence, shaft_rating_claim
+from .validation import finite
 from .identity import content_sha256, implementation
 from .models.components import DriveModel, RotationalLossModel
 from .models.provenance import FIDELITY_ALLOWED_CLAIMS
@@ -539,7 +541,7 @@ BAND_SAMPLES = 9
 
 def _requirement_claim(req: Requirement, sc: Scenario, ev: PolicyEvaluator, sol: PolicySolution,
                        cap: CapabilityResult | None, ratings, stated: dict, product: dict | None = None,
-                       source_band_torque: float | None = None):
+                       source_band_torque: float | None = None, catalogue=None, terminal_tol=0.):
     """Requirement claim at one condition -> (claim, margin, duration claim, witness torque, witness solution).
 
     ``achieve``: AND of the policy claim and the duration claim, both at the requested torque.
@@ -551,10 +553,13 @@ def _requirement_claim(req: Requirement, sc: Scenario, ev: PolicyEvaluator, sol:
     if cap is not None and cap.accepted and cap.value_Nm is not None:
         margin = (cap.value_Nm - req.target_Nm) if req.direction > 0 else (req.target_Nm - cap.value_Nm)
     if req.operator == "band":
-        return _band_claim(req, sc, ev, sol, cap, ratings, stated, margin, product, source_band_torque)
+        return _band_claim(req, sc, ev, sol, cap, ratings, stated, margin, product, source_band_torque,
+                           catalogue, terminal_tol)
     policy = sol.policy_claim
     dur = duration_claim(ratings, req.duration_s, req.speed_rpm, req.target_Nm, stated, product)
     parts = [policy] + ([dur] if dur is not None else [])
+    if catalogue:
+        parts.append(shaft_rating_claim(catalogue, sc.speed_rpm, req.target_Nm, sc.Vdc_V, terminal_tol))
     agg = aggregate_and(parts)
     quals = tuple(q for p in parts for q in p.qualifiers)
     if cap is not None and margin is not None and agg.status is Status.FEASIBLE:
@@ -564,16 +569,23 @@ def _requirement_claim(req: Requirement, sc: Scenario, ev: PolicyEvaluator, sol:
                   f"{req.req_id}: {req.target_Nm:g} N*m at {req.speed_rpm:g} rpm, Vdc = {sc.Vdc_V:g} V",
                   policy.scope, policy.policy, dur.time_horizon if dur else "static steady-state (no duration)",
                   agg.reasons, tuple(e for p in parts for e in p.evidence), quals,
-                  "AND of: " + ", ".join(f"{p.name}={p.status.value}" for p in parts))
+                  "AND of: " + ", ".join(f"{p.name}={p.status.value}" for p in parts)
+                  + (" · " + parts[-1].detail if catalogue and parts[-1].status is not Status.FEASIBLE else ""))
     wit_T = req.target_Nm if sol.point is not None and agg.status is Status.FEASIBLE else None
     return claim, margin, dur, wit_T, sol
 
 
-def _band_claim(req, sc, ev, sol_c, cap, ratings, stated, margin, product=None, source_band_torque=None):
+def _band_claim(req, sc, ev, sol_c, cap, ratings, stated, margin, product=None, source_band_torque=None,
+                catalogue=None, terminal_tol=0.):
     lo, hi = req.target_Nm - req.band_Nm, req.target_Nm + req.band_Nm
     q = (f"{req.req_id}: some shaft torque in [{lo:g}, {hi:g}] N*m at {req.speed_rpm:g} rpm, Vdc = {sc.Vdc_V:g} V "
          f"(band existence, one witness for every part)")
     cands = [req.target_Nm, lo, hi] + [float(x) for x in np.linspace(lo, hi, BAND_SAMPLES)]
+    if catalogue and catalogue.get("bound", {}).get("motor"):
+        rating = catalogue["cards"]["motor"].get("max_torque_Nm")
+        if rating is not None:
+            rating = finite("max_torque_Nm", rating)
+            cands.extend(t for t in (-rating, rating) if lo <= t <= hi)
     if cap is not None and cap.accepted:
         cands += [x for seg in cap.segments for x in seg if lo <= x <= hi]
     order = ([source_band_torque] if source_band_torque is not None else
@@ -583,6 +595,8 @@ def _band_claim(req, sc, ev, sol_c, cap, ratings, stated, margin, product=None, 
         s_T = sol_c if T == req.target_Nm else ev.solve(T)
         d_T = duration_claim(ratings, req.duration_s, req.speed_rpm, T, stated, product)
         parts = [s_T.policy_claim] + ([d_T] if d_T is not None else [])
+        if catalogue:
+            parts.append(shaft_rating_claim(catalogue, sc.speed_rpm, T, sc.Vdc_V, terminal_tol))
         agg = aggregate_and(parts)
         tried.append((T, agg.status.value))
         if agg.status is Status.FEASIBLE:
@@ -593,6 +607,13 @@ def _band_claim(req, sc, ev, sol_c, cap, ratings, stated, margin, product=None, 
                           f"witness torque {T:.6g} N*m inside the band: " + ", ".join(
                               f"{p.name}={p.status.value}" for p in parts))
             return claim, margin, d_T, T, s_T
+    if catalogue:
+        least = max(lo, min(0., hi))
+        # A different torque may move a coupled source root. Only the invariant bounds exclude the whole band.
+        exclusion = shaft_rating_claim(catalogue, sc.speed_rpm, least,
+                                       sc.Vdc_V if source_band_torque is None else None, terminal_tol)
+        if exclusion.status is Status.INFEASIBLE:
+            return exclusion, margin, d_T, None, sol_c
     if source_band_torque is not None:
         return (Claim("requirement_at_condition", Status.UNKNOWN, q, sc.scenario_id,
                       reasons=(Reason.COUPLED_MODEL_REQUIRED,), detail="no joint torque, policy and source-voltage "
@@ -889,7 +910,7 @@ def evaluate_requirement(req: Requirement, drive: DriveModel, *, scenario: Scena
                          settings: NumericalSettings = DEFAULT_SETTINGS, range_samples: int = 5,
                          with_capability: bool = True, extra_claims: tuple = (),
                          source_coupling: dict | None = None,
-                         error_budget: ErrorBudget | None = None) -> DecisionRecord:
+                         error_budget: ErrorBudget | None = None, catalogue=None) -> DecisionRecord:
     """``extra_claims``: requirement-level claims AND-aggregated with the conditions (e.g. the DC source coupling
     of an OCV-stated Vdc); ``source_coupling``: the resolution record behind such a claim; ``error_budget``: the
     declared error the torque margin is compared with (a separate layer - the verdict never changes)."""
@@ -916,7 +937,8 @@ def evaluate_requirement(req: Requirement, drive: DriveModel, *, scenario: Scena
                       "magnet_temp_C": sc.magnet_temp_C}
             band_search = (source_coupling or {}).get("band_search", {})
             rc, margin, dur, wit_T, wit_sol = _requirement_claim(req, sc, ev, sol, cap, ratings, stated, product,
-                                                                band_search.get("torque_Nm"))
+                                                                band_search.get("torque_Nm"), catalogue,
+                                                                1e-6 if (source_coupling or {}).get("source", {}).get("R_eq_ohm") else 0.)
             results.append(ConditionResult(sc, sol, cap, dur, rc, margin, wit_T, wit_sol))
             fw = iron_loss_scope(drive, ev.k, (wit_sol or sol).point, margin)
             if fw is not None:
@@ -948,6 +970,14 @@ def evaluate_requirement(req: Requirement, drive: DriveModel, *, scenario: Scena
                 item = _replace(item, requirement_claim=claim, witness_torque_Nm=None)
             corrected.append(item)
         results = corrected
+    if catalogue and source_coupling and any(r.requirement_claim.status is Status.UNKNOWN for r in results):
+        # Shaft speed and the least absolute torque in the accepted band do not depend on the unknown DC root.
+        width = req.band_Nm if req.operator == "band" else 0.
+        least = max(req.target_Nm - width, min(0., req.target_Nm + width))
+        fixed = shaft_rating_claim(catalogue, req.speed_rpm, least, None)
+        if fixed.status is Status.INFEASIBLE:
+            results = [_replace(r, requirement_claim=fixed, witness_torque_Nm=None)
+                       if r.requirement_claim.status is Status.UNKNOWN else r for r in results]
     agg = aggregate_and([*(r.requirement_claim for r in results), *extra_claims])
     qualifiers = [q for q in (wind_note, mag_note) if q]
     certificates = []
@@ -1037,6 +1067,14 @@ def evaluate_requirement(req: Requirement, drive: DriveModel, *, scenario: Scena
         snapshot["error_budget"] = error_budget.describe()
     if extra_claims:
         snapshot["extra_claims"] = [c.to_dict() for c in extra_claims]
+    if catalogue:
+        snapshot["catalogue_ratings"] = rating_evidence(catalogue)
+        for cr in results:
+            for item in cr.requirement_claim.evidence:
+                if item.kind is EvidenceKind.DIRECT_EVALUATION and "catalogue" in item.to_dict().get("data", {}):
+                    if any(q["status"] != "PASS" for q in item.to_dict()["data"]["checks"]):
+                        if item.summary not in limiting:
+                            limiting.append(item.summary)
     sens = _loss_limited_sensitivity(req, drive, results, settings, several=(len(mags) > 1, several_w))
     if sens:
         qualifiers.append(

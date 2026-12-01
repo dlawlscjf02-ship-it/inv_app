@@ -226,6 +226,33 @@ def _gap_exceeds(a, b, cap):
     return b-a > cap + math.ulp(a) + math.ulp(b) + math.ulp(cap)
 
 
+def _interval_check(interval_V, allowed_V):
+    lo, hi = interval_V
+    a, b = allowed_V
+    if hi < a or lo > b:
+        return "FAIL"
+    return "PASS" if a <= lo <= hi <= b else "UNKNOWN"
+
+
+def _combined_checks(states):
+    return "FAIL" if "FAIL" in states else "PASS" if states == {"PASS"} else "UNKNOWN"
+
+
+def _check_fit_spread(fit, discrepancy):
+    # Compare each true peak with the mean of these same peaks. Its own contribution
+    # cancels in part. In particular a single fit peak differs from its own mean by zero.
+    n = len(fit)
+    anchor = fit[0]["peak_band_V"][0]
+    lo_mean, hi_mean = (math.fsum((r["peak_band_V"][side] - anchor)/n for r in fit) for side in (0, 1))
+    for r in fit:
+        lo, hi = r["peak_band_V"]
+        own_width = (hi - lo)/n
+        delta = [math.fsum([lo-anchor, -hi_mean, own_width]), math.fsum([hi-anchor, -lo_mean, -own_width])]
+        r["deviation_from_fit_mean_V"] = delta
+        r["fit_repeatability"] = _interval_check(delta, [-discrepancy, discrepancy])
+    return _combined_checks({r["fit_repeatability"] for r in fit})
+
+
 def _slew_conflict(segment, sensor):
     """Check every pair against a bounded-slope curve, including correlated adjacent sensor offsets, in O(n)."""
     slope, error, sync = (sensor[k] for k in ("max_slew_V_per_ms", "accuracy_V", "time_error_ms"))
@@ -454,8 +481,9 @@ def evaluate(body, project=None):
             issues.append(f"{key} 전압 오차의 독립 절대 상계와 적용 범위·출처를 확인하세요.")
     acquisition_refs = {r[k] for r in records for k in ("id", "acquisition_id", "source", "source_sha256", "samples_sha256")
                         if _text(r.get(k))}
-    if bounds["residual"].get("source") in acquisition_refs:
-        issues.append("보류·보정에 사용한 계측 원자료 밖에서 정당화한 잔차 절대 상계가 필요합니다.")
+    for key, label in (("residual", "반복 편차"), ("part", "부품 편차"), ("numeric", "수치해 오차")):
+        if bounds[key].get("source") in acquisition_refs:
+            issues.append(f"기준 시편의 보정·보류 파형과 별도로 {label}의 절대 상계를 정당화한 근거가 필요합니다.")
     if body.get("system_link") and bounds["numeric"].get("source") == body["system_link"]["run_id"]:
         issues.append("원천 실행의 두 계산 간 피크 차이와 별도로, 세분화·수렴에 대한 수치해의 절대 오차 근거를 연결하세요.")
     if (sensor.get("slew_method") != "absolute_bound" or not _text(sensor.get("slew_source")) or
@@ -468,7 +496,7 @@ def evaluate(body, project=None):
     observed = [r["peak_band_V"] for r in records if r["peak_band_V"]]
     empirical = [min(p[0] for p in observed), max(p[1] for p in observed)] if observed else None
     band = bias = repeat_band = mean_peak = None
-    validation = "UNKNOWN"
+    validation = fit_check = "UNKNOWN"
     if fit and nominal_ok:
         # Interval means enclose the unknown mean physical discrepancy of the calibration runs.
         mean_peak = [math.fsum(r["peak_band_V"][k]/len(fit) for r in fit) for k in (0, 1)]
@@ -476,13 +504,16 @@ def evaluate(body, project=None):
         discrepancy = bounds["residual"]["value_V"]
         if discrepancy is not None:
             repeat_band = [max(0., mean_peak[0] - discrepancy), finite("repeat_upper_V", mean_peak[1] + discrepancy)]
+            fit_check = _check_fit_spread(fit, discrepancy)
+            for r in fit:
+                if r["fit_repeatability"] != "PASS":
+                    lo, hi = r["deviation_from_fit_mean_V"]
+                    state = "밖에 있습니다" if r["fit_repeatability"] == "FAIL" else "안팎에 걸칩니다"
+                    issues.append(f"{r['id']} · 보정 평균 대비 편차 [{lo:g}, {hi:g}] V가 반복 허용대 ±{discrepancy:g} V {state}. "
+                                  "원시 파형·시험 조건과 상계의 근거를 다시 확인하세요.")
             for r in holdout:
-                lo, hi = r["peak_band_V"]
-                a, b = repeat_band
-                r["validation"] = "PASS" if a <= lo <= hi <= b else "FAIL" if hi < a or lo > b else "UNKNOWN"
-            if holdout:
-                states = {r["validation"] for r in holdout}
-                validation = "FAIL" if "FAIL" in states else "PASS" if states == {"PASS"} else "UNKNOWN"
+                r["validation"] = _interval_check(r["peak_band_V"], repeat_band)
+            validation = _combined_checks({r["validation"] for r in holdout})
             if all(bounds[k]["value_V"] is not None for k in ("part", "numeric")):
                 extension = finite("part_and_numeric_V", bounds["part"]["value_V"] + bounds["numeric"]["value_V"])
                 band = [max(0., repeat_band[0] - extension), finite("conditional_upper_V", repeat_band[1] + extension)]
@@ -510,7 +541,8 @@ def evaluate(body, project=None):
             action = f"전압대가 한계와 겹칩니다. {label[largest]}의 ±{contributions[largest]:g} V 상계를 좁힐 시험 또는 검산을 수행하세요."
     evidence = {"target": target, "nominal": nominal, "limit": limit, "sensor": sensor, "bounds": bounds,
                 "captures": records, "fit_ids": [r["id"] for r in fit], "holdout_ids": [r["id"] for r in holdout],
-                "fit_bias_band_V": bias, "reference_repeat_band_V": repeat_band, "holdout_status": validation,
+                "fit_bias_band_V": bias, "reference_repeat_band_V": repeat_band, "fit_repeatability_status": fit_check,
+                "holdout_status": validation,
                 "uncertainty_contributions_V": contributions,
                 "step_shift_V": abs(coarse-n) if coarse is not None and n is not None else None,
                 "direct_violation_id": witness["id"] if witness else None, "issues": issues, "system_link": body.get("system_link")}
@@ -523,11 +555,15 @@ def evaluate(body, project=None):
     summary = {"PASS": "지정한 RFQ점의 근거를 갖춘 물리 피크 상한이 허용값 이내입니다.",
                "FAIL": "같은 포트·운전점의 물리 피크 하한이 허용값을 초과합니다.",
                "UNKNOWN": "지정한 RFQ점의 물리 피크와 허용값 관계가 아직 결정되지 않았습니다."}[status]
+    if status == "UNKNOWN" and fit_check == "FAIL":
+        summary = "기준 시편의 보정 기록이 반복 편차 상계를 위반해 실물 피크 판정을 보류합니다."
     visible = []
     if n is not None:
         visible.append(f"계산 피크 {n:g} V")
     if band:
         label = "물리 전압대" if physical else "입력 가정의 예측대"
+        if fit_check == "FAIL":
+            label = "보정 기록이 반증한 가정의 예측대"
         visible.append(f"{label} {band[0]:g}–{band[1]:g} V")
     if ceiling is not None:
         visible.append(f"허용 {ceiling:g} V")

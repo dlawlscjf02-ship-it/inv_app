@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from ...errors import InputValidationError
 from ...files import parse_json
 from ...i18n import tr
+from ...studies.rfq_scope import exclusion_record, unmodelled_clauses
 from ..widgets import combo
 
 
@@ -198,10 +199,12 @@ def _json_value(field, expected):
 
 
 class OfferLine(QWidget):
-    def __init__(self, boundary, data):
+    def __init__(self, boundary, data, rfq_context):
         super().__init__()
         self.original = copy.deepcopy(data)
         self.boundary = boundary
+        self.rfq_context = rfq_context
+        self.exclusions = copy.deepcopy(data.get("scope_exclusions", []))
         layout = QVBoxLayout(self)
         customer = _group(layout, "원문과 사용 시간", "Customer wording and duration")
         self.code = _field(customer, "id", "요구 번호", "Requirement ID", data.get("id"))
@@ -352,10 +355,87 @@ class OfferLine(QWidget):
             tr("고객과 합의가 필요한 조항을 줄마다 입력", "One unresolved customer clause per line")
         )
         acceptance.addRow(tr("미합의 조항", "Open clauses"), self.open_clauses)
+        exception = _group(layout, "원문 중 별도 확인할 조항", "Customer clauses outside the structured checks")
+        self.scope_group = exception.parentWidget()
+        self.clause = QComboBox()
+        self.clause.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.clause.setMinimumContentsLength(25)
+        exception.addRow(tr("검토 조항", "Clause"), self.clause)
+        self.scope_note = QLabel()
+        self.scope_note.setTextFormat(Qt.PlainText)
+        self.scope_note.setWordWrap(True)
+        exception.addRow(self.scope_note)
+        self.scope_reference = _field(exception, "scope_reference", "고객 합의 문서·개정·조항", "Customer agreement, revision and clause", None)
+        self.register_scope = QPushButton(tr("선택 조항에 고객의 인수 범위 제외 등록", "Record customer's scope exclusion for this clause"))
+        self.remove_scope = QPushButton(tr("제외 철회 · 미확정으로 복원", "Withdraw exclusion and reopen clause"))
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.register_scope)
+        buttons.addWidget(self.remove_scope)
+        exception.addRow(buttons)
+        self.register_scope.clicked.connect(self._register_scope)
+        self.remove_scope.clicked.connect(self._withdraw_scope)
+        self.clause.currentIndexChanged.connect(self._scope_status)
+        self.question.textChanged.connect(self.refresh_clauses)
+        if self.boundary == "integrated":
+            self.mode.currentIndexChanged.connect(self.refresh_clauses)
+        for edit in self.findChildren(QLineEdit):
+            if edit is not self.scope_reference:
+                edit.textChanged.connect(self._scope_status)
+        for box in self.findChildren(QComboBox):
+            if box is not self.clause:
+                box.currentIndexChanged.connect(self._scope_status)
+        self.refresh_clauses()
         layout.addStretch()
+
+    def refresh_clauses(self):
+        was = self.clause.currentText()
+        self.clause.blockSignals(True)
+        self.clause.clear()
+        mode = self.mode.currentData() if self.boundary == "integrated" else None
+        self.clause.addItems(unmodelled_clauses(self.question.toPlainText(), mode))
+        if self.clause.findText(was) >= 0:
+            self.clause.setCurrentText(was)
+        self.clause.blockSignals(False)
+        self.scope_group.setVisible(self.clause.count() > 0)
+        self._scope_status()
+
+    def _scope_status(self):
+        clause = self.clause.currentText()
+        if not clause:
+            return
+        self.clause.setToolTip(clause)
+        stored = next((entry for entry in self.exclusions if entry["clause"] == clause), None)
+        self.remove_scope.setEnabled(stored is not None)
+        if not stored:
+            self.scope_note.setText(clause + "\n" + tr("미확정 · 별도 근거로 검토하거나 고객이 제외한 범위의 문서를 연결하세요.",
+                                                       "Open. Review separately or record the customer's document excluding this clause."))
+            return
+        try:
+            valid = stored == exclusion_record(clause, stored["reference"], self.rfq_context(), self.values())
+        except (ValueError, TypeError):
+            valid = False
+        status = (tr("고객 합의로 제외", "Excluded by customer agreement") if valid else
+                  tr("미확정 · 현재 원문·요구 또는 개정에서 재확인 필요", "Open. Reconfirm the changed RFQ, wording or conditions."))
+        self.scope_note.setText(f"{clause}\n{status} · {stored['reference']}")
+
+    def _register_scope(self):
+        clause = self.clause.currentText()
+        try:
+            entry = exclusion_record(clause, self.scope_reference.text(), self.rfq_context(), self.values())
+        except (ValueError, TypeError) as exc:
+            self.scope_note.setText(str(exc))
+            return
+        self.exclusions = [old for old in self.exclusions if old["clause"] != clause] + [entry]
+        self._scope_status()
+
+    def _withdraw_scope(self):
+        self.exclusions = [old for old in self.exclusions if old["clause"] != self.clause.currentText()]
+        self._scope_status()
 
     def values(self):
         line = copy.deepcopy(self.original)
+        if self.exclusions or "scope_exclusions" in line:
+            line["scope_exclusions"] = copy.deepcopy(self.exclusions)
         for key, value in (
             ("id", self.code.text().strip()),
             ("text", self.question.toPlainText().strip()),
@@ -410,9 +490,10 @@ class OfferLine(QWidget):
 
 
 class BoundaryForm(QWidget):
-    def __init__(self, kind, body):
+    def __init__(self, kind, body, rfq_context):
         super().__init__()
         self.kind, self.original = kind, copy.deepcopy(body)
+        self.rfq_context = rfq_context
         self.rows = []
         layout = QVBoxLayout(self)
         ports = BOUNDARIES[kind]
@@ -553,7 +634,7 @@ class BoundaryForm(QWidget):
             while f"R-{i}" in numbers:
                 i += 1
             data = {"id": f"R-{i}"}
-        editor = OfferLine(self.kind, data)
+        editor = OfferLine(self.kind, data, self.rfq_context)
         self.rows.append(editor)
         scroller = _scroll(editor)
         index = self.lines.addWidget(scroller)
@@ -889,10 +970,19 @@ class OfferEditor(QDialog):
                 tr("저장된 공급 제품 경계를 확인하세요.", "Check the stored supply boundary."),
                 field="boundary",
             )
-        self.forms[kind] = BoundaryForm(kind, current)
+        self.forms[kind] = BoundaryForm(kind, current, self._rfq_context)
         self.product_layout.addWidget(self.forms[kind])
         self.boundary.currentIndexChanged.connect(self._select)
         self._select()
+        for field in self.metadata.values():
+            field.textChanged.connect(self._refresh_scope)
+
+    def _rfq_context(self):
+        return {"boundary": self.boundary.currentData(), **{key: edit.text().strip() for key, edit in self.metadata.items()}}
+
+    def _refresh_scope(self):
+        for row in self.forms[self.boundary.currentData()].rows:
+            row._scope_status()
 
     def _example(self):
         from ...studies.supplier_offer import example_offer
@@ -916,7 +1006,7 @@ class OfferEditor(QDialog):
         if hasattr(self, "section"):
             self.section.removeTab(self.section.indexOf(self.private_page))
         if kind not in self.forms:
-            self.forms[kind] = BoundaryForm(kind, {})
+            self.forms[kind] = BoundaryForm(kind, {}, self._rfq_context)
             self.product_layout.addWidget(self.forms[kind])
         for key, pane in self.forms.items():
             pane.setVisible(key == kind)

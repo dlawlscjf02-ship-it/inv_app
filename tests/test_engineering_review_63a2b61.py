@@ -300,7 +300,7 @@ W_NODE = "stator winding (hot spot)"
 @pytest.mark.parametrize("dur", [600.0, math.inf])
 def test_f05_a_declared_rs_law_makes_the_duration_claim_self_consistent(dur):
     """400 N*m at 3000 rpm: FEASIBLE with the winding at 158.5 degC and the copper loss at 20 degC before; the
-    coupled path reaches 180 degC at ~242 s and settles at 230 degC."""
+    physical Cauer layers reach 180 degC at about 283 s and settle at 230 degC."""
     from traction_workbench.extensions.thermal import thermal_duration
     from traction_workbench.extensions.thermal_cycle import Feedback, LoadPhase, repeated_load
     d = _law_drive_api()
@@ -312,7 +312,9 @@ def test_f05_a_declared_rs_law_makes_the_duration_claim_self_consistent(dur):
     assert wind["steady_state_C"] == pytest.approx(230.2, abs=0.5)
     ref = repeated_load(d, sc, Q, [LoadPhase(400.0, 3000.0, 600.0)], cycles=1, feedback=Feedback(True), allowed=False)
     assert r["time_to_first_limit_s"] == pytest.approx(ref["first_limit"]["t_s"], rel=0.005)   # same physics
-    assert 230.0 < r["time_to_first_limit_s"] < 255.0
+    # Direct integration of the three physical layer energy balances with a changing coolant boundary
+    # gives 283.412092 s. The historical 230..255 s band applied the coolant step to the solid instantly.
+    assert r["time_to_first_limit_s"] == pytest.approx(283.412092, rel=.005)
 
 
 def test_f05_availability_with_the_law_is_bounded_at_the_hot_corner():
@@ -330,15 +332,21 @@ def test_f05_availability_with_the_law_is_bounded_at_the_hot_corner():
     assert r["periodic"]["peak_C"][W_NODE] <= 180.0 + 0.05
 
 
-def test_f06_the_requested_horizon_is_never_truncated():
-    """500 cycles x 0.02 s, winding limit 90.933 degC: the run stopped after 401 cycles (0.02 K per cycle) and said
-    FEASIBLE; the limit is crossed in cycle 449."""
+@pytest.mark.parametrize("limit,expected_cycle", [(90.933, None), (81.01274184715774, 449)])
+def test_f06_the_requested_horizon_is_never_truncated(limit, expected_cycle):
+    """Keep the original 90.933 °C, 500-cycle case. Independent Cauer matrix exponentials give
+    81.003531 / 81.021953 °C at cycles 448 / 449 and 81.923127 °C at 500. The second limit
+    preserves the late-first-crossing regression with the continuous solid-state trajectory."""
     from traction_workbench.extensions.thermal_cycle import Feedback, LoadPhase, repeated_load
     sc = Scenario("cyc", 3000.0, 600.0, api._limits({}), coolant_temp_C=65.0)
-    r = repeated_load(api._drive({}), sc, _thermal_fixture(winding_limit=90.933),
+    r = repeated_load(api._drive({}), sc, _thermal_fixture(winding_limit=limit),
                       [LoadPhase(440.0, 3000.0, 0.01), LoadPhase(300.0, 3000.0, 0.01)], cycles=500,
                       feedback=Feedback(False), allowed=False, resolution_check=False)
-    assert r["claim"]["status"] == "INFEASIBLE" and r["first_limit"]["cycle"] == 449
+    assert r["per_cycle"][-1]["peak_C"][W_NODE] == pytest.approx(81.9231271, abs=1e-5)
+    if expected_cycle is None:
+        assert r["claim"]["status"] == "FEASIBLE" and r["first_limit"] is None
+    else:
+        assert r["claim"]["status"] == "INFEASIBLE" and r["first_limit"]["cycle"] == expected_cycle
     assert r["claim"]["time_horizon"] == "500 x 0.02 s duty cycle"
 
 

@@ -1,0 +1,12 @@
+{
+  "design_id": "M140 / I280 / G9 / C140 · 155 A peak",
+  "cooling_from": ["M140 / I280 / G9 / C30"],
+  "current_A_peak": {
+    "min": 160,
+    "max": 245,
+    "step": 5,
+    "basis": "Synthetic I280 control study. Only 5 A peak increments are permitted.",
+    "revision": "DEMO-CAL-B"
+  },
+  "combine_cooling_current": true
+}

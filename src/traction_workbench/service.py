@@ -6,6 +6,7 @@ decision data keep full precision).
 
 from __future__ import annotations
 
+import json
 import time
 from functools import lru_cache
 
@@ -16,6 +17,7 @@ from . import spec_fixtures as sf
 from .analysis.compare import compare_scenarios
 from .analysis.dominance import capability_dominance, requirement_relaxation
 from .analysis.sizing import size_parameter
+from .catalogue import catalogue_ratings
 from .decision import evaluate_requirement, jsonable as _jsonable
 from .errors import InputValidationError, OutsideModelDomain
 from .io import BUILTIN_DRIVES, case_from_dict, drive_from_dict, limits_from_dict
@@ -197,7 +199,8 @@ def resolve_case_source(case_dict: dict):
                 exact = replace(r, target_Nm=float(torque), operator="achieve", band_Nm=0.0,
                                 Vdc_V=voltage, Vdc_quantifier="at_point")
                 candidate = evaluate_requirement(exact, case.drive, scenario=tmpl, source_limits=lim,
-                                                 ratings=case.ratings, with_capability=False)
+                                                 ratings=case.ratings, with_capability=False,
+                                                 catalogue=catalogue_ratings(base.get("drive") or {}))
                 trial.update(V_terminal_V=voltage, verdict=candidate.verdict.status.verdict)
                 if candidate.verdict.status is Status.FEASIBLE:
                     band["torque_Nm"] = float(torque)
@@ -212,7 +215,7 @@ def resolve_case_source(case_dict: dict):
         w = scenarios[0].omega_m
         least_power = min((r.target_Nm - r.band_Nm) * w, (r.target_Nm + r.band_Nm) * w)
         if info["status"] == "NO_SOLUTION" and not any(
-                p["status"] == "NO_SOLUTION" and least_power > (1 + MAX_TRANSFER_REL_TOL) * p["max_transfer_W"]
+                p["status"] == "NO_SOLUTION" and least_power > (1 + MAX_TRANSFER_REL_TOL) * p["shaft_power_ceiling_W"]
                 for p in pts):
             info["status"] = "NOT_RESOLVED"
     q = f"inverter terminal voltage from battery OCV {' .. '.join(f'{v:g}' for v in ocvs)} V"
@@ -241,13 +244,17 @@ def resolve_case_source(case_dict: dict):
                                        "voltage coverage between the endpoints"))
         return at(vt), info, tuple(claims)
     bad = [p for p in pts if p["status"] != "RESOLVED"]
-    # every point is shown at a voltage it can actually see: the resolved terminal voltage, else the ceiling V_hi
-    shown = [p.get("V_terminal_V") or p.get("V_terminal_max_V") or p["V_oc_V"] for p in pts]
+    # Outside the characterised current/OCV range a calculated line extension has no physical voltage bound.
+    shown = [p["V_oc_V"] if p["status"] == "OUTSIDE_SOURCE_MODEL" else
+             p.get("V_terminal_V") or p.get("V_terminal_max_V") or p["V_oc_V"] for p in pts]
     info["V_shown_V"] = shown
     where = ("the drive-side conditions below are shown at the highest terminal voltage an operating point can see "
              "(" + ", ".join(f"{_shown(v, 'voltage')} V" for v in shown) + ")"
              if any(p.get("V_terminal_max_V") for p in bad) else
              "the drive-side conditions below are shown at the OCV, without a source drop")
+    if any(p["status"] == "OUTSIDE_SOURCE_MODEL" for p in bad):
+        where = ("outside the characterised domain the drive-side illustration uses OCV; "
+                 "the actual terminal voltage there is unknown")
     if info["status"] == "NO_SOLUTION":
         proof = next(p for p in bad if p["status"] == "NO_SOLUTION")
         claim = Claim("source_coupling", Status.INFEASIBLE, q, scope, reasons=(Reason.NECESSARY_CONDITION_VIOLATED,),
@@ -257,7 +264,7 @@ def resolve_case_source(case_dict: dict):
             (Reason.BOUNDARY_WITHIN_TOLERANCE,) if any(p.get("boundary") for p in bad) else \
             (Reason.NUMERICAL_UNRESOLVED,)
         claim = Claim("source_coupling", Status.UNKNOWN, q, scope, reasons=why,
-                      detail=bad[0]["reason"] + f" (no terminal voltage resolved: {where} - optimistic; a drive-side "
+                      detail=bad[0]["reason"] + f" (no terminal voltage resolved: {where}; a drive-side "
                                                 "violation there is not decisive)")
     return at(shown), info, (claim,)
 
@@ -268,7 +275,7 @@ def evaluate_decision(case_dict: dict):
     case = case_from_dict(case_dict)
     rec = evaluate_requirement(case.requirement, case.drive, scenario=case.scenario, source_limits=case.limits,
                                ratings=case.ratings, extra_claims=extra, source_coupling=source_info,
-                               error_budget=case.error_budget)
+                               error_budget=case.error_budget, catalogue=catalogue_ratings(case_dict.get("drive") or {}))
     return rec, case
 
 
@@ -495,54 +502,62 @@ def idiq_map(drive: DriveModel, limits: DcSourceLimits, speed_rpm: float, Vdc_V:
     return _jsonable(out)
 
 
-@lru_cache(maxsize=1)
 def acceptance_summary() -> dict:
-    """Live comparison of production output with the immutable golden fixtures."""
+    """Compare exactly the reference bytes that the current manifest check inspected."""
+    directory = sf.spec_dir()
+    names = ("synthetic_drive.json", "golden_forward.json", "golden_inverse.json", "golden_capability.json")
+    files = {name: (directory / name).read_bytes().decode("utf-8") for name in names}
+    manifest = sf.verify_manifest(directory, captured=files)
+    rows = _acceptance_rows(tuple(files.items()))
+    return {**rows, "manifest": manifest, "manifest_ok": all(m["ok"] for m in manifest)}
+
+
+@lru_cache(maxsize=1)
+def _acceptance_rows(captured) -> dict:
     from .physics import evaluate_point
+    files = dict(captured)
+    limits = sf.synthetic_limits(files=files)
     t0 = time.perf_counter()
     rows = []
-    fwd = sf.load("golden_forward.json")
+    fwd = json.loads(files["golden_forward.json"])
     fmap = {"i_peak_A": "i_peak_A", "vd_V_peak": "vd_V", "vq_V_peak": "vq_V", "v_peak_V": "v_peak_V",
             "Te_Nm": "Te_Nm", "Tshaft_Nm": "Tshaft_Nm", "Pdc_W": "Pdc_W", "Pac_W": "Pac_W"}
     for c in fwd["cases"]:
-        d = sf.synthetic_drive(c.get("parameter_overrides"))
+        d = sf.synthetic_drive(c.get("parameter_overrides"), files=files)
         inp = c["input"]
-        pt = evaluate_point(DriveKernel(d, sf.synthetic_scenario(inp["n_rpm"], inp["Vdc_V"])),
+        pt = evaluate_point(DriveKernel(d, sf.synthetic_scenario(inp["n_rpm"], inp["Vdc_V"], source_limits=limits)),
                             inp["id_A_peak"], inp["iq_A_peak"])
         worst = max(abs(getattr(pt, a) - c["expected"][g]) / max(1.0, abs(c["expected"][g])) for g, a in fmap.items())
         rows.append({"group": "forward", "case": c["case_id"], "metric": "max normalised discrepancy",
                      "value": worst, "tolerance": 1e-10, "pass": worst <= 1e-10,
                      "labels_ok": sorted(pt.violated_groups()) == sorted(c["expected_violations"])})
-    inv = sf.load("golden_inverse.json")
-    drive = sf.synthetic_drive()
+    inv = json.loads(files["golden_inverse.json"])
+    drive = sf.synthetic_drive(files=files)
     for c in inv["cases"]:
         inp = c["input"]
-        sol = PolicyEvaluator(drive, sf.synthetic_scenario(inp["n_rpm"], inp["Vdc_V"])).solve(inp["Tshaft_requested_Nm"])
+        sol = PolicyEvaluator(drive, sf.synthetic_scenario(inp["n_rpm"], inp["Vdc_V"], source_limits=limits)).solve(inp["Tshaft_requested_Nm"])
         e = c["expected_policy_solution"]
         labels = (sol.electrical.status.value == c["electrical_existence"]
                   and sol.policy_claim.status.value == c["minimum_current_policy_with_dc"])
-        if e is None:
+        if e is None or sol.point is None:
             rows.append({"group": "inverse", "case": c["case_id"], "metric": "no solution (proof)",
-                         "value": None, "tolerance": None, "pass": sol.point is None and labels, "labels_ok": labels})
+                         "value": None, "tolerance": None, "pass": e is None and sol.point is None and labels, "labels_ok": labels})
             continue
         err = max(abs(sol.point.id_A - e["id_A_peak"]), abs(sol.point.iq_A - e["iq_A_peak"]))
         rows.append({"group": "inverse", "case": c["case_id"], "metric": "max |d id|, |d iq| (A)", "value": err,
                      "tolerance": 1e-3, "pass": err <= 1e-3 and labels, "labels_ok": labels,
                      "dPdc_W": abs(sol.point.Pdc_W - e["Pdc_W"])})
-    cap = sf.load("golden_capability.json")
+    cap = json.loads(files["golden_capability.json"])
     for c in cap["cases"]:
-        ev = PolicyEvaluator(drive, sf.synthetic_scenario(c["n_rpm"], c["Vdc_V"]))
+        ev = PolicyEvaluator(drive, sf.synthetic_scenario(c["n_rpm"], c["Vdc_V"], source_limits=limits))
         r = policy_capability(ev, 1 if c["expected_Tshaft_Nm"] > 0 else -1)
         err = abs(r.value_Nm - c["expected_Tshaft_Nm"])
         rows.append({"group": "capability", "case": f"{c['n_rpm']} rpm / {c['Vdc_V']} V "
                                                     f"({'+' if c['expected_Tshaft_Nm'] > 0 else '-'})",
                      "metric": "|d T| (N*m)", "value": err, "tolerance": r.gap_tolerance_Nm,
                      "pass": err <= r.gap_tolerance_Nm, "certified": r.certified, "labels_ok": True})
-    manifest = sf.verify_manifest()
     return _jsonable({
         "software_version": __version__,
-        "manifest": manifest,
-        "manifest_ok": all(m["ok"] for m in manifest),
         "rows": rows,
         "all_pass": all(r["pass"] for r in rows),
         "elapsed_s": time.perf_counter() - t0,

@@ -211,6 +211,59 @@ def test_no_probabilistic_reduction_during_error_budget_and_mean_uses_only_fit(c
     assert r["conditional_band_V"][1] == pytest.approx(first["conditional_band_V"][1]+3.2)
 
 
+def test_fit_spread_can_refute_transfer_even_when_the_independent_holdout_passes(case):
+    fit, hold = case["captures"]
+    other = {**fit, "id": "fit-B", "acquisition_id": "independent-B", "source": "B.csv"}
+    case["captures"] = [fit, other, hold]
+    case["sensor"].update(accuracy_V=.2, max_slew_V_per_ms=60)
+    case["bounds"]["residual"]["value_V"] = 2
+    fit["samples_csv"], other["samples_csv"], hold["samples_csv"] = [trace(v) for v in (620, 646, 633)]
+    r = pe.evaluate(case)
+    e = r["evidence"]
+    assert r["status"] == "UNKNOWN" and r["physical_band_V"] is None
+    assert e["fit_repeatability_status"] == "FAIL" and e["holdout_status"] == "PASS"
+    # At 0.1 ms spacing and 60 V/ms slew each interval is [peak-0.2, peak+3.2].
+    # For two fit runs the signed distance of B from their true mean is (B-A)/2.
+    assert e["captures"][1]["deviation_from_fit_mean_V"] == pytest.approx([11.3, 14.7])
+    assert "run-fit" in r["next_action"] and "2 V" in r["next_action"]
+    case["limit"]["value_V"] = 645
+    rejected = pe.evaluate(case)
+    assert rejected["status"] == "FAIL" and rejected["evidence"]["direct_violation_id"] == "fit-B"
+
+    # A larger external repeatability bound admits both fit runs but overlaps the product limit.
+    case["limit"]["value_V"] = 650
+    case["bounds"]["residual"]["value_V"] = 15
+    revised = pe.evaluate(case)
+    assert revised["evidence"]["fit_repeatability_status"] == "PASS"
+    assert revised["physical_band_V"][1] > 650 and revised["status"] == "UNKNOWN"
+
+
+def test_fit_mean_self_correlation_and_ambiguous_repeatability(case):
+    case["bounds"]["residual"]["value_V"] = 2
+    fit = case["captures"][0]
+    one = pe.evaluate(case)
+    assert one["evidence"]["captures"][0]["deviation_from_fit_mean_V"] == [0., 0.]
+    assert one["evidence"]["fit_repeatability_status"] == "PASS"
+    case["captures"].append({**fit, "id": "fit-2", "acquisition_id": "other-acq", "source": "other.csv",
+                             "samples_csv": trace(634)})
+    # With the existing ±1 V instrument and +2 V unobserved peak allowance, (B-A)/2 spans [-1, 3] V.
+    dubious = pe.evaluate(case)
+    assert dubious["evidence"]["captures"][-1]["deviation_from_fit_mean_V"] == pytest.approx([-1, 3])
+    assert dubious["evidence"]["fit_repeatability_status"] == dubious["status"] == "UNKNOWN"
+    assert dubious["physical_band_V"] is None and dubious["evidence"]["holdout_status"] == "PASS"
+    case["bounds"]["residual"]["value_V"] = 3
+    accepted = pe.evaluate(case)
+    assert accepted["evidence"]["fit_repeatability_status"] == accepted["status"] == "PASS"
+
+
+@pytest.mark.parametrize("key", ["part", "numeric"])
+def test_one_reference_acquisition_cannot_bound_part_or_solver_variation(case, key):
+    case["bounds"][key]["source"] = case["captures"][0]["source"]
+    r = pe.evaluate(case)
+    assert r["evidence"]["holdout_status"] == "PASS"
+    assert r["conditional_band_V"] and r["physical_band_V"] is None and r["status"] == "UNKNOWN"
+
+
 def test_noisy_jittered_sampling_encloses_the_independently_known_between_sample_peak(case):
     import random
     rng = random.Random(452)

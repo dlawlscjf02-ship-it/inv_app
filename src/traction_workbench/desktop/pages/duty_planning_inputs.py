@@ -115,6 +115,15 @@ class SearchBounds(QWidget):
             item.setCheckState(Qt.Checked if name in policy.get("cooling_from", []) else Qt.Unchecked)
             self.cooling.addItem(item)
         row.addRow(tr("냉각 제원을 가져올 후보", "Candidates supplying cooling data"), self.cooling)
+        self.combine = QCheckBox(tr("선택한 냉각 부품과 전류 설정을 함께 변경", "Also test the selected coolers with each current setting"))
+        self.combine.setChecked(bool(policy.get("combine_cooling_current")))
+        def enable_pairs():
+            self.combine.setEnabled(current_check.isChecked() and any(
+                self.cooling.item(i).checkState() == Qt.Checked for i in range(self.cooling.count())))
+        current_check.toggled.connect(enable_pairs)
+        self.cooling.itemChanged.connect(enable_pairs)
+        enable_pairs()
+        row.addRow(self.combine)
         layout.addStretch()
 
     def values(self):
@@ -148,6 +157,8 @@ class SearchBounds(QWidget):
         ]
         if donors:
             result["cooling_from"] = donors
+        if self.combine.isEnabled() and self.combine.isChecked():
+            result["combine_cooling_current"] = True
         return result if len(result) > 1 else None
 
 

@@ -22,9 +22,12 @@ FIELDS = {
     "witness_motor_torque_Nm": "모터축 토크 (N·m)", "witness_output_torque_Nm": "감속기 출력축 토크 (N·m)",
     "motor_speed_rpm": "모터 속도 (rpm)", "witness_current_peak_A": "상전류 피크 (A)",
     "witness_voltage_margin_V": "상전압 여유 (V)", "winding_peak_C": "권선 최고 온도 (°C)",
-    "junction_peak_C": "접합 최고 온도 (°C)", "dc_power_W": "DC 포트 전력 (W)",
+    "junction_peak_C": "접합 최고 온도 (°C)", "dc_power_W": "정적 DC 포트 전력 (W)",
+    "hold_loss_interval_W": "유지 중 최대 포트 손실 범위 (W)",
+    "hold_efficiency_interval": "유지 중 최소 포트 효율 범위 (1)",
     "fit_bias_band_V": "보정 시험에서 얻은 편향 범위 (V)", "reference_repeat_band_V": "기준 시료 재측정 범위 (V)",
-    "fit_ids": "보정에 사용한 기록", "holdout_ids": "독립 검증에 사용한 기록", "holdout_status": "독립 시험 판정",
+    "fit_ids": "보정에 사용한 기록", "fit_repeatability_status": "보정 기록과 반복 편차 상계의 일치",
+    "holdout_ids": "독립 검증에 사용한 기록", "holdout_status": "독립 시험 판정",
     "step_shift_V": "수치 스텝 변경 시 피크 차이 (V)", "issues": "남아 있는 근거", "direct_violation_id": "위반을 관측한 시험",
 }
 
@@ -74,7 +77,8 @@ def build(run):
                 add(prefix + "요구 판정", *path, "points", j, "status")
                 fields(prefix, (*path, "points", j, "metrics"), point["metrics"],
                        ("motor_speed_rpm", "witness_motor_torque_Nm", "witness_output_torque_Nm", "witness_current_peak_A",
-                        "witness_voltage_margin_V", "winding_peak_C", "junction_peak_C", "dc_power_W"))
+                        "witness_voltage_margin_V", "winding_peak_C", "junction_peak_C", "dc_power_W",
+                        "hold_loss_interval_W", "hold_efficiency_interval"))
                 for k, check in enumerate(point["checks"]):
                     if check["status"] != "PASS":
                         add(prefix + check["label"], *path, "points", j, "checks", k)

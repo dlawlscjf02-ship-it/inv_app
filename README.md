@@ -12,6 +12,10 @@
 
 > “현재 조건에서 고객 요구를 만족시킬 수 있는가? 무엇이 막고 있으며, 어떤 변경이나 추가 자료가 의사결정을 바꾸는가?”
 
+## 다른 Windows PC에서 열기
+
+개발 브랜치에 변경이 올라오면 GitHub Actions가 Windows x64 실행 파일을 자동 생성합니다. GitHub에 로그인해 아래 목록에서 최신 성공한 실행을 열고, 요약 하단 **Artifacts → TractionWorkbench-windows-x64**를 받으세요. 내려받은 ZIP 안의 `TractionWorkbench-버전-windows-x64.zip`까지 풀고 **TractionWorkbench.exe**를 실행합니다. 팀원이 보낸 `.twb-study.json`은 **파일 → 파일 열기…**에서 선택합니다. [개발 브랜치 자동 빌드](https://github.com/dlawlscjf02-ship-it/inv_app/actions/workflows/build.yml?query=branch%3Alocal%2Fengineering-study+event%3Apush) · [0.9.1 공학 감사와 재현 예제](docs/ENGINEERING_AUDIT_0_9_1_KO.md)
+
 ## 같은 고객 요구로 시스템 설계 선택
 
 설계 연구에서 고객 RFQ를 계산한 뒤 **이 고객 요구로 시스템 설계 비교**를 누릅니다. 인버터 AC 단자, 모터축, 감속기 출력축, 통합 구동·정차 충전 포트 중 선택한 공급 경계와 모든 고객 운전점을 고정합니다. 후보마다 다른 제품 개정이나 설계값을 지정하면 실제 RFQ 계산기를 다시 실행해 위반한 요구·제약값과 여유를 표시합니다. 고객 요구나 제품이 바뀌면 이전 비교와 연결된 시험의 변경 경로가 남습니다.

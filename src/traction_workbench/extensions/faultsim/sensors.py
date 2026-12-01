@@ -66,6 +66,8 @@ class Sensor:
         self.t_fault: float | None = None
         self.frozen: float | None = None
         self.lost_since: float | None = None
+        self.power_lost_since: float | None = None
+        self.unpowered_reading = spec.lost_value
         self.buf: deque = deque(maxlen=4096)     # (t_available, value)
 
     # -- fault injection ------------------------------------------------------------------------------------
@@ -76,13 +78,30 @@ class Sensor:
             raise InputValidationError("an extra delay must be finite and >= 0 s", field="fault.value")
         self.frozen = self.analog(truth) if mode == "stuck_last" else None
         self.mode, self.value, self.t_fault = mode, float(value), t
-        if mode == "lost":
+        self._update_loss_clock(t)
+
+    def _update_loss_clock(self, t):
+        if self.mode != "lost" and self.power_lost_since is None:
+            self.lost_since = None
+        elif self.lost_since is None:
             self.lost_since = t
 
+    def fault_state(self):
+        return self.mode, self.value, self.t_fault, self.frozen
+
+    def restore_fault(self, t, state):
+        self.mode, self.value, self.t_fault, self.frozen = state or (None, 0.0, None, None)
+        self._update_loss_clock(t)
+
     def lose(self, t: float, truth: float = 0.0):
-        """The sensor's supply / converter is gone (a resource fault): it reads as lost from now on."""
-        if self.mode != "lost":
-            self.mode, self.t_fault, self.lost_since = "lost", t, t
+        """Supply loss masks the sensor's transfer fault until all its supplies return."""
+        if self.power_lost_since is None:
+            self.power_lost_since = t
+            self._update_loss_clock(t)
+
+    def restore_power(self, t):
+        self.power_lost_since = None
+        self._update_loss_clock(t)
 
     def _nominal(self, truth: float) -> float:
         s = self.spec
@@ -91,6 +110,8 @@ class Sensor:
     # -- outputs --------------------------------------------------------------------------------------------
     def analog(self, truth: float) -> float:
         """Continuous output (what a hardware comparator sees)."""
+        if self.power_lost_since is not None:
+            return self.unpowered_reading
         y = self._nominal(truth)
         md = self.mode
         if md is None or md == "delay":
@@ -129,7 +150,7 @@ class Sensor:
         out = {"out_of_range": reading is not None and not (lo <= reading <= hi)}
         if self.spec.kind == "position":
             los = self.spec.los_detect_s
-            out["loss_of_signal"] = (self.mode == "lost" and los is not None and self.lost_since is not None
+            out["loss_of_signal"] = (los is not None and self.lost_since is not None
                                      and t - self.lost_since >= los - 1e-12)
         return out
 
@@ -141,6 +162,8 @@ class AngleSensor(Sensor):
         return truth + self.spec.offset
 
     def analog(self, truth: float) -> float:
+        if self.power_lost_since is not None:
+            return self.unpowered_reading
         md = self.mode
         y = truth + self.spec.offset
         if md == "offset":
@@ -154,14 +177,15 @@ class AngleSensor(Sensor):
         return y % TWO_PI
 
     def inject(self, t: float, mode: str, value: float, truth: float):
+        previous = self.analog(truth)
         super().inject(t, mode, value, truth)
         if mode in ("stuck_last", "lost"):
-            self.frozen = (truth + self.spec.offset) % TWO_PI
+            self.frozen = previous
 
     def lose(self, t: float, truth: float = 0.0):
-        if self.mode != "lost":
+        if self.power_lost_since is None:
+            self.unpowered_reading = self.analog(truth)
             super().lose(t, truth)
-            self.frozen = (truth + self.spec.offset) % TWO_PI
 
     def convert(self, t: float, truth_delayed: float):
         y = self.analog(truth_delayed)

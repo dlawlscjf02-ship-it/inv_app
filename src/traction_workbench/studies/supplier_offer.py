@@ -14,6 +14,8 @@ from dataclasses import dataclass, field, replace
 
 from ..analysis.efficiency import boundary_eta
 from ..analysis.rating import binding
+from ..catalogue import CATALOG_CAPS as CATALOG_CAPS, catalogue_model_hashes as catalogue_model_hashes
+from ..catalogue import catalogue_ratings, rating_checks, rating_evidence
 from ..decision import evaluate_requirement
 from ..errors import InputValidationError
 from ..identity import content_sha256, implementation
@@ -28,6 +30,8 @@ from ..settings import DEFAULT_SETTINGS
 from ..units import Conversions
 from ..validation import finite, interval
 from .charging_offer import OBC_CHANGES, PDU_CHANGES
+from .rfq_direction import check_direction
+from .rfq_scope import check_scope
 
 BOUNDARIES = {
     "inverter": ("단품 인버터", ("drive", "dc_source", "module", "controller")),
@@ -42,7 +46,8 @@ AXLE_FIELDS = {"output_speed_rpm", "output_torque_Nm", "dc_terminal_V", "output_
 TEMPERATURES = ("winding_temp_C", "magnet_temp_C", "coolant_temp_C")
 AC_FIELDS = {"dc_terminal_V", "phase_current_peak_A", "line_line_voltage_rms_V", "signed_power_factor",
              "electrical_frequency_Hz", "junction_temp_C"}
-META_FIELDS = {"id", "text", "scope", "duration_s", "evidence_ref", "next_test", "max_loss_W", "min_efficiency", "open_clauses"}
+META_FIELDS = {"id", "text", "scope", "duration_s", "evidence_ref", "next_test", "max_loss_W", "min_efficiency",
+               "open_clauses", "scope_exclusions"}
 GEAR_CHANGES = {"gear_ratio": "ratio", "gear_eta_forward": "eta_forward", "gear_eta_reverse": "eta_reverse"}
 LV_CHANGES = {"lv_efficiency": "efficiency", "lv_max_output_W": "max_output_W", "lv_max_output_A": "max_output_A"}
 OUTPUT_PORT = "single-speed gearbox output shaft (differential input)"
@@ -115,85 +120,27 @@ def _number(data, key, *, low=None, high=None, positive=False):
     return value
 
 
-# Both the catalogue study and an RFQ reopened on the selected assembly use these limits.
-# The plant's dq observation domain may extend beyond a rotor's mechanical rating.
-CATALOG_CAPS = (
-    ("motor.speed", "motor", "max_speed_rpm", "motor_speed_rpm", "회전자 기계 속도 정격", "rpm"),
-    ("motor.torque", "motor", "max_torque_Nm", "motor_torque_Nm", "모터축 토크 절대 정격", "N·m"),
-    ("gear.speed", "gear", "rated_input_speed_rpm", "motor_speed_rpm", "감속기 입력축 속도 정격", "rpm"),
-    ("gear.torque", "gear", "rated_output_torque_Nm", "output_torque_Nm", "감속기 출력축 토크 절대 정격", "N·m"),
-    ("inverter.dc", "inverter", "dc_range_V", "dc_terminal_V", "인버터 DC 단자 정격", "V"),
-)
-
-
-def catalogue_model_hashes(drive, reducer=None):
-    hashes = {"motor": content_sha256([drive.get("motor"), drive.get("domain")]),
-              "inverter": content_sha256(drive.get("inverter"))}
-    if reducer is not None:
-        hashes["gear"] = content_sha256(reducer)
-    return hashes
-
-
 def _catalogue_ratings(project, changed, changed_inverter, *, shaft_only):
     drive = project.sections["drive"].data if project.has("drive") else {}
-    if shaft_only:
-        anchor, stored = drive.get("catalog_drive_limits_sha256"), drive.get("catalog_drive_limits")
-    else:
-        driveline = project.sections["driveline"].data if project.has("driveline") else {}
-        anchor, stored = drive.get("catalog_limits_sha256"), driveline.get("catalog_limits")
-    if (anchor is None and stored is None and drive.get("catalog_limits_sha256") is None
-            and drive.get("catalog_drive_limits_sha256") is None):
-        return None  # Existing product projects have their original RFQ contract.
-    if not isinstance(stored, dict) or stored.get("schema") != "twb-catalog-limits/1" or content_sha256(stored) != anchor:
-        return {"issue": "선택한 부품의 정격 자료가 누락되거나 개정되었습니다. 해당 부품 자료로 제품을 다시 구성하세요."}
+    driveline = None if shaft_only else project.sections["driveline"].data if project.has("driveline") else {}
     reducer = None
-    if not shaft_only:
+    if driveline is not None:
         reducer = dict(driveline.get("reducer") or {})
         reducer.update({attr: changed[k] for k, attr in GEAR_CHANGES.items() if k in changed})
-    hashes = catalogue_model_hashes(drive, reducer)
-    cards = stored.get("cards")
-    if not isinstance(cards, dict) or any(not isinstance(cards.get(role), dict) for role in hashes):
-        return {"issue": "모터·인버터·감속기의 개정과 정격 카드를 다시 연결하세요."}
-    bound = {}
-    for role, model_hash in hashes.items():
-        card = cards[role]
-        bound[role] = (card.get("model_sha256") == model_hash and
-                       all(isinstance(card.get(k), str) and card[k].strip() for k in ("id", "revision", "source")))
-    bound["inverter"] &= not changed_inverter
-    return {"cards": cards, "bound": bound, "sha256": anchor}
+    ratings = catalogue_ratings(drive, driveline=driveline, reducer=reducer)
+    if changed_inverter and ratings and "bound" in ratings:
+        ratings["bound"]["inverter"] = False
+    return ratings
 
 
 def _check_catalogue_ratings(row, ratings, point):
-    if "issue" in ratings:
-        row.check("catalog.binding", "선택한 조립체의 정격 연결", "UNKNOWN", detail=ratings["issue"])
-        return
-    cards, bound = ratings["cards"], ratings["bound"]
-    row.evidence["catalog_ratings"] = {"sha256": ratings["sha256"], "bound": dict(bound),
-                                      "parts": {role: {k: cards[role].get(k) for k in ("id", "revision")} for role in bound}}
-    output = any(c["id"] == "port" and c["status"] == "PASS" for c in row.checks)
-    for key, role, field, metric, label, unit in CATALOG_CAPS:
-        if role not in bound:
-            continue  # A motor-shaft delivery has no gearbox.
-        is_interval = field == "dc_range_V"
-        value = point.get(metric) if is_interval else row.metrics.get(metric) if output else None
-        if metric in ("motor_speed_rpm", "motor_torque_Nm") and bound.get("gear") is False:
-            value = None
-        value = None if value is None else finite(metric, value)
-        if value is not None and not is_interval:
-            value = abs(value)
-        card = cards[role]
-        limit = card.get(field)
-        if limit is not None:
-            limit = list(interval(field, limit)) if is_interval else _number(card, field, low=0)
-        status, detail = "UNKNOWN", "해당 부품·운전점의 개정, 모델과 정격의 일치 여부를 확인하세요."
-        if value is not None and limit is not None and bound[role]:
-            limits = limit if is_interval else [limit]
-            slack = min(value-limit[0], limit[1]-value) if is_interval else limit-value
-            resolution = 8 * math.ulp(max(abs(value), *map(abs, limits)))
-            status = "PASS" if slack >= -resolution else "FAIL"
-            detail = "선택한 조립체의 명시 절대 정격과 비교했습니다."
-        row.check("catalog." + key, label, status, actual=value, limit=limit, unit=unit,
-                  sense="interval" if is_interval else "upper", detail=detail)
+    if "issue" not in ratings:
+        row.evidence["catalog_ratings"] = rating_evidence(ratings)
+    port_matches = any(c["id"] == "port" and c["status"] == "PASS" for c in row.checks)
+    actual = dict(row.metrics) if port_matches else {}
+    actual["dc_terminal_V"] = point.get("dc_terminal_V")
+    row.checks.extend(rating_checks(ratings, actual))
+    row.actions.extend(c["detail"] for c in row.checks if c["id"].startswith("catalog.") and c["status"] == "UNKNOWN")
 
 
 def _status(statuses):
@@ -207,6 +154,7 @@ def _status(statuses):
 @dataclass
 class _Line:
     raw: dict
+    in_scope_text: str | None = None
     checks: list = field(default_factory=list)
     metrics: dict = field(default_factory=dict)
     evidence: dict = field(default_factory=dict)
@@ -256,11 +204,14 @@ class _Line:
             self.actions.append(self.raw["next_test"])
         if not self.actions:
             self.actions.append("시험 시료, 계측 경계, 운전 조건과 인수 기준을 고객과 합의하세요.")
+        qualification = QUALIFICATION
+        if self.evidence.get("customer_scope_exclusions"):
+            qualification = "고객 합의 제외 " + str(len(self.evidence["customer_scope_exclusions"])) + "건을 반영한 공급 범위 · " + qualification
         return {"id": self.raw["id"], "text": self.raw.get("text", ""), "mode": self.raw.get("mode"), "scope": self.raw.get("scope"),
                 "duration_s": self.raw.get("duration_s"), "verdict": status, "metrics": self.metrics, "checks": self.checks,
                 "evidence": self.evidence, "evidence_ref": self.raw.get("evidence_ref", ""),
                 "assumptions": self.assumptions, "interfaces": self.interfaces,
-                "next_actions": list(dict.fromkeys(self.actions)), "qualification": QUALIFICATION}
+                "next_actions": list(dict.fromkeys(self.actions)), "qualification": qualification}
 
 
 def _duration(row):
@@ -657,10 +608,12 @@ def _mechanical_line(row, boundary, body, drive, limits, reducer, converter, rat
     _offer_limits(row, pmax - output - lv_output, min(etas) if None not in etas else None)
 
 
-def wording_checks(spec, boundary):
+def wording_checks(spec, boundary, rfq=None):
     """Use the original RFQ wording checks before transferring a structured point to another study."""
     row = _Line(spec)
+    row.in_scope_text = check_scope(row, rfq or {"boundary": boundary})
     _text_input(row, boundary)
+    check_direction(row, boundary)
     return row.checks
 
 
@@ -671,6 +624,8 @@ def _text_input(row, boundary):
         raise InputValidationError("원문은 문자열이어야 합니다.", field="text")
     if not text.strip():
         row.check("text", "고객 요구 원문", "INPUT_REQUIRED", detail="고객 원문과 적용 요구 식별자를 기록하세요.")
+    if row.in_scope_text is not None:
+        text = row.in_scope_text
     clauses = row.raw.get("open_clauses", [])
     if not isinstance(clauses, list) or any(not isinstance(c, str) or not c.strip() for c in clauses):
         raise InputValidationError("미합의 조건 문자열 배열이 필요합니다.", field="open_clauses")
@@ -898,6 +853,7 @@ def run_offer(body: dict, project: Project) -> dict:
             if key in spec and not isinstance(spec[key], str):
                 raise InputValidationError("문서 번호 또는 시험 지시 문자열이 필요합니다.", field=key)
         row = _Line(spec)
+        row.in_scope_text = check_scope(row, body)
         _text_input(row, boundary)
         duration = _duration(row)
         if any(ch["id"].startswith("wording_") for ch in row.checks):
@@ -906,14 +862,19 @@ def run_offer(body: dict, project: Project) -> dict:
         if parked:
             evaluate_parked(row, body, limits, duration,
                             evaluate_lv=lambda v: _converter(row, converter, v), dc_bus=_bus, offer_limits=_offer_limits)
-        elif boundary == "inverter" and inv is not None:
-            _inverter(row, body, inv, project, limits, duration)
+        elif boundary == "inverter":
+            if inv is None:
+                row.check("inverter_data", "해당 후보의 단품 인버터 사양", "UNKNOWN",
+                          detail="선택 후보의 인버터 전기 사양, 기본파 적용 범위와 사양서 개정을 연결하세요.")
+            else:
+                _inverter(row, body, inv, project, limits, duration)
         elif drive is None:
             row.check("drive_data", "프로젝트 구동계 자료", "UNKNOWN", detail="공급 부품에 적용할 모델과 정격을 연결하세요.")
         else:
             _mechanical_line(row, boundary, body, drive, limits, reducer, converter, ratings, rejected, duration)
         if catalog_ratings is not None and (boundary != "integrated" or spec.get("mode") == "traction_and_lv"):
             _check_catalogue_ratings(row, catalog_ratings, spec.get("traction", {}) if boundary == "integrated" else spec)
+        check_direction(row, boundary)
         results.append(row.result())
     source = project.identity(sections)
     source.update(origin=project.origin, provenance={n: copy.deepcopy(project.sections[n].provenance)

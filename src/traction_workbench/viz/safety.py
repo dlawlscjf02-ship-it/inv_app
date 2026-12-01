@@ -109,9 +109,11 @@ def thermal_curves(model: ThermalModel, node_rows: list[dict], coolant_C: float,
         nd = by_id.get(row["node"])
         if nd is None:
             continue
-        z = nd.network.zth_array(t)
-        ref = float(row.get("fluid_reference_C", coolant_C))
-        curves.append({"node": nd.node_id, "T_C": ref + row["power_W"] * z, "limit_C": nd.limit_C,
+        ref = row.get("fluid_reference_C", coolant_C)
+        target = nd.modal_target(row["power_W"], ref, coolant_C) if row.get("power_W") is not None and ref is not None else None
+        curve = (np.full_like(t, np.nan) if target is None else
+                 coolant_C + (-np.expm1(-t[:, None] / np.asarray(nd.network.tau_s))) @ target)
+        curves.append({"node": nd.node_id, "T_C": curve, "limit_C": nd.limit_C,
                        "power_W": row["power_W"], "time_to_limit_s": row["time_to_limit_s"], "fluid_reference_C": ref,
                        "station": row.get("station")})
     return {"t_s": t, "curves": curves, "coolant_C": coolant_C}

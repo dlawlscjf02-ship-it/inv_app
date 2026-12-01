@@ -83,7 +83,7 @@ def implementation() -> dict:
             return out
         except (OSError, ValueError):
             pass
-    files = sorted(package.rglob("*.py"))
+    files = sorted(package.rglob("*.py"), key=lambda path: path.relative_to(package).as_posix())
     if files:
         digest = hashlib.sha256()
         for file in files:

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QGroupBox, QHeade
                                QVBoxLayout, QWidget, QHBoxLayout)
 
 from ... import requirement_set as RS
+from ...catalogue import catalogue_ratings
 from ...analysis.variation import PARAMETERS
 from ...i18n import tr
 from ...plots.labels import reason_label
@@ -48,7 +49,7 @@ def _pair(d: dict, key) -> str:
 parse_candidates = RS.parse_candidates
 
 
-def _task(progress, text_rows, drive, limits, candidates):
+def _task(progress, text_rows, drive, limits, candidates, catalogue=None):
     import csv as _csv
     import io as _io
     buf = _io.StringIO()
@@ -59,9 +60,9 @@ def _task(progress, text_rows, drive, limits, candidates):
     dicts = []
     reqs = RS.parse_requirements_csv(buf.getvalue(), drive.motor.pole_pairs, dicts)
     n_c = len(candidates)
-    base = RS.evaluate_set(reqs, drive, limits, with_capability=True,
+    base = RS.evaluate_set(reqs, drive, limits, with_capability=True, catalogue=catalogue,
                            progress=lambda f, m: progress(f / (1 + n_c), tr(f"요구 {m}", f"requirement {m}")))
-    cands = RS.evaluate_candidates(reqs, drive, limits, candidates, baseline=base,
+    cands = RS.evaluate_candidates(reqs, drive, limits, candidates, baseline=base, catalogue=catalogue,
                                    progress=lambda f, m: progress((1 + f * n_c) / (1 + n_c),
                                                                   tr(f"후보 · {m}", f"candidate · {m}"))) \
         if candidates else None
@@ -262,7 +263,7 @@ class RequirementSetPage(QWidget):
         s = self.win.state
         self.run_btn.setEnabled(False)
         self.win.runner.run("requirement_set", tr("요구 묶음 판정", "requirement set"), _task, self._show, rows, s.drive,
-                            s.limits, cands, on_error=self._err)
+                            s.limits, cands, catalogue_ratings(s.drive_spec or {}), on_error=self._err)
 
     def _err(self, msg, tb):
         self.run_btn.setEnabled(True)

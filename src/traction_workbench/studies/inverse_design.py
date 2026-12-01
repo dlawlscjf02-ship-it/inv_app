@@ -7,16 +7,20 @@ import json
 import math
 
 from .. import progress
+from ..catalogue import CATALOG_CAPS, catalogue_model_hashes
 from ..errors import InputValidationError
-from ..extensions.thermal import thermal_duration
+from ..analysis.efficiency import boundary_eta
+from ..extensions.thermal import feedback_relevant, thermal_duration
 from ..identity import content_sha256
 from ..io import drive_from_dict
 from ..parsers import thermal_model_from_dict
 from ..project import Project
 from ..scenario import Scenario
 from ..settings import DEFAULT_SETTINGS
+from ..solvers.policy import PolicyEvaluator
+from ..status import Status
 from ..validation import finite, integer, interval
-from .supplier_offer import CATALOG_CAPS, OUTPUT_PORT, catalogue_model_hashes, run_offer
+from .supplier_offer import OUTPUT_PORT, run_offer
 
 GROUPS = (("motor", "motors"), ("inverter", "inverters"), ("gear", "gears"), ("cooling", "cooling"))
 SCOPE = ("명시한 카탈로그 조합과 RFQ의 개별 운전점에 대한 모델 판정. 동시 구동 사이클, "
@@ -364,6 +368,83 @@ def thermal_assembly_checks(parts, duration, oil_C):
     return checks, model
 
 
+def _peak_hold_power(drive, scenario, model, answer, metrics, temperatures, continuous):
+    """Interval containing the worst DC input power over a hold, including peak-temperature uncertainty."""
+    if answer["claim"]["status"] == "UNKNOWN" or answer.get("qualification_problems"):
+        return None
+    cold = metrics.get("dc_power_W")
+    if cold is None:
+        return None
+    if not feedback_relevant(drive, model):
+        return [cold, cold]
+    motor = drive.motor
+    flux = motor.flux
+    peak = temperatures.get("winding_peak_C")
+    if (drive.inverter.loss is None or motor.rs_temperature is None or motor.psi_temperature is not None
+            or getattr(flux, "kind", None) != "constant_dq" or flux.Ld_H != flux.Lq_H or peak is None):
+        return None
+    if continuous and motor.rs_temperature.coeff_per_K != 0.:
+        winding = next((n for n in model.nodes if n.represents == "winding"), None)
+        # A continuous result supplies the steady temperature. For an isolated single RC the
+        # scalar constant-command winding trajectory approaches that value monotonically.
+        if model.coolant is not None or winding is None or len(winding.network.tau_s) != 1:
+            return None
+    # Under a fixed magnet flux and pure-q minimum-current policy the nonsalient motor needs the
+    # same iq for the whole hold. Rs(T) and DC power are affine, and the command-voltage norm is
+    # convex in Rs. Feasible endpoints therefore cover the intervening winding temperatures.
+    resolution = (answer.get("coupled", {}).get("resolution_check") or {})
+    if resolution.get("stable") is not True:
+        return None
+    error = model.uncertainty_K + (resolution.get("cycle_peak_change_K") or 0.)
+    start = scenario.coolant_temp_C
+    ends = (max(start, peak - error), max(start, peak + error))
+    powers = []
+    for temp in (start, *ends):
+        if not motor.rs_temperature.valid_C[0] <= temp <= motor.rs_temperature.valid_C[1]:
+            return None
+        solution = PolicyEvaluator(drive, scenario.with_(winding_temp_C=temp)).solve(metrics["motor_torque_Nm"])
+        p = solution.point
+        if (p is None or solution.policy_claim.status is not Status.FEASIBLE or p.Pdc_W is None
+                or abs(p.id_A) > DEFAULT_SETTINGS.current_abs_tol_A):
+            return None
+        powers.append(p.Pdc_W)
+    return [max(powers[0], min(powers[1:])), max(powers)]
+
+
+def _hold_port_checks(rfq, drive, scenario, model, answer, static, thermal_metrics):
+    criteria = (("max_loss_W", "loss", "유지 중 포트 간 최대 손실", "W"),
+                ("min_efficiency", "efficiency", "유지 중 포트 간 최소 효율", "1"))
+    required = [item for item in criteria if rfq.get(item[0]) is not None]
+    if not required:
+        return []
+    bounds = _peak_hold_power(drive, scenario, model, answer, static, thermal_metrics,
+                              rfq.get("duration_s") == "continuous")
+    if bounds is not None:
+        thermal_metrics["hold_peak_dc_power_interval_W"] = bounds
+    shaft = static.get("output_power_W")
+    checks = []
+    for field, key, label, unit in required:
+        limit, margin, actual, state = rfq[field], None, None, "UNKNOWN"
+        reason = "유지시간 전체에서 손실과 효율의 극값을 결정할 온도별 운전점 근거가 필요합니다."
+        if bounds and shaft is not None:
+            values = ([p - shaft for p in bounds] if key == "loss" else
+                      [boundary_eta(p, shaft, DEFAULT_SETTINGS.power_zero_tol_W)["eta"] for p in bounds])
+            if None not in values:
+                low, high = sorted(values)
+                thermal_metrics["hold_" + key + "_interval" + ("_W" if key == "loss" else "")] = [low, high]
+                if key == "loss":
+                    state = "PASS" if high <= limit else "FAIL" if low > limit else "UNKNOWN"
+                    actual = low if state == "FAIL" else high
+                    margin = limit - actual
+                else:
+                    state = "PASS" if low >= limit else "FAIL" if high < limit else "UNKNOWN"
+                    actual = high if state == "FAIL" else low
+                    margin = actual - limit
+                reason = f"유지시간 극값의 범위 [{low:.8g}, {high:.8g}] {unit}. 열모델·시간 분해능 오차를 반영했습니다."
+        checks.append(_check("hold." + key, label, state, reason, actual=actual, limit=limit, unit=unit, margin=margin))
+    return checks
+
+
 def _thermal(point, line, product, parts):
     duration = point.get("duration_s")
     checks, model = thermal_assembly_checks(parts, duration, point.get("oil_temp_C"))
@@ -416,6 +497,7 @@ def _thermal(point, line, product, parts):
                              actual=t, limit=limit, unit="°C", margin=margin))
         if role:
             metrics[role + "_peak_C"] = t
+    checks.extend(_hold_port_checks(point, drive, sc, model, answer, line["metrics"], metrics))
     return checks, metrics
 
 
@@ -431,6 +513,9 @@ def _line(point, original, static, product, parts):
     checks = [_offer_check(c) for c in static["checks"]]
     held = point.get("scope") == "duration"
     if held:
+        for check in checks:
+            if check["id"] in ("rfq.loss", "rfq.efficiency"):
+                check["label"] = "초기 정적 운전점 · " + check["label"]
         for c in original["checks"]:
             # The auxiliary static question uses derived text. Keep the actual buyer wording and every
             # explicit rejection found in the original hold. Only duration-specific unknowns get new evidence.

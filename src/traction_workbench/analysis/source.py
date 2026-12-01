@@ -10,9 +10,9 @@ with P_dc the policy point's DC power at V_inv (the point depends on the voltage
 V_inv = (V_oc + sqrt(V_oc^2 - 4 R_eq P_dc)) / 2 is the operating point.  Signs follow the port convention: motoring
 P_dc > 0 lowers the terminal voltage, regeneration P_dc < 0 raises it above V_oc.
 
-Model-free bounds: losses are passive, so every operating point has P_dc >= P_shaft.  Hence (i) the source delivers
-at most V_oc^2 / (4 R_eq) and a motoring request whose shaft power alone exceeds it cannot be met by any drive on
-this source, and (ii) no operating point sees a terminal voltage above V_hi = (V_oc + sqrt(V_oc^2 - 4 R_eq P_shaft))/2
+Losses are passive, so every operating point has P_dc >= P_shaft. For the declared Thevenin law (i) the source
+delivers at most max I(V_oc - R_eq I) over the characterised current interval, and (ii) no operating point
+under this law sees a terminal voltage above V_hi = (V_oc + sqrt(V_oc^2 - 4 R_eq P_shaft))/2
 - above the OCV for regeneration (engineering review 2 of 63a2b61, F-04 / F-14).
 
 The fixed point is found by iterating V <- f(V) (the upper root at the policy point's P_dc(V)) DOWNWARD from V_hi.
@@ -63,7 +63,13 @@ class TheveninSource:
                 object.__setattr__(self, name, interval(name, v))
 
     def max_transfer_W(self, V_oc: float) -> float:
-        return math.inf if self.R_eq_ohm == 0 else V_oc ** 2 / (4.0 * self.R_eq_ohm)
+        """Maximum discharge power of the declared law within its characterised current range."""
+        R = self.R_eq_ohm
+        if self.valid_current_A is None:
+            return math.inf if R == 0 else V_oc ** 2 / (4.0 * R)
+        low, high = self.valid_current_A
+        current = high if R == 0 else min(max(V_oc / (2.0 * R), low), high)
+        return max(0., current * (V_oc - R * current))
 
     def describe(self) -> dict:
         return {"kind": "thevenin", "R_eq_ohm": self.R_eq_ohm, "basis": self.basis,
@@ -85,6 +91,30 @@ def _check_source_current(result: dict, source: TheveninSource) -> dict:
                 "reason": f"I_dc {current:.4g} A outside the current range {list(source.valid_current_A)} A "
                           "where the source was characterised"}
     return result
+
+
+def _source_exclusion(result, scenario, source, shaft_W, reason):
+    """A contradiction of a finite calibration domain can exclude only currents covered by that law."""
+    domain = source.valid_current_A
+    ceiling = result["max_transfer_W"]
+    if domain is not None:
+        limits = scenario.source_limits
+        if (limits.discharge_power_max_W is not None and
+                shaft_W > limits.discharge_power_max_W * (1 + MAX_TRANSFER_REL_TOL)):
+            ceiling = limits.discharge_power_max_W
+            reason = (f"The requested {shaft_W:.6g} W shaft power exceeds the declared {ceiling:.6g} W "
+                      "terminal discharge power rating even before drive losses.")
+        else:
+            # Positive shaft power requires nonnegative DC current. With negative shaft power,
+            # losses can still consume the mechanical input: both current signs are possible.
+            low = 0. if shaft_W >= 0 else -(limits.charge_current_max_A if limits.charge_current_max_A is not None else math.inf)
+            high = limits.discharge_current_max_A if limits.discharge_current_max_A is not None else math.inf
+            if domain[0] > low or high > domain[1]:
+                return {**result, "status": "OUTSIDE_SOURCE_MODEL",
+                        "reason": f"No solution of the declared source law in its characterised range {list(domain)} A. "
+                                  "Source behaviour at other admissible currents needs evidence. " + reason}
+            reason += f" The declared DC current ratings restrict all admissible currents to [{low:g}, {high:g}] A."
+    return {**result, "status": "NO_SOLUTION", "shaft_power_ceiling_W": ceiling, "reason": reason}
 
 
 def _source_point(solution):
@@ -122,19 +152,18 @@ def resolve_terminal_voltage(drive, scenario: Scenario, source: TheveninSource, 
     w = scenario.speed_rpm * 2.0 * math.pi / 60.0
     p_shaft = T_request * w
     p_max = out["max_transfer_W"]
-    # one boundary rule for the proof and the root (review of 63a2b61, 2.4): beyond the band the request is proven
-    # impossible, inside it neither proven nor resolvable (only a lossless drive at V_oc / 2 could meet it), below
-    # it the radicand V_oc^2 - 4 R_eq P_shaft >= 4 R_eq band > 0 and the root exists
+    # The observed range gives a necessary power bound. The double root of the
+    # quadratic is a different boundary when its vertex is outside that range.
     band = MAX_TRANSFER_REL_TOL * p_max if math.isfinite(p_max) else math.inf
     if math.isfinite(p_max) and p_shaft > p_max + band:
-        return {**out, "status": "NO_SOLUTION", "P_shaft_W": p_shaft,
-                "reason": f"the shaft power {p_shaft:.4g} W alone exceeds the most this source can deliver, "
-                          f"V_oc^2 / (4 R_eq) = {p_max:.4g} W (P_dc >= P_shaft when motoring): no "
-                          f"drive meets the request on this source"}
-    if math.isfinite(p_max) and p_shaft >= p_max - band:
+        scope = "in the characterised current range" if source.valid_current_A is not None else "under the declared source law"
+        reason = f"The shaft power {p_shaft:.6g} W exceeds the maximum DC power {p_max:.6g} W {scope} before drive losses."
+        return _source_exclusion({**out, "P_shaft_W": p_shaft}, scenario, source, p_shaft, reason)
+    full_peak = math.inf if R == 0 else V_oc ** 2 / (4.0 * R)
+    if math.isfinite(full_peak) and p_shaft >= full_peak * (1 - MAX_TRANSFER_REL_TOL):
         return {**out, "status": "NOT_RESOLVED", "P_shaft_W": p_shaft, "boundary": True,
                 "reason": f"the shaft power {p_shaft:.6g} W equals the source's maximum transfer V_oc^2 / (4 R_eq) = "
-                          f"{p_max:.6g} W within the numerical tolerance ({MAX_TRANSFER_REL_TOL:g} relative): only a "
+                          f"{full_peak:.6g} W within the numerical tolerance ({MAX_TRANSFER_REL_TOL:g} relative): only a "
                           f"lossless drive at V_oc / 2 could meet it - neither proven impossible nor resolved"}
     if R == 0.0:
         # an ideal source: the terminal voltage is the OCV whatever the point draws - the drive side decides alone
@@ -148,8 +177,8 @@ def resolve_terminal_voltage(drive, scenario: Scenario, source: TheveninSource, 
         }, source)
     V_hi = _upper_root(V_oc, R, p_shaft)
     out.update({"P_shaft_W": p_shaft, "V_terminal_max_V": V_hi,
-                "bound": f"every operating point has P_dc >= P_shaft = {p_shaft:.4g} W (passive losses), so none sees "
-                         f"more than V_hi = {V_hi:.4g} V at the terminal"
+                "bound": f"Under the declared source law P_dc >= P_shaft = {p_shaft:.4g} W (passive losses), "
+                         f"giving V_hi = {V_hi:.4g} V as the terminal ceiling within the model domain"
                          + (" (above the OCV: regeneration)" if V_hi > V_oc else "")})
     ev = PolicyEvaluator(drive, scenario.with_(Vdc_V=V_hi), settings)
     monotone = ev.k.i2_dc is not None and not ev.k.pointwise_loss
@@ -168,12 +197,13 @@ def resolve_terminal_voltage(drive, scenario: Scenario, source: TheveninSource, 
             where = (f"at V_hi = {V_hi:.4g} V, the highest terminal voltage any operating point can see on this "
                      f"source" if k == 0 else f"at the iterate {V:.4g} V (iterating down from V_hi = {V_hi:.4g} V)")
             if proven:
-                return {**out, "status": "NO_SOLUTION", "V_last_V": V, "iterations": k, "history_V": hist,
-                        "reason": f"no electrical solution {where}; the voltage budget only shrinks below it"
-                                  + ("" if k == 0 else ", and with the I^2-form loss every fixed point would lie at "
-                                                       "or below each iterate")
-                                  + f": no operating point exists on this source (no operating point can see more "
-                                    f"than {V_hi:.4g} V at this shaft power)"}
+                reason = (f"no electrical solution {where}; the voltage budget only shrinks below it"
+                          + ("" if k == 0 else ", and with the I^2-form loss every fixed point would lie at "
+                                               "or below each iterate")
+                          + f": no operating point exists on this source law (no operating point can see more "
+                            f"than {V_hi:.4g} V at this shaft power under that law)")
+                return _source_exclusion({**out, "V_last_V": V, "iterations": k, "history_V": hist},
+                                         scenario, source, p_shaft, reason)
             probs = [] if pt is None else list((pt.inverter_loss_detail or {}).get("problems") or [])
             qualifiers = [i.message for i in sol.model_issues]
             explanation = "; ".join(qualifiers) if qualifiers else sol.policy_claim.detail
@@ -188,12 +218,13 @@ def resolve_terminal_voltage(drive, scenario: Scenario, source: TheveninSource, 
                               + f"; no operating point can see more than {V_hi:.4g} V at this shaft power"}
         disc = V_oc ** 2 - 4.0 * R * pt.Pdc_W
         if disc < 0:
-            status = "NO_SOLUTION" if monotone else "NOT_RESOLVED"
-            return {**out, "status": status, "V_last_V": V, "iterations": k, "history_V": hist, "P_dc_W": pt.Pdc_W,
-                    "reason": f"P_dc {pt.Pdc_W:.4g} W at {V:.4g} V exceeds the source's maximum transfer "
-                              f"{p_max:.4g} W (no terminal voltage for this point)"
-                              + (": with the I^2-form loss P_dc only grows as the voltage falls, so no fixed point "
-                                 "exists" if monotone else "")}
+            trial = {**out, "V_last_V": V, "iterations": k, "history_V": hist, "P_dc_W": pt.Pdc_W}
+            reason = (f"P_dc {pt.Pdc_W:.4g} W at {V:.4g} V exceeds the source law's quadratic maximum "
+                      f"{full_peak:.4g} W.")
+            if monotone:
+                return _source_exclusion(trial, scenario, source, p_shaft, reason +
+                                         " With the I^2-form loss P_dc only grows as voltage falls.")
+            return {**trial, "status": "NOT_RESOLVED", "reason": reason}
         V_new = _upper_root(V_oc, R, pt.Pdc_W)
         if monotone and V_new > V + max(tol_V, 1e-9 * V):
             monotone = False          # a numerically non-monotone step (e.g. an uncertified point): no proof from here

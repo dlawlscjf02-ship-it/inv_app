@@ -18,6 +18,7 @@ from ..analysis import variation
 from ..analysis.coupled_point import SOURCE_TOL_V, THERMAL_TOL_K, WindingEquilibrium, coupled_point
 from ..analysis.machine_design import ScalingSpec, scale_drive
 from ..analysis.source import source_from_dict
+from ..catalogue import candidate_ratings, catalogue_ratings, rating_checks, rating_detail, rating_evidence
 from ..decision import jsonable
 from ..errors import InputValidationError
 from ..identity import content_sha256, implementation
@@ -205,7 +206,7 @@ def _criteria(exp):
         if not row or row.get("min", -math.inf) > row.get("max", math.inf):
             raise InputValidationError("supply ordered minimum or maximum", field=metric)
         result[metric] = row
-    if "cost" in (objectives.keys() | result.keys()) and not str(exp.get("cost_basis") or "").strip():
+    if "cost" in (objectives.keys() | result.keys()) and not (isinstance(exp.get("cost_basis"), str) and exp["cost_basis"].strip()):
         raise InputValidationError("supply a common currency, quantity basis and cost source", field="cost_basis")
     return objectives, result
 
@@ -344,6 +345,7 @@ def run_experiment(drive_spec: dict, limits_spec: dict | None, experiment: dict)
                          "max_evaluations"}, "experiment",
             {"points", "candidates", "objectives"})
     drive, limits = drive_from_dict(drive_spec), _limits(limits_spec)
+    catalogue = catalogue_ratings(drive_spec)
     objectives, constraints = _criteria(experiment)
     points, realisations = _inputs(experiment, limits)
     budget = integer("max_evaluations", experiment.get("max_evaluations", 2048), 1)
@@ -375,6 +377,7 @@ def run_experiment(drive_spec: dict, limits_spec: dict | None, experiment: dict)
 
     def evaluate(candidate, steps):
         candidate = {**candidate, "effective_changes": {**reference, **candidate["changes"]}}
+        bound = candidate_ratings(catalogue, drive, candidate["effective_changes"])
         if (winding is not None and "k_turns" in candidate["changes"]
                 and candidate["changes"]["k_turns"] != reference.get("k_turns", 1.) and "R_K_per_W" not in candidate["changes"]):
             raise InputValidationError("supply the thermal path for the new winding", field="candidate.changes.R_K_per_W")
@@ -384,11 +387,29 @@ def run_experiment(drive_spec: dict, limits_spec: dict | None, experiment: dict)
             for scenario, torque, port in points:
                 steps.step(candidate["id"] + " / " + scenario.scenario_id + " / " + state["id"])
                 d, sc, src, th, scaling = _condition(drive, scenario, source, winding, candidate, state["factors"])
+                proposed_cap = d.inverter.current_limit_A_peak
+                card_cap = drive.inverter.current_limit_A_peak
+                capped = bound and bound.get("bound", {}).get("inverter") and proposed_cap > card_cap
+                if capped:
+                    # A joint realisation can derate the fixed part, but cannot authorise operation above its card.
+                    d = replace(d, inverter=replace(d.inverter, current_limit_A_peak=card_cap))
                 run = coupled_point(d, sc, torque, source=src if port == "battery_ocv" else None,
                                     winding=th, max_iterations=max_iter)
+                if capped:
+                    run["catalogue_current_cap"] = {"proposed_A_peak": proposed_cap, "applied_A_peak": card_cap}
                 if "cost" in candidate:
                     run["metrics"]["cost"] = candidate["cost"]
                 _check_limits(run, constraints)
+                if bound:
+                    direct_voltage = port == "inverter_dc_terminal" or src.R_eq_ohm == 0
+                    terminal = sc.Vdc_V if direct_voltage else run["metrics"].get("terminal_voltage_V")
+                    checks = rating_checks(bound, {"motor_speed_rpm": sc.speed_rpm, "motor_torque_Nm": torque,
+                                                   "dc_terminal_V": terminal},
+                                           voltage_tolerance=0. if direct_voltage else SOURCE_TOL_V)
+                    run["catalogue_checks"] = checks
+                    issue = next((q for status in ("FAIL", "UNKNOWN") for q in checks if q["status"] == status), None)
+                    if issue and (issue["status"] == "FAIL" or run["verdict"] == "PASS"):
+                        run.update(verdict=issue["status"], reason=rating_detail(issue))
                 run.update(point_id=sc.scenario_id, voltage_port=port, realisation=state["id"],
                            drive_sha256=content_sha256(d), scaling=scaling)
                 batch.append(run)
@@ -396,7 +417,8 @@ def run_experiment(drive_spec: dict, limits_spec: dict | None, experiment: dict)
         rows = list(itertools.chain.from_iterable(batches))
         witness = next((r for status in ("FAIL", "UNKNOWN") for r in rows if r["verdict"] == status), None)
         spans, witnesses = _objective_evidence(objectives, batches)
-        return {**candidate, "verdict": "PASS" if witness is None else witness["verdict"],
+        return {**candidate, **({"catalogue": rating_evidence(bound)} if bound else {}),
+                "verdict": "PASS" if witness is None else witness["verdict"],
                 "deciding_point": None if witness is None else witness["point_id"],
                 "deciding_realisation": None if witness is None else witness["realisation"],
                 "detail": f"입력한 {len(rows)}개 조건에서 제약 충족" if witness is None else witness["reason"],
@@ -430,6 +452,7 @@ def run_experiment(drive_spec: dict, limits_spec: dict | None, experiment: dict)
         "schema": "traction-workbench/design-comparison@1", "scope": SCOPE, "front": front,
         "baseline": results[0]["id"], "reference_changes": reference, "candidates": results,
         "comparisons": comparisons, "objectives": objectives,
+        **({"cost_basis": experiment["cost_basis"]} if experiment.get("cost_basis") else {}),
         "constraints": constraints, "realisations": realisations, "point_evaluations": total,
         "coverage": "complete for the enumerated designs, operating points and joint realisations only",
         "refinement": {"variable": variable, "rounds_requested": refinements, "rounds_completed": rounds_done,
@@ -441,7 +464,8 @@ def run_experiment(drive_spec: dict, limits_spec: dict | None, experiment: dict)
                            "winding": "when declared, copper heat only; returns to prescribed coolant",
                            "control": "ideal static minimum-current policy; dynamics and switching harmonics outside scope"},
         "drive": {"id": drive.drive_id, "revision": drive.revision, "provenance": drive.provenance.to_dict()},
-        "model_inputs_sha256": content_sha256((drive, limits, experiment)), "implementation": implementation(),
+        "model_inputs_sha256": content_sha256((drive, limits, experiment, catalogue) if catalogue else
+                                              (drive, limits, experiment)), "implementation": implementation(),
         "settings": {**DEFAULT_SETTINGS.to_dict(), "source_tol_V": SOURCE_TOL_V,
                      "winding_equilibrium_tol_K": THERMAL_TOL_K, "winding_max_iterations": max_iter},
     })

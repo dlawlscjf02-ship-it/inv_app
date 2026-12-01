@@ -72,7 +72,7 @@ def _transfer_lines(offer):
         profile.update(id=line["id"], rest_s=0., cycles=1, initial={"kind": "equilibrium"})
         profiles.append(profile)
         row.update(usage="exploration", reason="냉각수 평형에서 단회 부하를 가하는 탐색 조건")
-        open_wording = wording_checks(line, "e_axle")
+        open_wording = wording_checks(line, "e_axle", offer)
         if open_wording:
             row["reason"] += " · " + " ".join(c["detail"] for c in open_wording)
             continue

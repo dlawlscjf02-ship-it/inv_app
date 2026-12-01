@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .. import api
 from .. import service as S
-from ..errors import InputValidationError
+from ..errors import DriveReferenceUnavailable, InputValidationError
 from ..io import drive_from_dict
 from ..models.components import DriveModel
 from ..project import LIMIT_KEYS, Project, builtin_project
@@ -40,7 +40,14 @@ class AppState(QObject):
 
     def __init__(self, project: Project | None = None):
         super().__init__()
-        self.project: Project = project if project is not None else builtin_project()
+        if project is None:
+            try:
+                project = builtin_project()
+            except DriveReferenceUnavailable:
+                # Keep File/Open and the history viewer available on an installation missing its demo pack.
+                from ..examples import SYNTHETIC_PROJECT
+                project = Project.from_dict(SYNTHETIC_PROJECT, capture_references=False, allow_unavailable_drive=True)
+        self.project = project
         self.reload_all_inputs = False
         self.fallbacks: dict = {}               # example -> why the built-in example stood in (section missing)
         self._adopt(self.project)
@@ -48,8 +55,9 @@ class AppState(QObject):
 
     def _adopt(self, p: Project) -> None:
         spec = p.data("drive") if p.has("drive") else None
-        self.drive: DriveModel | None = drive_from_dict(copy.deepcopy(spec)) if spec is not None else None
-        self.drive_spec = spec
+        self.drive: DriveModel | None = (drive_from_dict(copy.deepcopy(spec))
+                                         if spec is not None and not p.drive_reference_error else None)
+        self.drive_spec = spec if self.drive is not None else None
         self.drive_label = (spec.get("builtin") or self.drive.drive_id) if self.drive is not None else ""
         self.limits_dict = p.limits_dict()
         self.limits: DcSourceLimits = p.dc_limits()
@@ -120,6 +128,7 @@ class AppState(QObject):
         if self.drive_spec is not None:
             b["drive"] = self.drive_spec
         elif require_drive:
-            raise InputValidationError("this calculation needs the project's drive model", field="sections.drive")
+            raise InputValidationError(self.project.drive_reference_error or "this calculation needs the project's drive model",
+                                       field="sections.drive")
         b.update(extra)
         return b

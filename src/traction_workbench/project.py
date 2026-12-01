@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import parsers as P
-from .errors import InputValidationError
+from .errors import DriveReferenceUnavailable, InputValidationError
 from .files import load_json_file
 from .io import drive_from_dict, write_file
 from .modulation import MODULATIONS
@@ -81,12 +81,7 @@ def _pos(d: dict, key: str, where: str, allow_zero: bool = False) -> float:
 
 
 def _v_drive(d: dict):
-    drv = drive_from_dict(copy.deepcopy(d))
-    want = d.get("reference_sha256")
-    if "builtin" in d and want and drv.provenance.sha256 != want:
-        raise InputValidationError(f"the referenced built-in drive {d['builtin']!r} is not the one this project was "
-                                   f"made with (sha256 {short(drv.provenance.sha256)} != {short(want)})",
-                                   field="sections.drive.reference_sha256")
+    drive_from_dict(d)
 
 
 def _v_dc_source(d: dict):
@@ -305,10 +300,12 @@ class Project:
     change_log: tuple = ()
     modified: bool = False          # a working copy whose sections differ from the stated revision
     purpose: str | None = None       # historical projects describe a drive system; supplier RFQs may omit the motor
+    drive_reference_error: str | None = field(default=None, compare=False, repr=False)
 
     # -- construction -----------------------------------------------------------------------------------------
     @classmethod
-    def from_dict(cls, d: dict, validate: bool = True) -> "Project":
+    def from_dict(cls, d: dict, validate: bool = True, *, capture_references: bool = True,
+                  allow_unavailable_drive: bool = False) -> "Project":
         if not isinstance(d, dict) or d.get("schema") != SCHEMA:
             raise InputValidationError(f"not a project file (schema must be {SCHEMA!r})", field="schema")
         meta = d.get("project")
@@ -347,19 +344,29 @@ class Project:
         p = cls(pid, rev, str(meta.get("title") or ""), origin, secs, str(meta.get("note") or ""),
                 tuple(meta.get("change_log") or ()), bool(meta.get("modified", False)), purpose)
         if validate:
-            p.validate()
+            if capture_references:
+                p = p.capture_drive()
+            issue = p.validate(allow_unavailable_drive=allow_unavailable_drive)
+            if issue:
+                p = replace(p, drive_reference_error=issue)
         return p
 
-    def validate(self) -> None:
+    def validate(self, *, allow_unavailable_drive=False) -> str | None:
         """Every section through the parser of its analyses (errors name the section)."""
+        unavailable = None
         for name, s in self.sections.items():
             try:
                 SECTIONS[name].validate(s.data)
+            except DriveReferenceUnavailable as exc:
+                if not allow_unavailable_drive:
+                    raise
+                unavailable = str(exc)
             except InputValidationError as exc:
                 raise InputValidationError(f"section {name!r}: {exc}", field=f"sections.{name}") from None
             except (KeyError, TypeError, ValueError) as exc:
                 raise InputValidationError(f"section {name!r}: malformed data ({exc!r})",
                                            field=f"sections.{name}") from None
+        return unavailable
 
     def to_dict(self) -> dict:
         secs = {}
@@ -422,6 +429,9 @@ class Project:
         """A working copy with one section replaced (validated); unchanged content keeps the project unmodified."""
         if name not in SECTIONS:
             raise InputValidationError(f"unknown section {name!r}", field="sections")
+        if name == "drive" and "builtin" in data:
+            from .spec_fixtures import capture_drive
+            data = capture_drive(data)
         new = Section(name, _normalize_section(name, data),
                       dict(provenance if provenance is not None else
                            (self.sections[name].provenance if name in self.sections else {})))
@@ -433,7 +443,17 @@ class Project:
         if old is not None and old.digest == new.digest and old.provenance == new.provenance:
             return self
         secs = {**self.sections, name: new}
-        return replace(self, sections={n: secs[n] for n in SECTIONS if n in secs}, modified=True)
+        return replace(self, sections={n: secs[n] for n in SECTIONS if n in secs}, modified=True,
+                       drive_reference_error=None if name == "drive" else self.drive_reference_error)
+
+    def capture_drive(self) -> "Project":
+        """Make a new project or run portable without revising the user's project metadata."""
+        section = self.sections.get("drive")
+        if section is None or "builtin" not in section.data or "reference_files" in section.data:
+            return self
+        from .spec_fixtures import capture_drive
+        resolved = replace(section, data=capture_drive(section.data))
+        return replace(self, sections={**self.sections, "drive": resolved}, drive_reference_error=None)
 
     def as_revision(self, revision: str, change: str) -> "Project":
         rev = str(revision).strip()
@@ -585,7 +605,7 @@ def load_project(path) -> Project:
 
 
 def save_project(project: Project, path) -> Path:
-    return write_file(path, json.dumps(project.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n")
+    return write_file(path, json.dumps(project.capture_drive().to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n")
 
 
 _BUILTIN: Project | None = None
@@ -1105,6 +1125,18 @@ def stale_sections(used: dict | None, project: Project) -> list:
         return []
     sections = used.get("sections") or {}
     now = project.identity(sections)
+    if "drive" in sections and now["sections"].get("drive") != sections["drive"] and project.has("drive"):
+        from .spec_fixtures import DRIVE_FILES
+        spec = project.sections["drive"].data
+        names = DRIVE_FILES.get(spec.get("builtin"), ())
+        files = spec.get("reference_files") or {}
+        # The historical one-file selector already identified *all* physical inputs by SHA.
+        # Preserve its meaning after embedding those exact bytes. A bare alias or a map that
+        # also borrowed base-drive data had no such proof.
+        if len(names) == 1 and names[0] in files and hashlib.sha256(files[names[0]].encode()).hexdigest() == spec.get("reference_sha256"):
+            prior_form = {k: v for k, v in spec.items() if k != "reference_files"}
+            if digest(prior_form) == sections["drive"]:
+                now["sections"]["drive"] = sections["drive"]
     sources = used.get("section_sources") or {}          # older records contain only numeric section identities
     out = [n for n, d in sections.items() if now["sections"].get(n) != d
            or (n in sources and sources[n] != now["section_sources"].get(n))]

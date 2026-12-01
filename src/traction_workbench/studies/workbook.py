@@ -255,7 +255,8 @@ def changed_paths(old, new, prefix="") -> list[str]:
 
 def execute(kind: str, task: dict, project_doc: dict, previous_system=None, *, execution=None) -> dict:
     """The worker takes only detached, JSON-compatible arguments. Both front ends call this function."""
-    project = Project.from_dict(project_doc)
+    project = Project.from_dict(project_doc, capture_references=False,
+                                allow_unavailable_drive="drive" not in sections_for(kind, task["input"]))
     project_doc = project.to_dict()
     env = runtime()
     task = dict(task)
@@ -274,6 +275,63 @@ def _single_run(runs, run_id):
         if run["id"] == run_id:
             return run
     raise InputValidationError(f"실행 기록을 찾을 수 없습니다 ({str(run_id)[:12]}).")
+
+
+def _legacy_drive_change(run, archived, current):
+    """Verify older selectors against the physical drive recorded by the original engine, if available."""
+    if "drive" not in run["binding"]["sections"]:
+        return None
+    original = archived["sections"].get("drive", {}).get("data", {})
+    active = current["sections"].get("drive", {}).get("data", {})
+    name = original.get("builtin")
+    if not name or "reference_files" in original or name != active.get("builtin"):
+        return None
+    from ..io import drive_from_dict
+    from ..identity import content_sha256
+    from ..spec_fixtures import DRIVE_FILES
+    # The historical linear selector has just one input. A recorded pin still proves its source.
+    pinned = original.get("reference_sha256")
+    full = None
+    if len(DRIVE_FILES[name]) > 1 or not pinned:
+        result = run["result"]
+        record = result.get("record") or {}
+        full = ((record.get("input_snapshot") or {}).get("content_sha256") or {}).get("drive")
+        if not full and run["kind"] == "experiment":
+            pinned = (result["drive"].get("provenance") or {}).get("sha256")
+            if not result.get("reference_changes"):
+                nominal = result["candidates"][0]
+                if not nominal["changes"]:
+                    full = next((p.get("drive_sha256") for p in nominal["points"] if p["realisation"] == "nominal"), None)
+        if not full and run["kind"] == "offer":
+            record = next((r["evidence"]["drive_record"] for r in result["lines"]
+                           if (r.get("evidence") or {}).get("drive_record")), {})
+            pinned = ((record.get("model") or {}).get("provenance") or {}).get("sha256") or pinned
+            if "inverter_current_peak_A" not in result.get("design_changes", {}):
+                full = ((record.get("input_snapshot") or {}).get("content_sha256") or {}).get("drive")
+        if not full and (not pinned or len(DRIVE_FILES[name]) > 1):
+            return "sections.drive.data.reference_unverified"
+    if not full and active.get("reference_sha256") == pinned and "reference_files" in active:
+        return None
+    try:
+        model = drive_from_dict(active)
+    except (InputValidationError, OSError):
+        return "sections.drive.data.reference_unavailable"
+    if (full and content_sha256(model) != full) or (not full and model.provenance.sha256 != pinned):
+        return "sections.drive.data.reference_changed"
+    return None
+
+
+def _legacy_candidates(run):
+    if run["kind"] != "system" or "drive" not in run["binding"]["sections"]:
+        return []
+    from ..spec_fixtures import DRIVE_FILES
+    changes = []
+    for i, candidate in enumerate(run["task"]["input"].get("candidates", [])):
+        spec = candidate.get("project", {}).get("sections", {}).get("drive", {}).get("data", {})
+        if ("builtin" in spec and "reference_files" not in spec
+                and (not spec.get("reference_sha256") or len(DRIVE_FILES[spec["builtin"]]) > 1)):
+            changes.append(f"request.input.candidates[{i}].project.sections.drive.data.reference_unverified")
+    return changes
 
 
 class Study:
@@ -326,7 +384,8 @@ class Study:
         if kind == "duty_envelope" and ref:
             from .duty_workflow import parent_context
             parent = _single_run(self.runs, ref)
-            original_project = Project.from_dict(self.projects[parent["project_ref"]])
+            original_project = Project.from_dict(self.projects[parent["project_ref"]], capture_references=False,
+                                                 allow_unavailable_drive=True)
             detached["_duty_parent"] = parent_context(parent, task["input"], original_project)
         return detached
 
@@ -338,6 +397,15 @@ class Study:
         changes = self.source_changes(self.tasks[kind], kind=kind)
         if changes:
             raise InputValidationError("연결한 분석의 입력이 변경되었습니다. 근거를 다시 연결하세요: " + ", ".join(changes))
+        if "drive" in sections_for(kind, self.tasks[kind]["input"]):
+            self.project = self.project.capture_drive()
+            if kind == "system":
+                for candidate in self.tasks[kind]["input"].get("candidates", []):
+                    if isinstance(candidate, dict) and isinstance(candidate.get("project"), dict):
+                        project = candidate["project"]
+                        spec = (project.get("sections", {}).get("drive") or {}).get("data", {})
+                        if "builtin" in spec and "reference_files" not in spec:
+                            candidate["project"] = Project.from_dict(project).to_dict()
         if kind == "decision_campaign" and self.tasks[kind]["input"].get("observations"):
             from .decision_campaign import seal
             plan_id = seal(self.tasks[kind]["input"])["plan_sha256"]
@@ -381,12 +449,21 @@ class Study:
             changes.extend(changed_paths(run["task"], task, "request"))
         previous = self.projects.get(run["project_ref"])
         if previous:
+            reference_change = _legacy_drive_change(run, previous, current)
+            if reference_change:
+                changes.append(reference_change)
             for name in binding["sections"]:
                 path = "sections." + name
                 if path in changes:
                     changes.remove(path)
-                    changes.extend(changed_paths(previous["sections"].get(name), current["sections"].get(name), path))
-        return changes + self.source_changes(task, current, kind)
+                    paths = changed_paths(previous["sections"].get(name), current["sections"].get(name), path)
+                    prior = (previous["sections"].get(name) or {}).get("data", {})
+                    if (name == "drive" and prior.get("builtin") and "reference_files" not in prior
+                            and not reference_change and prior["builtin"] == (current["sections"].get(name) or {}).get("data", {}).get("builtin")):
+                        # Making a verified legacy selector portable preserves the physical input.
+                        paths = [p for p in paths if p not in (path + ".data.reference_sha256", path + ".data.reference_files")]
+                    changes.extend(paths)
+        return changes + _legacy_candidates(run) + self.source_changes(task, current, kind)
 
     def impacts_by_run(self):
         """Compare the entire history against one consistent snapshot of the editable project."""
@@ -417,8 +494,14 @@ class Study:
 
     def replay(self, run_id, *, execution=None):
         original = _single_run(self.runs, run_id)
+        archived = self.projects[original["project_ref"]]
+        issues = _legacy_candidates(original)
+        issue = _legacy_drive_change(original, archived, archived)
+        if issue or issues:
+            raise InputValidationError("과거 실행과 같은 내장 드라이브 자료가 필요합니다. 원본 참조 파일을 연결하거나 현재 모델로 새로 계산하세요.",
+                                       field=issue or issues[0])
         return execute(original["kind"], self._worker_task(original["kind"], original["task"]),
-                       self.projects[original["project_ref"]],
+                       archived,
                        execution=execution)
 
     def current_choices(self, run_id):
@@ -483,13 +566,13 @@ class Study:
         if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
             raise InputValidationError(f"지원하는 설계 연구 형식은 {SCHEMA}입니다.", field="schema")
         try:
-            study = cls(Project.from_dict(doc["project"]))
+            study = cls(Project.from_dict(doc["project"], capture_references=False, allow_unavailable_drive=True))
             for k, v in doc["tasks"].items():
                 study.set_task(k, v["input"], v["question"], v.get("sources"), v.get("basis"))
             for key, value in doc["projects"].items():
                 if _file_fingerprint(value, checkpoint) != key:
                     raise InputValidationError("과거 프로젝트 내용이 저장된 식별값과 다릅니다.")
-                Project.from_dict(value)
+                Project.from_dict(value, capture_references=False, allow_unavailable_drive=True)
                 study.projects[key] = copy.deepcopy(value)
             seen = set()
             for run in doc["runs"]:

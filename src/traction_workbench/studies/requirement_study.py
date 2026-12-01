@@ -14,6 +14,7 @@ import re
 import unicodedata
 
 from ..analysis.rating import binding
+from ..catalogue import catalogue_ratings
 from ..decision import evaluate_requirement, jsonable
 from ..errors import InputValidationError
 from ..identity import content_sha256
@@ -379,7 +380,7 @@ def run_requirement(body: dict, project: Project) -> dict:
             raise InputValidationError("direction conflicts with signed torque and speed", field="direction")
     rec = evaluate_requirement(parsed, drive, scenario=case.scenario, source_limits=case.limits,
                                ratings=case.ratings, source_coupling=coupling, extra_claims=extra,
-                               error_budget=case.error_budget)
+                               error_budget=case.error_budget, catalogue=catalogue_ratings(drive_spec))
     # The model-free shaft-power bound needs a declared *terminal* voltage. For an
     # OCV input the terminal value already depends on the source model.
     row = decision_row(rec, case.limits) if coupling is None else summarize(rec, case.limits)
@@ -425,6 +426,11 @@ def _limiting_text(result):
     # Choose a failing condition first, then an open one. A range can have many witnesses.
     rank = {"FAIL": 0, "UNKNOWN": 1, "PASS": 2}
     condition = min(result["conditions"], key=lambda c: rank[c["verdict"]])
+    if "catalogue_ratings" in result["record"]["input_snapshot"] and condition["verdict"] != "PASS":
+        inspected = next((r for r in result["record"]["conditions"] if r["scenario"] == condition["scenario"]), None)
+        for entry in (inspected or {}).get("requirement_claim_at_this_condition", {}).get("evidence", []):
+            if any(q["status"] != "PASS" for q in entry.get("data", {}).get("checks", []) if isinstance(q, dict)):
+                return entry["summary"]
     labels = {"VOLTAGE": "명령 상전압(피크)", "CURRENT": "기본파 상전류(피크)", "DC_DISCHARGE_POWER": "DC 방전전력",
               "DC_CHARGE_POWER": "DC 충전전력", "DC_DISCHARGE_CURRENT": "DC 방전전류",
               "DC_CHARGE_CURRENT": "DC 충전전류"}

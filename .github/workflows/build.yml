@@ -36,9 +36,11 @@ jobs:
       - name: Independently specified customer RFQ, design repairs and bench resources
         env:
           OPENBLAS_NUM_THREADS: "1"
+          QT_QPA_PLATFORM: offscreen
         run: |
           python verification/pe_design_audit.py engineering --out build/pe-design-audit/engineering.json
           python verification/pe_design_audit.py decisions --out build/pe-design-audit/decisions.json
+          python verification/pe_design_audit_desktop.py build/pe-design-audit/desktop --extended
       - name: Upload customer decision evidence and replayable studies
         uses: actions/upload-artifact@v4
         with:
@@ -62,7 +64,14 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           OPENBLAS_NUM_THREADS: "1"
-        run: python -m pytest -q
+        run: python -m pytest -q --durations=10 --junitxml=build/test-results/pytest.xml
+      - name: Upload individual test outcomes and durations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-test-results
+          path: build/test-results/pytest.xml
+          if-no-files-found: ignore
 
   mathworks:
     name: MathWorks transfer package (GNU Octave runs the MATLAB code)
@@ -116,6 +125,11 @@ jobs:
           pip install -e ".[gui,build]"
       - name: Build with PyInstaller and self-test the frozen application
         run: python packaging/build.py
+      - name: Compare the frozen source stamp, study inputs and MATLAB templates with Git
+        shell: pwsh
+        run: |
+          $bundle = (Get-ChildItem dist/TractionWorkbench-*-windows-x64.zip).FullName
+          python verification/distribution_identity.py "$bundle" --out build/selftest/distribution-identity.json
       - name: Upload the portable application (zip)
         uses: actions/upload-artifact@v4
         with:

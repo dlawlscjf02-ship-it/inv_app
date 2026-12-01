@@ -86,7 +86,7 @@ def coupled_point(drive: DriveModel, scenario: Scenario, torque_Nm: float, *,
                 source_run = resolve_terminal_voltage(drive, sc, source, torque_Nm, tol_V=SOURCE_TOL_V)
                 out["source"] = source_run
                 if source_run["status"] != "RESOLVED":
-                    shaft_bound = torque_Nm * sc.omega_m > source_run["max_transfer_W"]
+                    shaft_bound = torque_Nm * sc.omega_m > source_run.get("shaft_power_ceiling_W", math.inf)
                     if source_run["status"] == "NO_SOLUTION" and (temperature_is_boundary or shaft_bound):
                         out["verdict"] = "FAIL"
                     out["reason"] = source_run["reason"]

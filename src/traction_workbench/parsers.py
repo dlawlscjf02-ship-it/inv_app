@@ -15,6 +15,7 @@ from .extensions.coolant import PROPERTY_SOURCE, CoolantLoop, CoolantStation, eg
 from .extensions.thermal import CauerNetwork, FosterNetwork, ThermalModel, ThermalNode, flow_scaled
 from .extensions.timing import TimingChain, TimingItem
 from .models import DataOrigin, Provenance
+from .validation import finite
 
 DEFAULT_COOLANT_LOOP = [{"station": "inverter", "losses": {"inverter": 1.0}},
                 {"station": "motor", "losses": {"copper": 1.0, "rotational": 1.0}}]
@@ -120,7 +121,10 @@ def thermal_network_from_dict(n: dict, coolant: CoolantLoop | None) -> FosterNet
     if kind != "foster":
         raise InputValidationError(f"network must be 'foster' or 'cauer', got {kind!r}", field="network")
     if n.get("tau_s") is None and n.get("C_J_per_K") is not None:
-        return FosterNetwork(tuple(r), tuple(float(ri) * float(ci) for ri, ci in zip(n["R_K_per_W"], n["C_J_per_K"])))
+        capacitances = [finite("C_J_per_K", c) for c in n["C_J_per_K"]]
+        if len(capacitances) != len(r):
+            raise InputValidationError("give one capacitance per Foster resistance", field="C_J_per_K")
+        return FosterNetwork(tuple(r), tuple(ri * ci for ri, ci in zip(r, capacitances)))
     return FosterNetwork(tuple(r), tuple(n["tau_s"]))
 
 
@@ -140,7 +144,9 @@ def thermal_model_from_dict(spec, inlet_C: float | None = None) -> ThermalModel:
     nodes = tuple(ThermalNode(str(n["id"]), thermal_network_from_dict(n, coolant), float(n["limit_C"]),
                               tuple((k, float(v)) for k, v in n["loss_share"].items()),
                               n.get("station") if coolant is not None else None, _cauer_of(n, coolant),
-                              n.get("temperature_of") or None)
+                              n.get("temperature_of") or None,
+                              n.get("coolant_step_weights", ()) if str(n.get("network", "foster")).lower() == "foster" else (),
+                              n.get("coolant_step_basis", ""))
                   for n in spec["nodes"])
     # the data origin is declared, never derived from the 'validated' flag (a flag is not supplier evidence)
     try:

@@ -180,6 +180,12 @@ def _view(run) -> dict:
             title = candidate["name"] + " · "
             add(title + "검토 범위 종합", *key, "status")
             add(title + "고객 운전점 전체", *key, "nominal")
+            if candidate.get("inverter_rating"):
+                for name, label in (("inverter_id", "적용 인버터"), ("source", "정격을 읽은 위치"),
+                                    ("electrical_sha256", "인버터 전기사양 지문"), ("frequency_basis", "주파수 적용 근거")):
+                    add(title + label, *key, "inverter_rating", name)
+                if "proposed_current_peak_A" in candidate["inverter_rating"]:
+                    add(title + "제안 설계 변경 전류 상한 (A peak)", *key, "inverter_rating", "proposed_current_peak_A")
             if candidate["limiting_check"]:
                 check = candidate["limiting_check"]
                 for field, label in (("actual","계산값"), ("limit","제약값"), ("relative_margin","상대 여유")):
@@ -187,6 +193,9 @@ def _view(run) -> dict:
             for j, line in enumerate(candidate["lines"]):
                 add(title + line["id"] + " 요구", *key, "lines", j, "status")
                 for k,ch in enumerate(line["checks"]):
+                    if candidate.get("inverter_rating") and ch["id"] == "current":
+                        add(title + line["id"] + " · 요구 상 피크 전류 (A)", *key, "lines", j, "checks", k, "actual")
+                        add(title + line["id"] + " · 적용 설계 한계 (A peak)", *key, "lines", j, "checks", k, "limit")
                     if ch["status"] in ("FAIL", "UNKNOWN", "INPUT_REQUIRED"):
                         add(title + line["id"] + " · " + ch["label"], *key, "lines", j, "checks", k, "status")
                 if line["regen_cap_status"] != "NOT_APPLICABLE":
@@ -266,8 +275,15 @@ def _view(run) -> dict:
         status = "COMPARED"
         summary = "같은 조건에서 비교한 후보 %d개 · 비지배 후보 %s" % (
             len(r["candidates"]), ", ".join(r["front"]) or "없음")
+        missing = [c for c in r["candidates"] if c["verdict"] == "PASS" and not c.get("rankable", True)]
+        if missing:
+            summary += f" · 목적값 미확정으로 순위 보류 {len(missing)}개"
+        if "cost_basis" in r:
+            add("후보 비용의 공통 통화·수량·출처", "cost_basis")
         for i, c in enumerate(r["candidates"]):
             add(c["id"] + " · 필수 제약", "candidates", i, "verdict")
+            if "catalogue" in c:
+                add(c["id"] + " · 모터와 인버터 정격 개정·연결", "candidates", i, "catalogue")
             if c["verdict"] != "PASS":
                 add(c["id"] + " · 판정 운전점", "candidates", i, "deciding_point")
                 add(c["id"] + " · 판정 조건", "candidates", i, "deciding_realisation")
@@ -278,6 +294,10 @@ def _view(run) -> dict:
             for metric in pair["effects"]:
                 add(f"{pair['candidate']} · 기준안 대비 {METRICS.get(metric, metric)}", "comparisons", i, "effects", metric)
         next_action = "목적별 여유와 겹치는 구간을 확인한 뒤 후보와 판단 이유를 기록하세요."
+        if missing:
+            unresolved = ", ".join(c["id"] + " (" + ", ".join(METRICS.get(k, k) for k, v in c["intervals"].items()
+                                                               if v is None) + ")" for c in missing)
+            next_action = "다음 후보의 목적값을 확인한 뒤 우열을 다시 비교하세요. " + unresolved
     elif kind == "correlation":
         status, summary = r["status"], r["summary"]
         if status != r["holdout"]["status"] or (status == "PASS" and (not r["parameter"] or r["holdout"]["n"] < 1)):

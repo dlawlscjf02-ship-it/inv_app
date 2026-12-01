@@ -247,6 +247,7 @@ def cmd_project(args):
 def cmd_reqset(args):
     import copy
     from . import requirement_set as RS
+    from .catalogue import catalogue_ratings
     from .io import drive_from_dict
     if args.template:
         Path(args.template).write_text(RS.CSV_TEMPLATE, encoding="utf-8")
@@ -255,12 +256,14 @@ def cmd_reqset(args):
     if not args.csv:
         raise InputValidationError("reqset needs the requirement CSV (or --template OUT.csv)", field="csv")
     prj = _project(args.project)
-    drive = drive_from_dict(copy.deepcopy(prj.data("drive")))
+    drive_spec = prj.data("drive")
+    drive = drive_from_dict(copy.deepcopy(drive_spec))
+    catalogue = catalogue_ratings(drive_spec)
     lim = prj.dc_limits()
     reqs = RS.parse_requirements_csv(Path(args.csv).read_text(encoding="utf-8-sig"), drive.motor.pole_pairs)
     cands = RS.parse_candidates(Path(args.candidates).read_text(encoding="utf-8")) if args.candidates else []
-    res = RS.evaluate_set(reqs, drive, lim, with_capability=not args.fast)
-    cres = RS.evaluate_candidates(reqs, drive, lim, cands, baseline=res) if cands else None
+    res = RS.evaluate_set(reqs, drive, lim, with_capability=not args.fast, catalogue=catalogue)
+    cres = RS.evaluate_candidates(reqs, drive, lim, cands, baseline=res, catalogue=catalogue) if cands else None
     if args.out:
         Path(args.out).write_text(RS.rows_to_csv(res["rows"]), encoding="utf-8")
     if args.json:

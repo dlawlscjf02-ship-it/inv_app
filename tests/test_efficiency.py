@@ -277,3 +277,33 @@ def test_mission_direction_efficiency_is_withheld_when_part_of_the_mission_is_un
     assert all(v is None for v in r["boundary_direction_eta"]["edrive"].values())
     full = E.mission_energy([segs[0], segs[2]])
     assert full["complete"] and full["partial"] is None and full["eta_traction"] == pytest.approx(0.9)
+
+
+def test_directional_loss_table_inverse_handles_a_unique_multiple_and_flat_solution():
+    from traction_workbench.analysis.efficiency import LossMap, ReducerModel
+
+    # At 30/pi rpm the motor angular speed is exactly 1 rad/s.
+    rpm = 30 / math.pi
+
+    def model(forward, reverse, domain=(0., 30.)):
+        def table(loss):
+            return LossMap((0., 2*rpm), (0., 10., 20., 30.), ((0.,)*4, tuple(2*x for x in loss)))
+        return ReducerModel(5., "output shaft", (0., 2*rpm), domain, (0., 100.),
+                            map_forward=table(forward), map_reverse=table(reverse), basis="synthetic coarse table")
+
+    gearbox = model((0., 1., 2., 3.), (0., 3., 6., 9.))
+    for speed, tq in ((rpm, 40.), (rpm, -40.), (-rpm, -40.), (-rpm, 40.)):
+        answer = gearbox.motor_torque_for_output(speed, tq, 65.)
+        expected = tq / (5 * .9) if speed*tq > 0 else tq / (5 * 1.3)
+        assert answer["T_m_Nm"] == pytest.approx(expected)
+        assert gearbox.output_from_motor(speed, answer["T_m_Nm"], 65.)["T_o_Nm"] == pytest.approx(tq)
+    folded = model((0., 0., 19., 3.), (0., 0., 0., 0.))
+    flat = model((0., 10., 20., 30.), (1., 1., 1., 1.))
+    assert folded.motor_torque_for_output(rpm, 25., 65.)["T_m_Nm"] is None
+    assert flat.motor_torque_for_output(rpm, 0., 65.)["T_m_Nm"] is None
+    assert gearbox.motor_torque_for_output(rpm, 190., 65.)["T_m_Nm"] is None
+    assert gearbox.motor_torque_for_output(rpm, 40., 150.)["T_m_Nm"] is None
+    assert gearbox.motor_torque_for_output(0., 40., 65.)["T_m_Nm"] is None
+    # A shared knot is one root and a one-point overlap is a valid identified state.
+    knot = model((0., 1., 2., 3.), (0., 3., 6., 9.), (10., 10.))
+    assert knot.motor_torque_for_output(rpm, 45., 65.)["T_m_Nm"] == pytest.approx(10.)

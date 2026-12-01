@@ -36,7 +36,7 @@ from ...errors import InputValidationError
 from ...modulation import duties as _duties
 from .control import CommandPath, ControlConfig, Controller, ReferenceTable
 from .plant import (E_BAT, E_BLEED, E_CU, E_INV, E_MECH, ID, IQ, PHASES, TH, VDC, WM, DcParams, ExternalEvent,
-                    LegCommand, MachineParams, OutOfModel, Plant, ShootThrough, integrate, phase_currents)
+                    LegCommand, MachineParams, OutOfModel, Plant, ShootThrough, gate_fractions, integrate, phase_currents)
 from .labels import FAULT_KINDS, exit_label, fault_text, reaction_label
 from .protection import (BRIDGE_REACTIONS, DEBOUNCE_TOLERANCE_S, REACTIONS, Detection, MechanismState, PathSpec, ResourceBook,
                          SafeStatePolicy, torque_window)
@@ -71,6 +71,18 @@ class FaultSpec:
                 raise InputValidationError("fault parameter must be finite", field=f"faults.params.{name}")
         if self.params.get("duration_s") is not None and self.params["duration_s"] < 0:
             raise InputValidationError("clearing time precedes injection", field="faults.params.duration_ms")
+        if self.kind == "gate_supply_loss" and self.params.get("side", "lower") not in ("upper", "lower", "both"):
+            raise InputValidationError("select upper, lower or both gate supplies", field="faults.params.side")
+        if self.kind == "pwm_output":
+            if self.params.get("leg", "a") not in PHASES:
+                raise InputValidationError("select a PWM leg a, b or c", field="faults.params.leg")
+            mode = self.params.get("mode", "off")
+            if mode not in ("stuck_duty", "off", "upper_on", "lower_on"):
+                raise InputValidationError("unknown PWM output fault mode", field="faults.params.mode")
+            value = self.params.get("value", 0.5)
+            if mode == "stuck_duty" and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                         or not 0 <= value <= 1):
+                raise InputValidationError("a stuck compare duty must be in [0, 1]", field="faults.params.value")
 
     def text(self) -> str:
         return self.label or fault_text(self.kind, self.params)
@@ -219,81 +231,64 @@ class PwmUnit:
     """Compare values and the gate sequence of the three legs (center-aligned carrier, reload at the valley and, with
     two updates per period, at the peak; dead time inserted at every turn-on)."""
 
-    def __init__(self, fsw: float, upp: int, deadtime_s: float, model: str):
+    def __init__(self, fsw: float, deadtime_s: float, model: str):
         self.T = 1.0 / fsw
-        self.upp, self.tdt, self.model = upp, deadtime_s, model
-        self.duty = [0.5, 0.5, 0.5]
-        self.ideal = ["lower", "lower", "lower"]   # the modulator's ideal state per leg (switched model)
-        self.edges: list = []                        # (t, leg, state) of the actual gate sequence
-        self.state = ["lower_on", "lower_on", "lower_on"]
+        self.tdt, self.model = deadtime_s, model
+        self.duty = [0.5, 0.5, 0.5]              # last compare values loaded by the controller
+        self.fixed_duty = {}                     # compare registers with an active stuck-duty fault
+        self.ideal = ["lower_on"] * 3
+        self.state = ["lower_on"] * 3
+        self.turn_on = [math.inf] * 3
+        self.next_transition = math.inf
 
     def load(self, t: float, duties):
-        """Reload at an update instant: the averaged model takes the duties; the switched model generates the gate
-        edges of the interval [t, t + T / upp)."""
         self.duty = [float(min(1.0, max(0.0, d))) for d in duties]
-        if self.model != "switched":
-            return
-        T, half = self.T, 0.5 * self.T
-        pos = (t / T) % 1.0
-        rising = pos < 0.25 or pos > 0.999999                 # a reload at the valley starts the counter's up-slope
-        segs = [(t, "up"), (t + half, "down")] if self.upp == 1 else [(t, "up" if rising else "down")]
-        new = []
-        for k in range(3):
-            d = self.duty[k]
-            trans = []
-            for ts, slope in segs:
-                if slope == "up":        # counter 0 -> 1: upper wanted once the carrier exceeds 1 - d
-                    te = ts + (1.0 - d) * half
-                    want = "upper" if d > 0.0 else "lower"
-                    at = ts if d >= 1.0 else te
-                else:                    # counter 1 -> 0: upper wanted while the carrier exceeds 1 - d
-                    te = ts + d * half
-                    want = "lower" if d < 1.0 else "upper"
-                    at = ts if d <= 0.0 else te
-                if want != (trans[-1][1] if trans else self.ideal[k]):
-                    trans.append((at, want))
-            # actual sequence with dead time: an ideal change turns the conducting switch off at once, the other
-            # switch on t_dt later (unless the ideal state changes again before that)
-            for i, (te, want) in enumerate(trans):
-                new.append((te, k, "off"))
-                t_on = te + self.tdt
-                nxt = trans[i + 1][0] if i + 1 < len(trans) else math.inf
-                if t_on < nxt:
-                    new.append((t_on, k, "upper_on" if want == "upper" else "lower_on"))
-            if trans:
-                self.ideal[k] = trans[-1][1]
-        # a dead-time completion of the previous interval still pending is kept unless a new transition of the same
-        # leg comes first (the new ideal state supersedes it)
-        kept = []
-        for e in self.edges:
-            first_new = min((n[0] for n in new if n[1] == e[1]), default=math.inf)
-            if e[0] >= t - 1e-15 and e[0] < first_new:
-                kept.append(e)
-        self.edges = sorted(kept + new)
+        self.apply_edges(t)
 
-    def next_edge(self, t: float) -> float:
-        for e in self.edges:
-            if e[0] > t + 1e-15:
-                return e[0]
-        return math.inf
+    def set_fixed_duty(self, t, leg, fault):
+        if fault and fault[0] == "stuck_duty":
+            self.fixed_duty[leg] = fault[1]
+        else:
+            self.fixed_duty.pop(leg, None)
+        self.apply_edges(t)
 
     def apply_edges(self, t: float) -> bool:
+        """Use the same free-running carrier for a healthy compare, a frozen task and a stuck compare.
+        A changed compare takes effect at its event instant. Each gate change observes turn-on dead time."""
+        if self.model != "switched":
+            return False
+        eps = 1e-15
+        cycle = math.floor((t + eps) / self.T) * self.T
+        self.next_transition = math.inf
         changed = False
-        keep = []
-        for e in self.edges:
-            if e[0] <= t + 1e-15:
-                self.state[e[1]] = e[2]
-                changed = True
+        for k in range(3):
+            d = self.fixed_duty.get(k, self.duty[k])
+            edge = math.inf
+            if 0 < d < 1:
+                up = cycle + (1.0 - d) * self.T * 0.5
+                down = cycle + (1.0 + d) * self.T * 0.5
+                if t + eps < up:
+                    wanted, edge = "lower_on", up
+                elif t + eps < down:
+                    wanted, edge = "upper_on", down
+                else:
+                    wanted, edge = "lower_on", up + self.T
             else:
-                keep.append(e)
-        self.edges = keep
+                wanted = "upper_on" if d == 1.0 else "lower_on"
+            before = self.state[k]
+            if self.ideal[k] != wanted:
+                self.ideal[k], self.state[k] = wanted, "off"
+                self.turn_on[k] = t + self.tdt
+            if self.turn_on[k] <= t + eps:
+                self.state[k], self.turn_on[k] = wanted, math.inf
+            self.next_transition = min(self.next_transition, edge, self.turn_on[k])
+            changed |= before != self.state[k]
         return changed
 
     def leg_command(self, k: int) -> LegCommand:
         if self.model == "switched":
             return LegCommand(self.state[k])
-        return LegCommand("pwm", self.duty[k])
-
+        return LegCommand("pwm", self.fixed_duty.get(k, self.duty[k]))
 
 # ------------------------------------------------------------------------------------------------------- the run
 
@@ -342,13 +337,17 @@ class _Sim:
         self.res = ResourceBook()
         self.sens = {sp.name: make_sensor(sp) for sp in s.sensors}
         self.mechs = [MechanismState(m) for m in s.mechanisms if m.enabled]
-        self.pwm = PwmUnit(s.control.fsw_Hz, s.control.updates_per_period, s.deadtime_s, s.pwm_model)
+        self.pwm = PwmUnit(s.control.fsw_Hz, s.deadtime_s, s.pwm_model)
         self.hist = _History()
         self.events: list = []
         self.detections: list = []
         self.heap: list = []
         self.seq = 0
-        self.paths_lost: dict = {}
+        # Separate simultaneous injections by physical target. Boolean outages are active
+        # until their last source clears. A signal with one fault-mode slot uses its newest
+        # active imposed value, including the original injection time and frozen reading.
+        self.fault_sources: dict[tuple, list] = {}
+        self.latched_gates: set[tuple[int, str]] = set()
         self.pwm_fault: dict = {}
         self.hw_reaction: str | None = None
         self.sw_reaction: str | None = None
@@ -389,6 +388,44 @@ class _Sim:
         return phase_currents(x[ID], x[IQ], x[TH])
 
     # -- faults ----------------------------------------------------------------------------------------------
+    def add_source(self, target, fault, value=True):
+        sources = self.fault_sources.setdefault(target, [])
+        if sources and target[0] in ("sensor", "torque_command", "pwm_output"):
+            self.ev(fault.t_s, "note", target[0], f"overlap on {target[1]}: the most recent active imposed "
+                    "signal mode supplies this channel until that injection clears")
+        sources.append((fault, value))
+        return len(sources) == 1
+
+    def remove_source(self, target, fault):
+        sources = self.fault_sources[target]
+        index = next(i for i, (source, _) in enumerate(sources) if source is fault)
+        sources.pop(index)
+        if sources:
+            return sources[-1][1]
+        del self.fault_sources[target]
+        return None
+
+    def resource_targets(self, f):
+        if f.kind == "resource_loss":
+            return (str(f.params.get("resource")),)
+        side = f.params.get("side", "lower")
+        return ("GATE_UPPER", "GATE_LOWER") if side == "both" else (f"GATE_{side.upper()}",)
+
+    def command_targets(self, f):
+        which = f.params.get("paths", "control")
+        if which not in ("control", "monitor", "both"):
+            raise InputValidationError("torque command fault paths must be control, monitor or both",
+                                       field="faults.params.paths")
+        paths = (("control", self.cmd_path), ("monitor", self.mon_cmd_path))
+        return [(key, obj) for key, obj in paths if which in (key, "both")]
+
+    def update_charge_limit(self):
+        active = self.fault_sources.get(("charge_acceptance_loss",), ())
+        limits = [value for _, value in active]
+        if self.s.bms is not None:
+            limits.append(float(self.s.bms["charge_current_max_A"]))
+        self.bms_limit = min(limits, default=None)
+
     def apply_fault(self, t, x, f: FaultSpec):
         p, pl, k = f.params, self.plant, f.kind
         x = list(x)
@@ -401,24 +438,31 @@ class _Sim:
                 raise InputValidationError(f"sensor fault on an undeclared sensor/role {p.get('target')}",
                                            field="faults.params.target")
             sen = self.sens[name]
-            sen.inject(t, p.get("mode", "offset"), float(p.get("value", 0.0)), self._truth_for(sen, x))
+            mode, value = p.get("mode", "offset"), float(p.get("value", 0.0))
+            if (sen.mode, sen.value) != (mode, value):
+                sen.inject(t, mode, value, self._truth_for(sen, x))
+            self.add_source((k, name), f, sen.fault_state())
         elif k == "torque_command":
-            which = p.get("paths", "control")
-            if which not in ("control", "monitor", "both"):
-                raise InputValidationError("torque command fault paths must be control, monitor or both",
-                                           field="faults.params.paths")
-            if which in ("control", "both"):
-                self.cmd_path.inject(t, p.get("mode", "value"), float(p.get("value", 0.0)))
-            if which in ("monitor", "both"):
-                self.mon_cmd_path.inject(t, p.get("mode", "value"), float(p.get("value", 0.0)))
+            for key, path in self.command_targets(f):
+                mode, value = p.get("mode", "value"), float(p.get("value", 0.0))
+                if (path.fault, path.value) != (mode, value):
+                    path.inject(t, mode, value)
+                self.add_source((k, key), f, (path.fault, path.value, path.t_fault))
         elif k == "control_task_stop":
-            self.ctrl.state = "frozen"
+            self.add_source((k,), f)
             self.task_stopped = True
         elif k == "mcu_reset":
-            self._mcu_reset(t, float(p.get("duration_s", 0.005)))
+            duration = float(p.get("duration_s", 0.005))
+            if self.add_source((k,), f):
+                self._mcu_reset(t, duration)
+            else:
+                self.ctrl.reset_until = max(self.ctrl.reset_until, t + duration)
+                self.schedule(self.ctrl.reset_until, 1, "mcu_boot")
         elif k == "pwm_output":
             leg = PHASES.index(p.get("leg", "a"))
             self.pwm_fault[leg] = (p.get("mode", "off"), float(p.get("value", 0.5)))
+            self.add_source((k, leg), f, self.pwm_fault[leg])
+            self.pwm.set_fixed_duty(t, leg, self.pwm_fault[leg])
         elif k in ("switch_open", "switch_short"):
             leg = PHASES.index(p.get("leg", "a"))
             setattr(pl.health[leg], f"{p.get('device', 'upper')}_switch", "open" if k == "switch_open" else "short")
@@ -427,16 +471,18 @@ class _Sim:
             setattr(pl.health[leg], f"{p.get('device', 'upper')}_diode", "open")
         elif k == "phase_open":
             pl.health[PHASES.index(p.get("phase", "a"))].phase_open = True
-        elif k == "gate_supply_loss":
-            side = p.get("side", "lower")
-            for sd in (("upper", "lower") if side == "both" else (side,)):
-                self._lose_resource(t, x, f"GATE_{sd.upper()}")
+        elif k in ("gate_supply_loss", "resource_loss"):
+            for resource in self.resource_targets(f):
+                if self.add_source(("resource", resource), f):
+                    self._lose_resource(t, x, resource)
         elif k == "battery_disconnect":
             x = self._open_contactor(t, x, "fault: the contactor opened", forced=True)
         elif k == "contactor_stuck":
+            self.add_source((k,), f)
             self.contactor_welded = True
         elif k == "charge_acceptance_loss":
-            self.bms_limit = float(p.get("limit_A", 0.0))
+            self.add_source((k,), f, float(p.get("limit_A", 0.0)))
+            self.update_charge_limit()
             if self.s.bms is None:
                 self.ev(t, "note", "BMS", "no battery management declared: the lost charge acceptance is not enforced "
                                           "(the battery keeps taking the charge)")
@@ -445,17 +491,16 @@ class _Sim:
             for m in self.mechs:
                 if m.spec.mech_id == p.get("mechanism"):
                     m.disabled_reason = f"latent fault at {t * 1e3:.4g} ms"
+                    self.add_source((k, m.spec.mech_id), f, m.disabled_reason)
                     found = True
             if not found:
                 raise InputValidationError(f"no enabled mechanism {p.get('mechanism')}", field="faults.params.mechanism")
         elif k == "path_lost":
             if p.get("path") not in self.s.paths:
                 raise InputValidationError(f"no path {p.get('path')}", field="faults.params.path")
-            self.paths_lost[p.get("path")] = t
-        elif k == "resource_loss":
-            self._lose_resource(t, x, str(p.get("resource")))
-        dur = p.get("duration_s")
-        if dur is not None and k not in ("mcu_reset", "switch_short", "switch_open", "diode_open", "phase_open"):
+            self.add_source((k, p["path"]), f)
+        dur = p.get("duration_s", 0.005 if k == "mcu_reset" else None)
+        if dur is not None and k not in ("switch_short", "switch_open", "diode_open", "phase_open"):
             self.schedule(t + float(dur), 0, "fault_clear", f)
         return x
 
@@ -467,35 +512,40 @@ class _Sim:
             if name not in self.sens:
                 name = self.s.role(str(name))
             sen = self.sens[name]
-            sen.mode, sen.value, sen.frozen, sen.lost_since = None, 0.0, None, None
+            sen.restore_fault(t, self.remove_source((k, name), f))
         elif k == "torque_command":
-            which = p.get("paths", "control")
-            if which in ("control", "both"):
-                self.cmd_path.fault = None
-            if which in ("monitor", "both"):
-                self.mon_cmd_path.fault = None
+            for key, path in self.command_targets(f):
+                state = self.remove_source((k, key), f)
+                path.fault, path.value, path.t_fault = state or (None, 0.0, math.inf)
         elif k == "control_task_stop":
-            if self.ctrl.state == "frozen":
-                self.ctrl.state = "run"
-            self.task_stopped = False
+            self.task_stopped = bool(self.remove_source((k,), f))
+        elif k == "mcu_reset":
+            self.remove_source((k,), f)
         elif k == "pwm_output":
-            self.pwm_fault.pop(PHASES.index(p.get("leg", "a")), None)
+            leg = PHASES.index(p.get("leg", "a"))
+            mode = self.remove_source((k, leg), f)
+            if mode is None:
+                del self.pwm_fault[leg]
+            else:
+                self.pwm_fault[leg] = mode
+            self.pwm.set_fixed_duty(t, leg, mode)
             if self.bridge_cmd == "pwm":
                 self.apply_leg_commands()
-        elif k == "gate_supply_loss":
-            side = p.get("side", "lower")
-            for sd in (("upper", "lower") if side == "both" else (side,)):
-                self.res.restore(f"GATE_{sd.upper()}")
-                for h in self.plant.health:
-                    setattr(h, f"{sd}_gate", True)
-        elif k == "resource_loss":
-            self.res.restore(str(p.get("resource")))
+        elif k in ("gate_supply_loss", "resource_loss"):
+            for resource in self.resource_targets(f):
+                if self.remove_source(("resource", resource), f) is None:
+                    self._restore_resource(t, resource)
         elif k == "path_lost":
-            self.paths_lost.pop(p.get("path"), None)
+            self.remove_source((k, p["path"]), f)
         elif k == "mechanism_disabled":
             for m in self.mechs:
                 if m.spec.mech_id == p.get("mechanism"):
-                    m.disabled_reason = None
+                    m.disabled_reason = self.remove_source((k, m.spec.mech_id), f)
+        elif k == "contactor_stuck":
+            self.contactor_welded = bool(self.remove_source((k,), f))
+        elif k == "charge_acceptance_loss":
+            self.remove_source((k,), f)
+            self.update_charge_limit()
         self.ev(t, "fault_cleared", f.kind, f"{f.text()} cleared (intermittent fault)", fault=f.to_dict())
 
     def _truth_for(self, sen, x):
@@ -527,7 +577,23 @@ class _Sim:
                 if m.spec.kind == "gate_uvlo" and not m.disabled_reason and self.res.ok(m.spec.resources):
                     self.schedule(t + float(m.spec.params.get("delay_s", 2e-6)), 1, "uvlo_report", (m, side))
         if r == "MCU" and self.mcu_state != "reset":
-            self._mcu_reset(t, math.inf)
+            self._mcu_reset(t, 0.0)
+
+    def _restore_resource(self, t, resource):
+        if resource == "MCU" and self.mcu_state == "reset":
+            # The supply is back; the MCU and software path remain unavailable during boot.
+            self.ctrl.reset_until = max(self.ctrl.reset_until, t + self.s.control.boot_s)
+            self.schedule(self.ctrl.reset_until, 1, "mcu_boot")
+            return
+        self.res.restore(resource)
+        for sensor in self.sens.values():
+            if resource in sensor.spec.resources and self.res.ok(sensor.spec.resources):
+                sensor.restore_power(t)
+        if resource in ("GATE_UPPER", "GATE_LOWER"):
+            side = resource[5:].lower()
+            for index, leg in enumerate(self.plant.health):
+                setattr(leg, f"{side}_gate", (index, side) not in self.latched_gates)
+            self.uvlo_sides.discard(side)
 
     # -- MCU, contactor ----------------------------------------------------------------------------------------
     def _mcu_reset(self, t, duration):
@@ -538,13 +604,13 @@ class _Sim:
                 m.lag_ref, m.ref_hist = None, []
         self.mcu_state = "reset"
         self.ctrl.state = "reset"
-        self.ctrl.reset_until = t + max(duration, self.s.control.boot_s)
+        self.ctrl.reset_until = max(self.ctrl.reset_until, t + max(duration, self.s.control.boot_s))
         self.res.lose("MCU", t)
         self.sw_reaction, self.torque_override = None, None          # RAM cleared: the software reaction is gone
         self.strat["sw"] = None
         self.ctrl.set_mode(None)
-        if math.isfinite(duration):
-            self.schedule(t + max(duration, self.s.control.boot_s), 1, "mcu_boot", None)
+        if math.isfinite(self.ctrl.reset_until):
+            self.schedule(self.ctrl.reset_until, 1, "mcu_boot", None)
         out = {"off": "all gates off", "lower_on": "lower switches on", "upper_on": "upper switches on"}
         self.ev(t, "controller", "MCU", f"MCU reset: PWM outputs take their reset state "
                                         f"({out.get(self.s.control.reset_output, self.s.control.reset_output)})",
@@ -590,10 +656,9 @@ class _Sim:
             if self.bridge_cmd == "pwm":
                 c = self.pwm.leg_command(k)
                 if k in self.pwm_fault:
-                    md, val = self.pwm_fault[k]
-                    c = LegCommand("pwm", val) if md == "stuck_duty" else LegCommand(md)
-                    if md == "stuck_duty" and self.s.pwm_model == "switched":
-                        c = LegCommand("upper_on" if val >= 0.5 else "lower_on")   # a stuck compare as a level
+                    mode, _ = self.pwm_fault[k]
+                    if mode != "stuck_duty":
+                        c = LegCommand(mode)
             elif self.bridge_cmd == "asc_low":
                 c = LegCommand("lower_on")
             elif self.bridge_cmd == "asc_high":
@@ -642,13 +707,13 @@ class _Sim:
             return BRIDGE_CODES["pwm"]
         states = []
         for cmd, h in zip(pl.cmd, pl.health):
-            upper = h.upper_switch == "short" or (h.upper_switch == "ok" and h.upper_gate and
-                    (cmd.kind == "upper_on" or (cmd.kind == "pwm" and cmd.duty > 0)))
-            lower = h.lower_switch == "short" or (h.lower_switch == "ok" and h.lower_gate and
-                    (cmd.kind == "lower_on" or (cmd.kind == "pwm" and cmd.duty < 1)))
+            upper, lower = gate_fractions(cmd)
+            upper = upper * h.upper_gate if h.upper_switch == "ok" else float(h.upper_switch == "short")
+            lower = lower * h.lower_gate if h.lower_switch == "ok" else float(h.lower_switch == "short")
             states.append((upper, lower))
         if all(state == states[0] for state in states):
-            return {(False, False): 3, (False, True): 1, (True, False): 2}.get(states[0], -1)
+            # Full conduction throughout the period is necessary for continuous ASC.
+            return {(0.0, 0.0): 3, (0.0, 1.0): 1, (1.0, 0.0): 2}.get(states[0], -1)
         return -1
 
     # -- reactions -------------------------------------------------------------------------------------------
@@ -670,7 +735,7 @@ class _Sim:
                                                                              mechanism=spec.mech_id)))
 
     def _path_down(self, path: PathSpec) -> str | None:
-        if path.path_id in self.paths_lost:
+        if ("path_lost", path.path_id) in self.fault_sources:
             return f"path {path.path_id} lost (latent fault)"
         if not self.res.ok(path.resources):
             return f"path {path.path_id} lost its resource(s) {', '.join(self.res.missing(path.resources))}"
@@ -781,7 +846,9 @@ class _Sim:
         """Why the software cannot execute a control / measured-signal step now (None: it can)."""
         if self.mcu_state != "run":
             return "the MCU is not running"
-        if self.task_stopped or self.ctrl.state != "run":
+        if self.task_stopped:
+            return "the current control task is stopped"
+        if self.ctrl.state != "run":
             return f"the current control is not running ({self.ctrl.state})"
         for r in ("current_a", "current_b", "current_c", "position_control", "vdc_control"):
             if not self.res.ok(self.sensor(r).spec.resources):
@@ -1145,7 +1212,7 @@ class _Sim:
         pol = self.s.policy
         if pol.latch or (self.sw_reaction is None and self.hw_reaction is None and self.torque_override is None):
             return
-        if self.mcu_state != "run":
+        if self.mcu_state != "run" or self.task_stopped:
             return
         causes = [m for m in self.mechs if m.spec.mech_id in self.reaction_by]
         for m in causes:
@@ -1190,7 +1257,7 @@ class _Sim:
     def control_step(self, t, x):
         s = self.s
         self.convert_all(t, x)                     # the ADC trigger grid; a converter on a lost resource is silent
-        if self.mcu_state != "run":
+        if self.mcu_state != "run" or self.task_stopped:
             return
         if self.ctrl.state in ("run", "starting"):
             self.last_alive = t
@@ -1306,7 +1373,7 @@ class _Sim:
                 next_tick = int(100 * t / H) + 1
             t_next = self.heap[0][0]
             if s.pwm_model == "switched" and self.bridge_cmd == "pwm":
-                t_next = min(t_next, self.pwm.next_edge(t))
+                t_next = min(t_next, self.pwm.next_transition)
             if t_next > t + 1e-15:
                 try:
                     x, modes, t_r, stop = integrate(pl, x, modes, t, t_next, s.h_max_s, ext, on_step=rec.add)
@@ -1380,6 +1447,7 @@ class _Sim:
             self._strategy_timer(t, payload)
         elif kind == "desat_off":
             leg, device, mst = payload
+            self.latched_gates.add((leg, device))
             setattr(pl.health[leg], f"{device}_gate", False)
             self.ev(t, "driver", mst.spec.mech_id, f"gate driver turned the {device} switch of leg {PHASES[leg]} off "
                                                    f"(desaturation, latched)", actual=self.actual_bridge())
@@ -1389,23 +1457,32 @@ class _Sim:
                              {"device": device})
         elif kind == "uvlo_report":
             mst, side = payload
-            self.uvlo_sides.add(side)
+            if mst.disabled_reason or not self.res.ok(mst.spec.resources):
+                return x
+            if f"GATE_{side.upper()}" in self.res.lost:
+                self.uvlo_sides.add(side)
             if not mst.tripped:
                 mst.tripped, mst.t_trip = True, t
                 self.request(t, mst, f"gate-driver under-voltage lockout reported ({side} side)", {"uvlo_side": side})
         elif kind == "bms_open":
-            if payload == self.bms_token and self.bms_since is not None:
+            if (payload == self.bms_token and self.bms_since is not None
+                    and self.bms_limit is not None and -pl.battery_current(x) >= self.bms_limit):
                 self.ev(t, "detection", "BMS", f"battery charging current above {self.bms_limit:g} A for "
                                                f"{float(self.s.bms.get('delay_s', 0.0)) * 1e3:g} ms "
                                                f"(battery management)")
                 x = self._open_contactor(t, x, "battery management: charge-current limit")
                 self.bms_since = None
+            elif payload == self.bms_token:
+                self.bms_since = None
         elif kind == "active_discharge":
             self.dc.active_discharge_on = True
             self.ev(t, "plant", "active discharge", "active discharge on")
         elif kind == "mcu_boot":
-            self.res.restore("MCU")
+            if (self.mcu_state != "reset" or ("mcu_reset",) in self.fault_sources or ("resource", "MCU") in self.fault_sources
+                    or t + EVENT_BATCH_TOLERANCE_S < self.ctrl.reset_until):
+                return x
             self.mcu_state = "run"
+            self._restore_resource(t, "MCU")
             if self.s.policy.after_reset == "restart" and self.hw_reaction is None:
                 self.ctrl.restart(self.s.policy.restart_mode)
                 self.ev(t, "controller", "MCU", f"MCU booted: {self.s.policy.restart_mode} restart of the current "
@@ -1422,7 +1499,7 @@ class _Sim:
                         self.sw_reaction = reaction
             self.update_bridge(t, "MCU booted")
         elif kind == "reload":
-            if self.mcu_state == "run" and self.ctrl.state == "run":
+            if self.mcu_state == "run" and self.ctrl.state == "run" and not self.task_stopped:
                 self.pwm.load(t, payload)
                 if self.bridge_cmd == "pwm":
                     if self.s.pwm_model == "switched":
@@ -1454,6 +1531,7 @@ class _Sim:
         short is outside the plant."""
         for m in self.mechs:
             if m.spec.kind == "desat" and not m.disabled_reason and self.res.ok(m.spec.resources):
+                self.latched_gates.add((st.leg, st.healthy))
                 setattr(self.plant.health[st.leg], f"{st.healthy}_gate", False)
                 self.ev(t, "detection", m.spec.mech_id, f"shoot-through in leg {PHASES[st.leg]}: the {st.healthy} "
                         f"switch desaturated and was turned off (short-circuit withstand of the device and the energy "
@@ -1547,7 +1625,8 @@ class _Recorder:
         d["T_shaft"].append(T_em - (m.b_visc * x[WM] + m.c_quad * x[WM] * abs(x[WM])))
         d["T_request"].append(sim.s.request(t))
         d["T_cmd"].append(sim.last_cmd if sim.last_cmd is not None else math.nan)
-        d["T_used"].append(sim.ctrl.T_used if (sim.bridge_cmd == "pwm" and sim.ctrl.state == "run") else math.nan)
+        d["T_used"].append(sim.ctrl.T_used if (sim.bridge_cmd == "pwm" and sim.ctrl.state == "run"
+                                              and not sim.task_stopped) else math.nan)
         d["T_est_mon"].append(sim.mon_view["T_est"])
         d["mon_lo"].append(sim.mon_view["lo"])
         d["mon_hi"].append(sim.mon_view["hi"])

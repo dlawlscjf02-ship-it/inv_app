@@ -122,6 +122,7 @@ def change_text(kind):
     labels = {
         "current": ("제어 전류 상한", "Current cap"),
         "cooling": ("냉각 변경", "Cooling change"),
+        "cooling_current": ("냉각 부품과 제어 전류 상한", "Cooler and current cap"),
         "requirement": ("고객 요구 협의안", "Proposed customer requirement"),
     }
     return tr(*labels[kind]) if kind in labels else kind
@@ -130,6 +131,9 @@ def change_text(kind):
 def change_label(option, shown):
     c = option["change"]
     name = change_text(option.get("kind"))
+    if option.get("kind") == "cooling_current":
+        cooler, cap = c["cooling"], c["current"]
+        return f"{cooler['from']} → {cooler['to']} · {shown(cap['from'])} → {shown(cap['to'])} A peak"
     if option.get("kind") == "requirement":
         name = (
             tr("협의 부하시간", "Proposed load time")

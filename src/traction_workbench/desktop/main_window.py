@@ -191,6 +191,8 @@ PAGE_INPUT_SECTIONS = {
 
 def missing_page_sections(key, project):
     """Specialist drive-system editors need their own hardware. Product study inputs have per-run contracts."""
+    if project.drive_reference_error and key not in ("study", "project", "model", "verification", "protection"):
+        return ["drive"]
     if project.purpose != "supplier_offer" or key in ("study", "project", "model", "verification"):
         return []
     required = set(PAGE_INPUT_SECTIONS.get(key, ()))

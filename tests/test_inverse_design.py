@@ -392,3 +392,46 @@ def test_converting_supply_boundary_preserves_the_limits_of_the_delivered_compon
     drive = product.data("drive")
     del drive["catalog_drive_limits"]
     assert run_offer(shaft, product.with_section("drive", drive))["lines"][0]["verdict"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize("coefficient, limit, expected", [(None, 120., "UNKNOWN"), (0., 120., "PASS"),
+                                                          (.00393, 120., "FAIL")])
+def test_single_temperature_resistance_cannot_qualify_a_heating_hold(coefficient, limit, expected):
+    body = single()
+    body["offer"]["lines"] = [body["offer"]["lines"][0]]
+    body["offer"]["lines"][0]["winding_temp_C"] = 65.
+    motor = body["catalog"]["motors"][0]["motor"]
+    motor["reference_temperatures"] = {"winding_C": 65.}
+    if coefficient is not None:
+        motor["rs_temperature"] = {"coeff_per_K": coefficient, "valid_C": [0., 200.], "basis": "synthetic R(T)"}
+    node = body["catalog"]["cooling"][0]["model"]["nodes"][0]
+    node.update(R_K_per_W=[.08], limit_C=limit)
+    rerate_cooling(body)
+    row = evaluate(body, builtin_project())["rows"][0]
+    assert row["status"] == expected
+    assert check(row, "cooling.hold")["status"] == expected
+
+
+@pytest.mark.parametrize("field,limit,status", [("max_loss_W", 2250., "FAIL"), ("max_loss_W", 2400., "PASS"),
+                                                ("max_loss_W", 2362., "UNKNOWN"), ("min_efficiency", .91, "FAIL")])
+def test_duration_limits_use_the_power_ports_over_the_hold(field, limit, status):
+    body = single()
+    line = body["offer"]["lines"][0]
+    body["offer"]["lines"] = [line]
+    line[field], line["winding_temp_C"] = limit, 65.
+    motor = body["catalog"]["motors"][0]["motor"]
+    motor.update(reference_temperatures={"winding_C": 65.},
+                 rs_temperature={"coeff_per_K": .00393, "valid_C": [0., 200.], "basis": "synthetic R(T)"})
+    body["catalog"]["cooling"][0]["model"]["nodes"][0].update(R_K_per_W=[.08], limit_C=160.)
+    rerate_cooling(body)
+    row = evaluate(body, builtin_project())["rows"][0]
+    assert row["status"] == status
+    key = "loss" if field == "max_loss_W" else "efficiency"
+    assert check(row, "rfq." + key)["status"] == "PASS"
+    assert check(row, "hold." + key)["status"] == status
+    cold_copper = 1.5 * .02 * (900. / (9 * .96 * .63))**2
+    gain = 1. - .08 * cold_copper * .00393
+    rise = .08 * cold_copper / gain * -math.expm1(-gain * 30. / 20.)
+    hot_loss = row["metrics"]["loss_W"] + cold_copper * .00393 * rise
+    lo, hi = row["metrics"]["hold_peak_dc_power_interval_W"]
+    assert lo < row["metrics"]["output_power_W"] + hot_loss < hi

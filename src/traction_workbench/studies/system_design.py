@@ -14,6 +14,7 @@ from ..errors import InputValidationError, OutsideModelDomain
 from ..extensions.faultsim.engine import EVENT_BATCH_TOLERANCE_S, PWM_MODELS
 from ..extensions.faultsim.protection import debounce_activations
 from ..identity import content_sha256
+from ..io import drive_from_dict, inverter_from_dict
 from ..project import Project
 from .supplier_offer import GEAR_CHANGES, example_offer, offer_sections, run_offer
 
@@ -184,13 +185,16 @@ def validate_fault_condition(fault, offer):
 def _candidate(candidate, project, offer):
     _object(
         candidate,
-        {"name", "project", "offer_changes", "debounce_ms", "capacitance_uF", "regen_limit_Nm"},
+        {"name", "project", "offer_changes", "inverter", "debounce_ms", "capacitance_uF", "regen_limit_Nm"},
         "candidate",
     )
     if not isinstance(candidate.get("name"), str) or not candidate["name"].strip():
         raise InputValidationError("Name each design", field="candidate.name")
     if "project" in candidate:
-        project = Project.from_dict(candidate["project"])
+        project = Project.from_dict(candidate["project"], capture_references=False)
+    if "inverter" in candidate and offer["boundary"] != "inverter":
+        raise InputValidationError("Candidate inverter specifications require the standalone inverter boundary.",
+                                   field="candidate.inverter")
     for key in ("debounce_ms", "capacitance_uF", "regen_limit_Nm"):
         if key in candidate:
             _number(candidate, key, positive=key == "capacitance_uF")
@@ -235,6 +239,30 @@ def _candidate(candidate, project, offer):
                 },
             )
     return project
+
+
+def _candidate_inverter(offer, candidate, project):
+    """An imported product owns its ratings. Keep the RFQ terminals and requested AC conditions fixed."""
+    reference = offer.get("inverter", {})
+    if "inverter" in candidate:
+        spec = candidate["inverter"]
+        _object(spec, {"electrical", "frequency_range_Hz", "basis"}, "candidate.inverter")
+        if "electrical" in spec and not isinstance(spec["electrical"], dict):
+            raise InputValidationError("A standalone electrical specification must be an object.", field="candidate.inverter.electrical")
+        if "project" not in candidate and "electrical" not in spec:
+            return copy.deepcopy({**reference, **spec})
+        if "project" in candidate and project.has("drive") and "electrical" in spec:
+            rated = drive_from_dict(project.data("drive")).inverter
+            if content_sha256(inverter_from_dict(spec["electrical"])) != content_sha256(rated):
+                raise InputValidationError("The candidate card conflicts with its imported project inverter. "
+                                           "Select one product revision.", field="candidate.inverter.electrical")
+            spec = {key: value for key, value in spec.items() if key != "electrical"}
+        return copy.deepcopy(spec)
+    if "project" in candidate:
+        # The source document and frequency range describe the reference article, even
+        # when its electrical ratings came from the active project's drive section.
+        return {}
+    return copy.deepcopy(reference)
 
 
 def _combine(states):
@@ -584,7 +612,7 @@ def _limiting_point(cases):
     return min(cases, key=priority)
 
 
-def _prior_cases(previous, body, project_ref, environment):
+def _prior_cases(previous, body, project_ref, environment, *, current_project=None):
     """Permit reuse only from an intact run of this implementation under identical numerical conditions."""
     from .workbook import fingerprint
 
@@ -595,6 +623,10 @@ def _prior_cases(previous, body, project_ref, environment):
     prior = previous["task"]["input"]
     if not prior.get("fault") or previous["project_ref"] != project_ref:
         return {}
+    if current_project is not None:
+        from .workbook import _legacy_candidates, _legacy_drive_change
+        if _legacy_candidates(previous) or _legacy_drive_change(previous, current_project, current_project):
+            return {}
     def common(spec):
         condition = {k: v for k, v in spec["fault"].items() if k not in ("line_ids", "line_id")}
         return fingerprint([spec["offer"], condition])
@@ -679,7 +711,10 @@ def compare(body, project, *, previous=None, execution=None):
     if fault is not None:
         validate_fault_condition(fault, base)
     points = fault_line_ids(fault)
-    prior_cases = _prior_cases(previous, body, fingerprint(project.to_dict()), runtime()) if previous and points else {}
+    prior_cases = {}
+    if previous and points:
+        current_project = project.to_dict()
+        prior_cases = _prior_cases(previous, body, fingerprint(current_project), runtime(), current_project=current_project)
     calculated, reused = [], []
     customer = {k: base.get(k) for k in ("customer", "rfq_id", "revision", "boundary", "components", "lines")}
     rows, names, monitor_periods = [], set(), {}
@@ -696,6 +731,13 @@ def compare(body, project, *, previous=None, execution=None):
                     "Select the software monitor and fault case for the debounce change", field="fault"
                 )
             offer = copy.deepcopy(base)
+            if offer["boundary"] == "inverter":
+                offer["inverter"] = _candidate_inverter(offer, cand, product)
+                if "project" in cand:
+                    # Reference design changes belong to its product, not to the fixed customer request.
+                    offer["design"]["changes"] = {}
+                elif "electrical" in cand.get("inverter", {}):
+                    offer["design"].get("changes", {}).pop("inverter_current_peak_A", None)
             offer["design"]["changes"] = {**offer["design"].get("changes", {}), **cand.get("offer_changes", {})}
             result = run_offer(offer, product)
             lines = []
@@ -730,12 +772,26 @@ def compare(body, project, *, previous=None, execution=None):
                     "nominal": _combine(statuses[:-1] if dynamic else statuses),
                     "lines": lines,
                     "fault": dynamic,
-                    "project": product.identity(sections(body)),
+                    "project": product.identity(sorted(set(result["source"]["sections"]) | (set(DYNAMIC) if fault else set()))),
                     "limiting_check": limiting_check(lines, cand.get("regen_limit_Nm")),
                     "configuration_sha256": result["configuration_sha256"],
                     "rfq_input_sha256": result["input_sha256"],
                 }
             )
+            if offer["boundary"] == "inverter":
+                for line in result["lines"]:
+                    witness = line["evidence"]
+                    if "inverter_id" in witness:
+                        rows[-1]["inverter_rating"] = {
+                            "inverter_id": witness["inverter_id"],
+                            "source": ("candidate.inverter.electrical" if "inverter" in cand
+                                       and witness["rating_source"] == "inverter.electrical" else witness["rating_source"]),
+                            "electrical_sha256": witness["inverter_electrical_sha256"],
+                            "frequency_basis": offer["inverter"].get("basis", ""),
+                        }
+                        if "inverter_current_peak_A" in offer["design"]["changes"]:
+                            rows[-1]["inverter_rating"]["proposed_current_peak_A"] = offer["design"]["changes"]["inverter_current_peak_A"]
+                        break
     if execution is not None and points:
         execution.update(computed_fault_cases=calculated, reused_fault_cases=reused,
                          reused_from_run=previous["id"] if reused else None)

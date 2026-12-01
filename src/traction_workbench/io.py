@@ -120,9 +120,9 @@ def drive_from_dict(d: dict, conv: Conversions | None = None) -> DriveModel:
         from . import spec_fixtures as sf
         name = d["builtin"]
         if name == "SYNTH_IPMSM_200KW_REF_V1":
-            return sf.synthetic_drive(d.get("overrides"))
+            return sf.synthetic_drive(d.get("overrides"), files=sf.capture_drive(d)["reference_files"])
         if name == "MANUFACTURED_FLUX_MAP_TEST_DRIVE":
-            return sf.manufactured_map_drive()
+            return sf.manufactured_map_drive(files=sf.capture_drive(d)["reference_files"])
         raise InputValidationError(f"unknown builtin drive {name!r}; known: {', '.join(BUILTIN_DRIVES)}",
                                    field="drive.builtin")
     prov = provenance_from_dict(d.get("provenance"), "drive.provenance")

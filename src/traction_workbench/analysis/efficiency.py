@@ -139,7 +139,8 @@ class LossMap:
         s = np.asarray(self.speeds_rpm, float)
         t = np.asarray(self.torques_Nm, float)
         v = np.asarray(self.loss_W, float)
-        if s.ndim != 1 or t.ndim != 1 or s.size < 2 or t.size < 2 or np.any(np.diff(s) <= 0) or np.any(np.diff(t) <= 0):
+        if (s.ndim != 1 or t.ndim != 1 or s.size < 2 or t.size < 2 or
+                any(not np.all(np.isfinite(axis)) or axis[0] < 0 or np.any(np.diff(axis) <= 0) for axis in (s, t))):
             raise InputValidationError("loss map axes must be strictly increasing with >= 2 points", field="loss_map")
         if v.shape != (s.size, t.size) or not np.all(np.isfinite(v)) or np.any(v < 0):
             raise InputValidationError("loss map values must be finite, >= 0, shape (speeds, torques)", field="loss_map")
@@ -239,7 +240,7 @@ class ReducerModel:
             return {"status": DEFINED, "P_o_W": 0.0, "loss_W": 0.0, "T_o_Nm": None,
                     "reason": "standstill: no power through the reducer (static torque ratio not modelled)"}
         if self.map_forward is not None:
-            if P_m > tol_W:
+            if P_m > 0.:
                 L = self.map_forward.at(abs(n_rpm), abs(T_m))
                 if L is None:
                     return {"status": UNKNOWN, "P_o_W": None, "loss_W": None, "reason": "outside the forward loss map"}
@@ -264,13 +265,12 @@ class ReducerModel:
                 "mesh_direction": "forward" if Q >= 0.0 else "reverse"}
 
     def motor_torque_for_output(self, n_rpm: float, T_o: float, oil_C: float | None) -> dict:
-        """Motor-shaft torque that delivers T_o at the output (inverse of ``output_from_motor``; parametric form)."""
-        if self.map_forward is not None:
-            return {"status": UNKNOWN, "T_m_Nm": None, "reason": "inverse of a loss map is not implemented; state the "
-                                                                   "demand at the motor shaft"}
+        """Motor-shaft torque that delivers the requested output within the declared reducer domain."""
         w = n_rpm * 2 * math.pi / 60.0
         if abs(w) <= 1e-12:
             return {"status": UNKNOWN, "T_m_Nm": None, "reason": "standstill: the static torque ratio is not modelled"}
+        if self.map_forward is not None:
+            return self._invert_loss_maps(n_rpm, w, T_o, oil_C)
         Pd = self._drag_W(w)
         P_o = T_o * w / self.ratio
         Q = P_o / self.eta_forward if P_o >= 0 else self.eta_reverse * P_o     # mesh input for that output
@@ -280,6 +280,43 @@ class ReducerModel:
         if bad:
             return {"status": UNKNOWN, "T_m_Nm": None, "reason": bad}
         return {"status": DEFINED, "T_m_Nm": T_m, "reason": ""}
+
+    def _invert_loss_maps(self, rpm, w, torque_out, oil_C):
+        """At fixed speed the tabulated loss is affine in |T_motor| on each cell. Enumerate every root."""
+        problem = self._domain(rpm, self.torque_Nm[0], oil_C)
+        target = torque_out * w / self.ratio
+        roots = []
+        if problem:
+            return {"status": UNKNOWN, "T_m_Nm": None, "reason": problem}
+        for direction, table in ((1, self.map_forward), (-1, self.map_reverse)):
+            if direction * target < 0 or not table.speeds_rpm[0] <= abs(rpm) <= table.speeds_rpm[-1]:
+                continue
+            lo = max(0., self.torque_Nm[0], table.torques_Nm[0])
+            hi = min(self.torque_Nm[1], table.torques_Nm[-1])
+            if lo > hi:
+                continue
+            knots = [lo, *(v for v in table.torques_Nm if lo < v < hi), hi]
+            for a, b in zip(knots, knots[1:]):
+                pa = direction * abs(w) * a - table.at(abs(rpm), a)
+                pb = direction * abs(w) * b - table.at(abs(rpm), b)
+                eps = 16 * math.ulp(max(1., abs(pa), abs(pb), abs(target), abs(w) * b))
+                if target < min(pa, pb) - eps or target > max(pa, pb) + eps:
+                    continue
+                if abs(pb - pa) <= eps:
+                    magnitudes = (a, (a + b) / 2, b)  # the zero-speed/power knot can use the other table
+                else:
+                    magnitudes = (max(a, min(b, a + (target - pa) / (pb - pa) * (b - a))),)
+                for mag in magnitudes:
+                    torque = math.copysign(mag, direction * w)
+                    point = self.output_from_motor(rpm, torque, oil_C)
+                    if (point["status"] == DEFINED and abs(point["P_o_W"] - target) <= eps
+                            and not any(math.isclose(torque, x, abs_tol=1e-12, rel_tol=1e-13) for x in roots)):
+                        roots.append(torque)
+        if len(roots) == 1:
+            return {"status": DEFINED, "T_m_Nm": roots[0], "reason": "unique solution of the directional loss table"}
+        reason = ("multiple motor torques in the directional loss table deliver this output" if roots else
+                  "no supported motor torque in the declared directional loss-table domain delivers this output")
+        return {"status": UNKNOWN, "T_m_Nm": None, "reason": reason}
 
     def describe(self) -> dict:
         d = {"ratio": self.ratio, "output_boundary": self.output_boundary, "speed_rpm": list(self.speed_rpm),

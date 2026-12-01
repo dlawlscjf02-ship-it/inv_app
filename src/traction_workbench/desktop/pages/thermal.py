@@ -28,16 +28,16 @@ DURATIONS = [round(float(x), 4) for x in np.geomspace(0.1, 3000, 21)] + ["inf"]
 
 def note_thermal():
     return tr("<b>열 스크리닝</b>: 운전점 손실 P(동손·인버터 손실·회전 손실)이 각 노드를 가열합니다. "
-              "T_node(t) = T_냉각수(기준) + P·Z_th(t),  Z_th(t) = Σ R_i·(1 − e<sup>−t/τ_i</sup>).<br>"
+              "냉각수 온도가 일정하면 T_node(t) = T_냉각수 + P·Z_th(t),  Z_th(t) = Σ R_i·(1 − e<sup>−t/τ_i</sup>).<br>"
               "<b>냉각수</b>: 질량유량 ṁ = ρ·Q, 열용량률 ṁ·c_p [W/K]. 냉각수는 순환 순서대로 각 부품의 열 P_k를 받아 "
-              "ΔT_k = P_k/(ṁ·c_p)만큼 올라가며, 노드는 자기 위치(인버터 냉각판/모터 워터재킷)의 입구·평균·출구 온도를 기준으로 합니다. "
+              "ΔT_k = P_k/(ṁ·c_p)만큼 올라가며, 노드는 자기 위치(인버터 냉각판/모터 워터재킷)의 입구·평균·출구 온도를 경계로 삼습니다. 고체의 초기 온도에서 출발해 냉각수 변화에 대한 과도 응답을 계산합니다. "
               "기본값은 에틸렌글리콜:물 = 50:50(부피) 일반 물성(근사)이며 공급사 값으로 바꿀 수 있습니다.<br>"
               "<b>Foster</b>는 데이터시트의 r_i, τ_i를 그대로 쓰는 곡선 맞춤(단 사이 절점은 물리 온도 아님), "
               "<b>Cauer</b>는 층별 R_i, C_i(접합부→냉각수)이며 계산 전에 정확히 Foster로 변환합니다.<br>"
               "검증되지 않은 열모델은 스크리닝 추정이며 지속시간 판정은 UNKNOWN으로 남습니다. 위 지속시간 계산은 일정 손실·냉간 시작의 "
               "스텝 응답이고, <b>반복 부하</b>는 펄스–휴지 반복, 고온 시작(예부하 정상상태 또는 Cauer 노드 온도), R_s(T)·모듈 T_j "
               "손실 피드백을 포함합니다(주기 정상상태는 주기 사상의 고정점으로 정확히 구함).",
-              "<b>Thermal screening</b>: operating-point losses heat each node: T(t) = T_coolant,ref + P·Z_th(t), "
+              "<b>Thermal screening</b>: at constant coolant temperature, T(t) = T_coolant + P·Z_th(t), "
               "Z_th(t) = Σ R_i(1 − e<sup>−t/τ_i</sup>).<br><b>Coolant</b>: ṁ = ρ·Q, capacity rate ṁ·c_p [W/K]; the coolant "
               "picks up each station's heat in loop order (ΔT_k = P_k/(ṁ·c_p)) and a node references its station's inlet, "
               "mean or outlet temperature. Defaults are generic 50/50 (vol) ethylene-glycol/water properties (approximate).<br>"

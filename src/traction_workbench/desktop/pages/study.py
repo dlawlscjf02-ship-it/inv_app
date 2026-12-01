@@ -88,6 +88,11 @@ PROJECT_ORIGIN = {
 }
 
 
+def _action_label(key):
+    english = {"adopt": "Adopt", "reject": "Reject", "defer": "Defer", "withdraw": "Withdraw previous choice"}
+    return tr(ACTIONS[key], english[key])
+
+
 def _button(layout, title, callback):
     btn = QPushButton(title)
     btn.clicked.connect(lambda _checked=False: callback())
@@ -332,7 +337,7 @@ class StudyPage(QWidget):
         self.target.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.target.setMinimumContentsLength(10)
         cl.addWidget(self.target)
-        self.disposition = combo([(v, k) for k, v in ACTIONS.items()])
+        self.disposition = combo([(_action_label(k), k) for k in ACTIONS])
         cl.addWidget(self.disposition)
         self.reason = QLineEdit()
         self.reason.setPlaceholderText(tr("선택한 이유 또는 추가로 필요한 시험", "Reason or required test"))
@@ -734,6 +739,8 @@ class StudyPage(QWidget):
         if self.kind == "protection":
             needed.discard("driveline")
         missing = sorted(n for n in needed if not p.has(n))
+        if "drive" in needed and p.drive_reference_error:
+            missing.append(tr("저장한 드라이브의 원본 참조 파일", "archived drive reference files"))
         context = f"{PROJECT_ORIGIN.get(p.origin, p.origin)}  ·  {p.label}"
         if task.get("basis"):
             context += "   |   " + task["basis"]
@@ -822,7 +829,7 @@ class StudyPage(QWidget):
         self.duty_menu.actions()[1].setEnabled(current_run)
         self.duty_view.setVisible(duty and run is not None)
         self.disposition.setItemText(self.disposition.findData('adopt'),
-                                     tr('검토안 채택','Select for review') if duty else ACTIONS['adopt'])
+                                     tr('검토안 채택','Select for review') if duty else _action_label('adopt'))
         self.evidence.setVisible(not duty)
         self.details.setVisible(not duty)
         self.harness.setVisible(self.kind == "decision_campaign")
@@ -997,7 +1004,7 @@ class StudyPage(QWidget):
                     if "calibrated" in hold
                     else hold["reason"]
                 )
-            chosen = " · ".join(ACTIONS[c["action"]] + " " + LABELS.get(t, t) for t, c in options.items())
+            chosen = " · ".join(_action_label(c["action"]) + " " + LABELS.get(t, t) for t, c in options.items())
             self.key_observation.setText("   |   ".join(x for x in (obs, chosen) if x))
             self.record_btn.setEnabled(not changes and "study" not in self.win.runner.running())
             if v["rows"]:
@@ -1174,7 +1181,7 @@ class StudyPage(QWidget):
             parts.append("<p>" + e(n) + " · " + e(s.get("provenance")) + "</p>")
         for c in self.study.choices:
             if c["run_id"] == r["id"]:
-                parts.append(f"<p>{e(ACTIONS[c['action']])} · {e(c['target'])} · {e(c['reason'])}</p>")
+                parts.append(f"<p>{e(_action_label(c['action']))} · {e(c['target'])} · {e(c['reason'])}</p>")
         parts.append("<p>SHA-256 · " + e(r["id"]) + "</p>")
         self.impact_text.setHtml("".join(parts))
 

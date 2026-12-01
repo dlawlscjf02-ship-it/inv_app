@@ -83,7 +83,7 @@ COOLANT_LOOP = [{"station": "inverter", "losses": {"inverter": 1.0}},
                 {"station": "motor", "losses": {"copper": 1.0, "rotational": 1.0}}]
 
 THERMAL = {
-    "model_id": "EXAMPLE_THERMAL_UNVALIDATED", "revision": "2", "validated": False, "origin": "synthetic",
+    "model_id": "EXAMPLE_THERMAL_UNVALIDATED", "revision": "3", "validated": False, "origin": "synthetic",
     "validation_evidence": "",
     "source": "synthetic example networks for demonstration (not a product model)",
     "coolant": {"glycol_vol_pct": 50.0, "flow_L_per_min": 10.0, "cp_J_per_kgK": None, "rho_kg_per_m3": None,
@@ -91,6 +91,8 @@ THERMAL = {
     "nodes": [
         {"id": "inverter junction (1 of 6 switches)", "network": "foster",
          "R_K_per_W": [0.010, 0.030, 0.080, 0.080], "tau_s": [0.002, 0.03, 0.4, 2.5],
+         "coolant_step_weights": [0.05, 0.15, 0.40, 0.40],
+         "coolant_step_basis": "Synthetic parallel thermal branches, specified for a unit coolant temperature step.",
          "flow_dependent": [False, False, False, True], "flow_ref_L_per_min": 10.0, "flow_exponent": 0.8,
          "limit_C": 150, "loss_share": {"inverter": 1 / 6}, "station": "inverter"},
         {"id": "stator winding (hot spot)", "network": "cauer",

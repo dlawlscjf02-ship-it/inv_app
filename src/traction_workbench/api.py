@@ -34,7 +34,8 @@ from .status import Claim, Reason, Status
 from .solvers.policy import PolicyEvaluator
 from .analysis.dominance import capability_dominance, requirement_relaxation
 from .analysis.sizing import size_parameter
-from .project import builtin_project
+from .examples import SYNTHETIC_PROJECT
+from .project import Project, builtin_project
 from .io import BUILTIN_DRIVES
 
 # ---------------------------------------------------------------------------------------------- product data (R2)
@@ -43,8 +44,17 @@ from .io import BUILTIN_DRIVES
 # the thermal networks, the FTTI chain and the EMI set-up - from ONE built-in synthetic project
 # (examples.SYNTHETIC_PROJECT, validated by project.Project).  Only scenario inputs (operating points, missions,
 # requirements, study variants) are defined with each example below.
-PROJECT = builtin_project()
-_CTRL = PROJECT.data("controller")
+# The example forms below only read sections embedded in this module's demonstration data.
+# Opening a customer's self-contained study must not resolve a demonstration motor on import.
+_EXAMPLE_PROJECT = Project.from_dict(SYNTHETIC_PROJECT, validate=False)
+
+
+def __getattr__(name):
+    if name == "PROJECT":  # public access to the validated demonstration project
+        return builtin_project()
+    raise AttributeError(name)
+
+_CTRL = _EXAMPLE_PROJECT.data("controller")
 
 PRESETS = [
     {"key": "ts012_600", "title": {"ko": "REQ-TS-012 · 600 V", "en": "REQ-TS-012 · 600 V"},
@@ -80,9 +90,9 @@ PRESETS = [
      "req": {"id": "REQ-ST-300", "text": "정지 상태 300 N·m", "torque_Nm": 300, "speed_rpm": 0, "Vdc_V": 600}},
 ]
 
-EXAMPLE_TIMING = PROJECT.ftti_chain(0)
+EXAMPLE_TIMING = _EXAMPLE_PROJECT.ftti_chain(0)
 
-EXAMPLE_THERMAL = PROJECT.thermal_spec()
+EXAMPLE_THERMAL = _EXAMPLE_PROJECT.thermal_spec()
 
 
 def _drive(body):
@@ -324,7 +334,7 @@ def thermal_cycle(body):
 EXAMPLE_PROTECTION = {
     "name": "OV after battery disconnect during regeneration (synthetic toy values from the review, section 9.6.1)",
     "variable": "DC-link capacitor voltage", "unit": "V",
-    "plant": {"kind": "capacitor_energy", "x0": 700.0, "C_uF": PROJECT.data("dc_link")["C_uF"], "P0_kW": 100.0,
+    "plant": {"kind": "capacitor_energy", "x0": 700.0, "C_uF": _EXAMPLE_PROJECT.data("dc_link")["C_uF"], "P0_kW": 100.0,
               "t_ramp_ms": 0.0},
     "sensor": {"gain_error_pct": 0.0, "offset": 5.0, "tau_filter_ms": 0.0, "period_ms": 0.01, "phase_ms": 0.0,
                "confirm_samples": 2, "exec_delay_ms": 0.0, "comparator": ">="},
@@ -413,7 +423,7 @@ def protection(body):
                       "phase_rows": rv["phase_sweep"]["rows"], "trace": trace, "note": rv["note"]})
 
 
-EXAMPLE_MODULE = PROJECT.module_spec()
+EXAMPLE_MODULE = _EXAMPLE_PROJECT.module_spec()
 
 
 def module_losses(body):
@@ -487,7 +497,7 @@ def module_losses(body):
 
 
 EXAMPLE_RIPPLE = {
-    "capacitor": PROJECT.capacitor(), "source": PROJECT.source_impedance(),
+    "capacitor": _EXAMPLE_PROJECT.capacitor(), "source": _EXAMPLE_PROJECT.source_impedance(),
     "fsw_kHz": _CTRL["fsw_kHz"], "modulation": _CTRL["modulation"],
     "requirement": {"location": "dc_link_bus", "quantity": "voltage_pp", "limit": 15.0, "bandwidth_Hz": 50e3,
                     "note": "example requirement; a real one needs the customer's measurement definition"},
@@ -569,8 +579,8 @@ EXAMPLE_MISSION = {
                  {"duration_s": 6.0, "speed_rpm": 1000.0, "torque_Nm": 300.0},
                  {"duration_s": 25.0, "speed_rpm": 8000.0, "torque_Nm": 40.0}],
     "repeat_in_trace": 3, "dt_s": 0.05, "Vdc_V": 600.0, "coolant_C": 65.0,
-    "junction_network": {**PROJECT.junction_network(),
-                         "note": PROJECT.junction_network()["note"] + "; used for every die unless "
+    "junction_network": {**_EXAMPLE_PROJECT.junction_network(),
+                         "note": _EXAMPLE_PROJECT.junction_network()["note"] + "; used for every die unless "
                                                                       "junction_networks names the die's role"},
     "junction_networks": None,
     "mission_kind": "finite",
@@ -942,8 +952,8 @@ def hev_planetary(body):
 
 EXAMPLE_EMI = {
     "speed_rpm": 6000.0, "torque_Nm": 150.0, "Vdc_V": 600.0,
-    "source": PROJECT.emi_source(),
-    "network": PROJECT.emi_network(),
+    "source": _EXAMPLE_PROJECT.emi_source(),
+    "network": _EXAMPLE_PROJECT.emi_network(),
     "profile": {"standard": "EXAMPLE (enter the standard)", "edition": "EXAMPLE", "customer_revision": "EXAMPLE",
                 "curve_id": "EXAMPLE-FLAT-70", "port": "HV+ / HV-", "method": "voltage_AN",
                 "detector": "peak", "rbw_Hz": 9000.0, "network": "AN 5 uH / 50 ohm (declare per your standard)",
@@ -1050,9 +1060,9 @@ def emi_oew(body):
 
 # ------------------------------------------------------------------ efficiency by boundary (module-efficiency addendum)
 
-EXAMPLE_MODULE_SIC = PROJECT.module_spec("sic")
+EXAMPLE_MODULE_SIC = _EXAMPLE_PROJECT.module_spec("sic")
 
-EXAMPLE_REDUCER = PROJECT.reducer()
+EXAMPLE_REDUCER = _EXAMPLE_PROJECT.reducer()
 
 EXAMPLE_EFFICIENCY = {
     "speed_rpm": 6000.0, "torque_Nm": 150.0, "Vdc_V": 600.0, "loss_model": "module", "module": EXAMPLE_MODULE,
@@ -1496,11 +1506,11 @@ def pwm_ripple(body):
 # ------------------------------------------------------------------ anti-jerk / active damping (P1-DAMP)
 
 EXAMPLE_DRIVELINE = {
-    "driveline": PROJECT.driveline_rom(),
+    "driveline": _EXAMPLE_PROJECT.driveline_rom(),
     "maneuver": {"T0_Nm": 20.0, "T1_Nm": 150.0, "t_step_s": 0.05, "t_end_s": 1.2, "speed_rpm": 2000.0,
                  "Vdc_V": 600.0, "TL_out_Nm": 0.0, "window": "capability", "emergency_t_s": None,
                  "emergency_T_Nm": None},
-    "controller": PROJECT.torque_path(),
+    "controller": _EXAMPLE_PROJECT.torque_path(),
     "variants": {"off": {},
                  "shaping": {"shaper": {"kind": "rate", "rate_Nm_per_s": 1500.0}},
                  # motor-speed feedback through a second-order washout: no steady correction while the vehicle
@@ -1861,13 +1871,14 @@ _FAULT_PRODUCTS: dict = {}
 def fault_product(project=None):
     """The product a fault simulation runs on: the project and its resolved drive model (cached per project)."""
     from .extensions.faultsim.configure import ProductData
-    pr = project or PROJECT
-    key = pr.digest()
+    pr = project or builtin_project()
+    resolved = pr.capture_drive()
+    key = resolved.digest()
     cached = _FAULT_PRODUCTS.get(key)
     if cached is None:
         if len(_FAULT_PRODUCTS) > 8:
             _FAULT_PRODUCTS.clear()
-        cached = ProductData(pr, S.resolve_drive(pr.data("drive")))
+        cached = ProductData(pr, S.resolve_drive(resolved.data("drive")))
         _FAULT_PRODUCTS[key] = cached
     # A source or qualification can change while all numerical drive data stays identical.
     return cached if cached.project is pr else ProductData(pr, cached.drive)
@@ -1933,7 +1944,7 @@ def fault_independence(body=None, project=None):
 def fault_section(project=None, overrides=None) -> dict:
     """The project's declared architecture with a design variant applied and validated."""
     from .extensions.faultsim.configure import apply_overrides, validate_section
-    pr = project or PROJECT
+    pr = project or builtin_project()
     data = pr.data("fault_sim")
     data = apply_overrides(data, overrides)
     validate_section(data)
@@ -1948,7 +1959,7 @@ def fault_design(body=None, project=None) -> dict:
     from .extensions.faultsim.protection import HW_KINDS, KIND_PARAMS, REACTIONS, RULE_KEYS, SW_KINDS
     from .extensions.faultsim.safety import ASIL_LEVELS, CRITERIA, QUANTITIES, VERIFICATION_METHODS
     from .extensions.faultsim.strategy import ACTION_PARAMS, ACTIONS, EXITS, EXITS_FOR, TEMPLATES
-    pr = project or PROJECT
+    pr = project or builtin_project()
     return {"base": _copy.deepcopy(pr.data("fault_sim") if pr.has("fault_sim") else FAULT_SIM_EXAMPLE),
             "from": "project" if pr.has("fault_sim") else "built-in synthetic example",
             "schema": {"sw_kinds": list(SW_KINDS), "hw_kinds": list(HW_KINDS),
@@ -1968,7 +1979,7 @@ def fault_review(body=None, project=None) -> dict:
     from .extensions.faultsim.review import review_section
     from .extensions.faultsim.study import independence_data
     data = fault_section(project, (body or {}).get("overrides"))
-    return review_section(data, independence_data(data), adc_period_s=declared_adc_period(project or PROJECT))
+    return review_section(data, independence_data(data), adc_period_s=declared_adc_period(project or builtin_project()))
 
 
 def fault_verification(body=None, project=None) -> dict:
@@ -1996,7 +2007,7 @@ def fault_report(body=None, project=None) -> str:
     from .extensions.faultsim.study import independence_data, precision_notes
     from .extensions.faultsim.configure import build_setup, declared_adc_period
     b = dict(body or {})
-    pr = project or PROJECT
+    pr = project or builtin_project()
     ov = b.get("overrides")
     data = fault_section(pr, ov)
     base = fault_design(None, pr)["base"]

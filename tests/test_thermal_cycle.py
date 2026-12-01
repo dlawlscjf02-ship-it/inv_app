@@ -30,15 +30,15 @@ def setup():
 def _closed_form_peak(d, sc, model, phases):
     out = {}
     for nd in model.nodes:
-        Ps, refs = [], []
+        targets = []
         for p in phases:
             los = _losses(PolicyEvaluator(d, sc.with_(speed_rpm=p.speed_rpm)).solve(p.torque_Nm).point)
             fluid = model.coolant.fluid_temperatures(65.0, los)
-            Ps.append(nd.power(los))
-            refs.append(model.reference_C(nd, 65.0, los, fluid))
-        ends = _periodic_ends(np.asarray(nd.network.R_K_per_W), np.asarray(nd.network.tau_s), Ps,
-                              [p.duration_s for p in phases])
-        out[nd.node_id] = max(r + e for r, e in zip(refs, ends))
+            ref = model.reference_C(nd, 65.0, los, fluid)
+            targets.append(nd.modal_target(nd.power(los), ref, 65.))
+        _, peaks = _periodic_ends(np.ones(len(nd.network.tau_s)), np.asarray(nd.network.tau_s), targets,
+                                  [p.duration_s for p in phases], peaks=True)
+        out[nd.node_id] = 65. + max(peaks)
     return out
 
 
@@ -66,7 +66,10 @@ def test_first_pulse_limit_is_found_inside_the_step(setup):
     nd = model.nodes[0]
     los = _losses(PolicyEvaluator(d, sc).solve(460.0).point)
     ref = model.reference_C(nd, 65.0, los, model.coolant.fluid_temperatures(65.0, los))
-    assert ref + nd.power(los) * nd.network.zth(fl["t_s"]) == pytest.approx(nd.limit_C, abs=1e-6)
+    response = -np.expm1(-fl["t_s"] / np.asarray(nd.network.tau_s))
+    heat = nd.power(los) * nd.network.zth(fl["t_s"])
+    bath = (ref - 65.) * np.dot(nd.coolant_step_weights, response)
+    assert 65. + heat + bath == pytest.approx(nd.limit_C, abs=1e-6)
 
 
 def test_a_hot_start_is_hotter_and_limits_sooner(setup):
@@ -99,21 +102,18 @@ def test_node_temperatures_need_a_cauer_ladder(setup):
     hot = repeated_load(d, sc, m2, ph, cycles=1, initial=InitialState("steady_state_at", 200.0, 3000.0),
                         feedback=Feedback(False), allowed=False)
     pre = hot["initial"]["preload"]["losses_W"]
-    first = _losses(PolicyEvaluator(d, sc).solve(ph[0].torque_Nm).point)
-    f_pre, f_first = m2.coolant.fluid_temperatures(65.0, pre), m2.coolant.fluid_temperatures(65.0, first)
+    f_pre = m2.coolant.fluid_temperatures(65.0, pre)
     temps = {}
     for nd in m2.nodes:
-        # the ladder's steady node rises under the preload, above the fluid reference of the first phase (the
-        # coolant follows the losses instantly, so every start is referred to it from t = 0+)
+        # Measured layer temperatures immediately before the new pulse equal the preload steady state.
         R = np.asarray(nd.cauer.R_K_per_W)
-        temps[nd.node_id] = tuple(m2.reference_C(nd, 65.0, first, f_first) + nd.power(pre) * np.cumsum(R[::-1])[::-1])
+        temps[nd.node_id] = tuple(m2.reference_C(nd, 65.0, pre, f_pre) + nd.power(pre) * np.cumsum(R[::-1])[::-1])
     same = repeated_load(d, sc, m2, ph, cycles=1, initial=InitialState(
         "node_temperatures", node_temperatures_C=tuple(temps.items())), feedback=Feedback(False), allowed=False)
     for nd in m2.nodes:
-        shift = m2.reference_C(nd, 65.0, pre, f_pre) - m2.reference_C(nd, 65.0, first, f_first)
         assert same["initial"]["temperatures_C"][nd.node_id] == pytest.approx(temps[nd.node_id][0], abs=1e-9)
         assert hot["initial"]["temperatures_C"][nd.node_id] - same["initial"]["temperatures_C"][nd.node_id] == \
-            pytest.approx(shift, abs=1e-9)
+            pytest.approx(0., abs=1e-9)
     for node, T in hot["per_cycle"][0]["peak_C"].items():           # the same Foster states from t = 0+
         assert same["per_cycle"][0]["peak_C"][node] == pytest.approx(T, abs=1e-9)
 

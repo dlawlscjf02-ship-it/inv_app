@@ -376,3 +376,37 @@ def test_option_identity_survives_bench_budget_and_plot_grid_but_binds_all_opera
     b["acceptance"]["source"] = "different customer tolerance document"
     with pytest.raises(InputValidationError):
         replay(b, opt, policy)
+
+
+def test_authorized_cooler_and_cap_replay_as_one_revision_without_conceding_the_requirement():
+    b = duty_repair.example()
+    hot, donor = b["designs"]
+    hot["control"].update(current_limit_A_peak=155., revision="FW-155")
+    policy = {"design_id": hot["id"], "cooling_from": [donor["id"]],
+              "current_A_peak": {"min": 225, "max": 245, "step": 5, "revision": "PAIR-A"},
+              "requirement": {"query_id": b["queries"][0]["id"], "field": "load_s", "min": 5, "max": 35, "step": 5}}
+    single = result(b, policy)
+    assert single["status"] == "NO_VERIFIED_REPAIR" and not single["design_options"]
+    policy["combine_cooling_current"] = True
+    coupled = result(b, policy)
+    paired, = coupled["design_options"]
+    assert not coupled["requirement_options"] and paired["kind"] == "cooling_current"
+    assert paired["change"]["cooling"]["to"] == "C30" and paired["change"]["current"]["to"] == 235.
+    trials = [a for a in coupled["attempts"] if a["change"]["kind"] == "cooling_current"]
+    assert [(a["change"]["current"]["to"], a["status"]) for a in trials] == [(225, "FAIL"), (230, "FAIL"), (235, "PASS")]
+    assert paired["current_witness"]["query_id"] == b["queries"][1]["id"]
+    revised = replay(b, paired, policy)
+    assert revised["queries"] == b["queries"] and revised["designs"][:-1] == b["designs"]
+    product = revised["designs"][-1]
+    assert product["catalog"]["cooling"] == donor["catalog"]["cooling"] and product["control"]["revision"] == "PAIR-A"
+    assert product["control"]["current_limit_A_peak"] == 235
+    assert all(duty_physics.prepare(builtin_project(), product).evaluate(usable(q))["status"] == "PASS" for q in b["queries"])
+    def missing_source(_design):
+        return {"status": "UNKNOWN", "requirements": [{"id": "unresolved source row", "status": "UNKNOWN"}]}
+    incomplete = duty_repair.evaluate(b, builtin_project(), policy, source_check=missing_source)
+    assert incomplete["status"] == "UNRESOLVED" and not incomplete["design_options"]
+    assert any(a.get("direct_status") == "PASS" and a["status"] == "UNKNOWN" for a in incomplete["attempts"])
+    with pytest.raises(InputValidationError):
+        replay(b, paired, {**policy, "combine_cooling_current": False})
+    with pytest.raises(InputValidationError):
+        result(b, {"design_id": hot["id"], "combine_cooling_current": True, "cooling_from": [donor["id"]]})

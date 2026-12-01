@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from functools import cached_property
 
 import numpy as np
 from scipy.linalg import eigh
@@ -153,14 +154,52 @@ class ThermalNode:
     station: str | None = None   # coolant-loop station whose fluid temperature is this node's reference
     cauer: CauerNetwork | None = None   # the declared ladder when entered as Cauer (physical inner nodes)
     represents: str | None = None       # the operating-point temperature this node IS: winding | junction | magnet
+    coolant_step_weights: tuple = ()    # measured or explicitly modelled first-order boundary response, Foster modes
+    coolant_step_basis: str = ""
 
     def __post_init__(self):
         object.__setattr__(self, "limit_C", _finite("limit_C", self.limit_C))
+        if not isinstance(self.coolant_step_weights, (tuple, list)):
+            raise InputValidationError("coolant step weights must be a list of numbers", field="coolant_step_weights")
+        weights = tuple(_finite("coolant_step_weights", w) for w in self.coolant_step_weights)
+        object.__setattr__(self, "coolant_step_weights", weights)
+        if weights:
+            if (not isinstance(self.coolant_step_basis, str) or not self.coolant_step_basis.strip()
+                    or len(weights) != len(self.network.tau_s) or any(w < 0 for w in weights)
+                    or not math.isclose(sum(weights), 1., abs_tol=1e-12, rel_tol=1e-12)):
+                raise InputValidationError("give a basis and one nonnegative coolant step weight per mode, summing to one",
+                                           field="coolant_step_weights")
         if self.represents is not None and self.represents not in NODE_ROLES:
             raise InputValidationError(f"a node's temperature_of must be one of {NODE_ROLES}", field=self.node_id)
         for k, v in self.loss_share:
             if k not in LOSS_KEYS or not (0 <= float(v) <= 1):
                 raise InputValidationError(f"loss share {k}={v} invalid (keys {LOSS_KEYS}, 0..1)", field=self.node_id)
+
+    @cached_property
+    def bath_weights(self):
+        """Modal steady response to a uniform 1 K fluid rise, from layers, a declared response or an estimate."""
+        if self.cauer is not None:
+            return self.cauer.foster_state(np.ones(len(self.cauer.R_K_per_W)))
+        if self.coolant_step_weights:
+            return np.asarray(self.coolant_step_weights)
+        resistances = np.asarray(self.network.R_K_per_W)
+        if np.sum(resistances) == 0:
+            return None
+        # A multi-term driving-point impedance does not identify the coolant-to-solid transfer.
+        # Use separate first-order branches weighted by their steady rises only for a labelled estimate.
+        return resistances / np.sum(resistances)
+
+    def estimated_bath_response(self, fluid_C, datum_C):
+        return fluid_C != datum_C and self.cauer is None and len(self.network.tau_s) > 1 and not self.coolant_step_weights
+
+    def modal_target(self, power, fluid_C, datum_C):
+        """Steady modal temperature rises relative to a fixed datum for this heat and fluid temperature."""
+        thermal = np.asarray(self.network.R_K_per_W) * power
+        if fluid_C == datum_C:
+            return thermal
+        if self.bath_weights is None:
+            return np.full_like(thermal, np.nan)
+        return thermal + self.bath_weights * (fluid_C - datum_C)
 
     def power(self, losses: dict) -> float:
         """Heat into the node; NaN when a declared heat source is not available (never read as zero)."""
@@ -280,22 +319,27 @@ def band_status(margin_K: float, model: ThermalModel) -> tuple[Status, tuple, st
         f"uncertainty +/-{band:.2g} K ({model.uncertainty_basis})")
 
 
-def temperature(node: ThermalNode, P_W: float, t_s: float, coolant_C: float) -> float:
-    return coolant_C + P_W * node.network.zth(t_s)
+def temperature(node: ThermalNode, P_W: float, t_s: float, coolant_C: float, initial_C: float | None = None) -> float:
+    if initial_C is None or initial_C == coolant_C or math.isinf(t_s):
+        return coolant_C + P_W * node.network.zth(t_s)
+    target = node.modal_target(P_W, coolant_C, initial_C)
+    return initial_C + float(np.sum(target * -np.expm1(-t_s / np.asarray(node.network.tau_s))))
 
 
-def time_to_limit(node: ThermalNode, P_W: float, coolant_C: float) -> float:
-    allow = node.limit_C - coolant_C
-    if allow <= 0:
+def time_to_limit(node: ThermalNode, P_W: float, coolant_C: float, initial_C: float | None = None) -> float | None:
+    start = coolant_C if initial_C is None else initial_C
+    if start >= node.limit_C:
         return 0.0
-    if P_W <= 0 or P_W * node.network.zth(math.inf) <= allow:
+    if temperature(node, P_W, math.inf, coolant_C) <= node.limit_C:
         return math.inf
+    if start != coolant_C and node.bath_weights is None:
+        return None
     lo, hi = 0.0, max(node.network.tau_s)
-    while P_W * node.network.zth(hi) < allow:
+    while temperature(node, P_W, hi, coolant_C, start) < node.limit_C:
         hi *= 2.0
     for _ in range(200):
         mid = 0.5 * (lo + hi)
-        if P_W * node.network.zth(mid) < allow:
+        if temperature(node, P_W, mid, coolant_C, start) < node.limit_C:
             lo = mid
         else:
             hi = mid
@@ -337,6 +381,7 @@ def thermal_duration(drive: DriveModel, scenario: Scenario, model: ThermalModel,
     fluid = model.coolant.fluid_temperatures(scenario.coolant_temp_C, losses) if model.coolant is not None else None
     rows = []
     worst_t = math.inf
+    unknown_bath = []
     violated = False
     missing = []
     for nd in model.nodes:
@@ -348,17 +393,28 @@ def thermal_duration(drive: DriveModel, scenario: Scenario, model: ThermalModel,
                          "time_to_limit_s": None, "steady_state_C": None, "fluid_reference_C": ref,
                          "station": nd.station, "note": "heat source not available at this point"})
             continue
-        tt = time_to_limit(nd, p, ref)
-        temp = temperature(nd, p, duration_s, ref)
+        tt = time_to_limit(nd, p, ref, scenario.coolant_temp_C)
+        temp = temperature(nd, p, duration_s, ref, scenario.coolant_temp_C)
+        if not math.isfinite(temp) or nd.estimated_bath_response(ref, scenario.coolant_temp_C) and math.isfinite(duration_s):
+            unknown_bath.append(nd.node_id)
+        if not math.isfinite(temp):
+            temp = None
         rows.append({"node": nd.node_id, "power_W": p, "temperature_at_duration_C": temp, "limit_C": nd.limit_C,
                      "time_to_limit_s": tt, "steady_state_C": temperature(nd, p, math.inf, ref),
                      "fluid_reference_C": ref, "station": nd.station})
-        worst_t = min(worst_t, tt)
-        violated |= temp > nd.limit_C
+        if tt is not None:
+            worst_t = min(worst_t, tt)
+        violated |= temp is not None and temp > nd.limit_C
     stated = {"coolant_temp_C": scenario.coolant_temp_C, "Vdc_V": scenario.Vdc_V,
               "switching_frequency_Hz": scenario.switching_frequency_Hz, "speed_rpm": scenario.speed_rpm,
               "torque_Nm": T_request, **model.stated_conditions()}
     problems = model.qualification(stated, scenario.initial_state, losses)
+    observed = {row["node"]: (scenario.coolant_temp_C, row["temperature_at_duration_C"]) for row in rows
+                if row["temperature_at_duration_C"] is not None}
+    problems.extend(electrical_temperature_problems(drive, model, observed).values())
+    if unknown_bath:
+        problems.append("changing local coolant at " + ", ".join(unknown_bath) +
+                        " needs physical Cauer layers, one identified RC or a supported coolant step response for a transient verdict")
     if missing:
         problems.append("heat source not available for node(s) " + ", ".join(missing)
                         + ": their temperature is not evaluated (never read as zero heat)")
@@ -392,6 +448,22 @@ def _no_band_note(model: ThermalModel, margin: float | None) -> tuple:
         return ()
     return (f"the thermal model declares no uncertainty band: a margin of {margin:.2g} K is decided as it is - declare "
             f"its validation residual (uncertainty_K) to decide only outside it",)
+
+
+def electrical_temperature_problems(drive, model, observed):
+    """A parameter stated at one temperature cannot qualify a trajectory outside that temperature."""
+    from ..physics import TEMP_MATCH_TOL_C
+    from .thermal_cycle import _feedback_nodes, magnet_temperature_dependent
+    motor = drive.motor
+    winding, _, magnet = _feedback_nodes(model)
+    problems = {}
+    for role, node, ref, law in (("winding", winding, motor.reference_winding_temp_C, motor.rs_temperature),
+                                 ("magnet", magnet, motor.reference_magnet_temp_C, magnet_temperature_dependent(motor))):
+        if ref is not None and not law:
+            interval = observed.get(node)
+            if interval is None or interval[0] < ref - TEMP_MATCH_TOL_C or interval[1] > ref + TEMP_MATCH_TOL_C:
+                problems[role] = f"{role} parameter is defined at {ref:g} degC only. Supply its temperature law over the hold."
+    return problems
 
 
 def feedback_relevant(drive: DriveModel, model: ThermalModel) -> bool:
@@ -520,11 +592,12 @@ def torque_availability(drive: DriveModel, scenario: Scenario, model: ThermalMod
     stated = {"coolant_temp_C": scenario.coolant_temp_C, **{k: getattr(scenario, k, None) for k in (
         "Vdc_V", "switching_frequency_Hz", "speed_rpm")}, **model.stated_conditions()}
     seen: dict = {}
+    range_problems = set()
 
     def status_note() -> str:
         # the heat sources of the examined points are part of the qualification (engineering review 2 of 63a2b61,
         # thermal F5): a model that leaves a loss unmonitored is not 'qualified' for this table either
-        probs = model.qualification(stated, scenario.initial_state, seen or None)
+        probs = model.qualification(stated, scenario.initial_state, seen or None) + sorted(range_problems)
         return ("qualified thermal model" if not probs else
                 "screening estimate: not a duration rating (" + "; ".join(probs) + ")")
     base = {"coolant_temp_C": scenario.coolant_temp_C, "validated": model.validated,
@@ -578,14 +651,26 @@ def torque_availability(drive: DriveModel, scenario: Scenario, model: ThermalMod
         if losses is None:
             return None, None
         fluid = model.coolant.fluid_temperatures(scenario.coolant_temp_C, losses) if model.coolant is not None else None
+        observed, over = {}, None
         for nd in model.nodes:
             ref = model.reference_C(nd, scenario.coolant_temp_C, losses, fluid)
             pw = nd.power(losses)
+            if math.isfinite(t) and nd.estimated_bath_response(ref, scenario.coolant_temp_C):
+                range_problems.add("transient coolant response is estimated at " + nd.node_id)
+                return None, nd.node_id
             if math.isnan(pw) or math.isnan(ref):
                 return None, nd.node_id          # heat source not available: not established, not "ok"
-            if temperature(nd, pw, t, ref) > nd.limit_C:
-                return False, nd.node_id
-        return True, None
+            peak = temperature(nd, pw, t, ref, scenario.coolant_temp_C)
+            if not math.isfinite(peak):
+                return None, nd.node_id
+            observed[nd.node_id] = (scenario.coolant_temp_C, peak)
+            if peak > nd.limit_C and over is None:
+                over = nd.node_id
+        issues = electrical_temperature_problems(drive, model, observed)
+        if issues:
+            range_problems.update(issues.values())
+            return None, next(iter(issues))
+        return over is None, over
 
     def refine(a, b, t):
         """a thermally feasible, b not (both statically feasible, same static segment): bisect the boundary."""

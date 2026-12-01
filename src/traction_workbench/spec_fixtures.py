@@ -11,12 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from functools import lru_cache
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
 
-from .errors import InputValidationError
+from .errors import DriveReferenceUnavailable, InputValidationError
+from .files import parse_json
 from .models import (
     ConstantFluxModel,
     DataOrigin,
@@ -36,6 +37,8 @@ from .scenario import DcSourceLimits, Scenario
 from .resources import data_roots
 
 SPEC_DIRNAME = "traction_workbench_spec_v1"
+DRIVE_FILES = {"SYNTH_IPMSM_200KW_REF_V1": ("synthetic_drive.json",),
+               "MANUFACTURED_FLUX_MAP_TEST_DRIVE": ("manufactured_flux_map.json", "synthetic_drive.json")}
 
 
 def spec_dir() -> Path:
@@ -51,11 +54,6 @@ def spec_dir() -> Path:
         f"set TWB_SPEC_DIR to the traction_workbench_spec_v1 directory")
 
 
-@lru_cache(maxsize=None)
-def _manifest(path: str) -> dict:
-    return json.loads((Path(path) / "manifest.json").read_text(encoding="utf-8"))
-
-
 def load(name: str) -> dict:
     return json.loads((spec_dir() / name).read_text(encoding="utf-8"))
 
@@ -64,31 +62,79 @@ def file_sha256(name: str) -> str:
     return hashlib.sha256((spec_dir() / name).read_bytes()).hexdigest()
 
 
-def verify_manifest() -> list[dict]:
-    d = spec_dir()
+def verify_manifest(directory=None, *, captured=None) -> list[dict]:
+    d = directory if directory is not None else spec_dir()
+    manifest = json.loads((d / "manifest.json").read_bytes())
     out = []
-    for f in _manifest(str(d))["files"]:
-        data = (d / f["name"]).read_bytes()
+    for f in manifest["files"]:
+        name = f["name"]
+        data = captured[name].encode() if captured is not None and name in captured else (d / name).read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         out.append({"name": f["name"], "expected_sha256": f["sha256"], "sha256": digest,
                     "ok": digest == f["sha256"] and len(data) == f["size_bytes"]})
     return out
 
 
-def _provenance(name: str, meta: dict) -> Provenance:
+def capture_drive(spec: dict) -> dict:
+    """Resolve a built-in selector once. Keep the exact bytes of every input, including a map's base drive."""
+    name = spec.get("builtin")
+    names = DRIVE_FILES.get(name) if isinstance(name, str) else None
+    if not names:
+        raise InputValidationError("unknown built-in drive", field="drive.builtin")
+    expected = spec.get("reference_sha256")
+    if expected is not None and (not isinstance(expected, str) or len(expected) != 64 or
+                                 any(c not in "0123456789abcdef" for c in expected)):
+        raise InputValidationError("expected a SHA-256 digest", field="drive.reference_sha256")
+    files = spec.get("reference_files")
+    if files is not None:
+        if not isinstance(files, dict) or set(files) != set(names) or any(not isinstance(v, str) for v in files.values()):
+            raise InputValidationError("supply the original text of each referenced drive file", field="drive.reference_files")
+    else:
+        try:
+            folder = spec_dir()
+        except FileNotFoundError:
+            if not expected:
+                raise DriveReferenceUnavailable("the selected built-in drive reference package is missing", field="drive.builtin") from None
+            folder = None
+        # An older project can name an exact release hash without carrying the data. Try the installed
+        # copy as well as the selected reference package, accepting only the explicitly recorded digest.
+        roots = [folder] if folder is not None else []
+        fallback = (root / "reference" / SPEC_DIRNAME for root in data_roots()) if expected else ()
+        for root in chain(roots, fallback):
+            try:
+                files = {name: (root / name).read_bytes().decode("utf-8") for name in names}
+            except (FileNotFoundError, UnicodeError):
+                continue
+            if not expected or hashlib.sha256(files[names[0]].encode()).hexdigest() == expected:
+                break
+        else:
+            raise DriveReferenceUnavailable("the referenced built-in drive is unavailable or not the one this project was made with",
+                                           field="drive.reference_sha256")
+    actual = hashlib.sha256(files[names[0]].encode()).hexdigest()
+    if expected is not None and expected != actual:
+        raise InputValidationError("the captured built-in drive is not the one this project was made with",
+                                   field="drive.reference_sha256")
+    return {**spec, "reference_sha256": actual, "reference_files": files}
+
+
+def _fixture(name, files):
+    return load(name) if files is None else parse_json(files[name])
+
+
+def _provenance(name: str, meta: dict, files=None) -> Provenance:
     return Provenance(
         origin=DataOrigin.SYNTHETIC,
         source=f"{SPEC_DIRNAME}/{name}",
         revision=str(meta.get("version", "1.0")),
         validation_status=meta.get("verification_status",
                                    "no hardware or external-simulator validation performed"),
-        sha256=file_sha256(name),
+        sha256=file_sha256(name) if files is None else hashlib.sha256(files[name].encode()).hexdigest(),
         notes=(meta.get("origin", ""), meta.get("scope", ""), meta.get("convention", "")),
     )
 
 
-def synthetic_limits() -> DcSourceLimits:
-    lim = load("synthetic_drive.json")["source_limits"]
+def synthetic_limits(*, files=None) -> DcSourceLimits:
+    lim = _fixture("synthetic_drive.json", files)["source_limits"]
     return DcSourceLimits(
         discharge_power_max_W=lim["discharge_power_max_W"],
         charge_power_max_W=lim["charge_power_max_W"],
@@ -98,14 +144,14 @@ def synthetic_limits() -> DcSourceLimits:
     )
 
 
-def synthetic_drive(overrides: dict | None = None) -> DriveModel:
+def synthetic_drive(overrides: dict | None = None, *, files=None) -> DriveModel:
     """SYNTH_IPMSM_200KW_REF_V1 as a production DriveModel.
 
     ``overrides`` uses the fixture's parameter names (e.g. the F05 SPMSM case).
     An override that sets rotational/inverter loss to zero is recorded as an
     explicit analytic-fixture zero, never as a silent default.
     """
-    fx = load("synthetic_drive.json")
+    fx = _fixture("synthetic_drive.json", files)
     par = dict(fx["parameters"])
     known = set(par)
     for key in (overrides or {}):
@@ -113,7 +159,7 @@ def synthetic_drive(overrides: dict | None = None) -> DriveModel:
             raise InputValidationError(f"unknown fixture parameter {key!r}", field="overrides")
     par.update(overrides or {})
     dom = fx["declared_operating_domain"]
-    prov = _provenance("synthetic_drive.json", fx["metadata"])
+    prov = _provenance("synthetic_drive.json", fx["metadata"], files)
     b = par["drag_coefficient_Nm_per_rad_s"]
     rot = RotationalLossModel(
         viscous_Nm_per_rad_s=b,
@@ -180,8 +226,8 @@ def synthetic_scenario(speed_rpm: float, Vdc_V: float, scenario_id: str | None =
     )
 
 
-def manufactured_flux_plane() -> FluxMapPlane:
-    fx = load("manufactured_flux_map.json")
+def manufactured_flux_plane(*, files=None) -> FluxMapPlane:
+    fx = _fixture("manufactured_flux_map.json", files)
     if fx.get("array_order") != "row=id index, column=iq index":
         raise InputValidationError(f"unexpected array order {fx.get('array_order')!r}", field="array_order")
     return FluxMapPlane(
@@ -195,12 +241,12 @@ def manufactured_flux_plane() -> FluxMapPlane:
     )
 
 
-def manufactured_flux_model() -> FluxMapModel:
-    return FluxMapModel(planes=(manufactured_flux_plane(),), conservative=True)
+def manufactured_flux_model(*, files=None) -> FluxMapModel:
+    return FluxMapModel(planes=(manufactured_flux_plane(files=files),), conservative=True)
 
 
 def manufactured_map_drive(flux: FluxMapModel | None = None, *, i_max: float = 200.0,
-                           id_range=(-200.0, 0.0), iq_range=(-200.0, 200.0)) -> DriveModel:
+                           id_range=(-200.0, 0.0), iq_range=(-200.0, 200.0), files=None) -> DriveModel:
     """A *test configuration* around the manufactured flux map.
 
     The map fixture defines only the magnetic model and p.  Resistance, losses,
@@ -208,10 +254,10 @@ def manufactured_map_drive(flux: FluxMapModel | None = None, *, i_max: float = 2
     drive for exercising the nonlinear solvers; this is not a second reference
     motor and must not be mixed with the linear fixture results.
     """
-    fx = load("manufactured_flux_map.json")
-    base = synthetic_drive()
-    flux = flux or manufactured_flux_model()
-    prov = _provenance("manufactured_flux_map.json", fx["metadata"])
+    fx = _fixture("manufactured_flux_map.json", files)
+    base = synthetic_drive(files=files)
+    flux = flux or manufactured_flux_model(files=files)
+    prov = _provenance("manufactured_flux_map.json", fx["metadata"], files)
     motor = MotorModel(
         motor_id=fx["fixture_id"] + "_TEST_DRIVE",
         pole_pairs=int(fx["pole_pairs"]),

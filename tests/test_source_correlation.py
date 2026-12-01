@@ -78,6 +78,31 @@ def test_data_request_is_closed_only_by_independent_voltage_contrasts():
     assert after["candidate_checks"][1]["limiting_csv_lines"] == [6, 8]
 
 
+def test_low_current_correlation_cannot_reject_a_high_power_rfq_that_an_admissible_source_can_meet():
+    request = request_with(["A,fit,0,0,-20,400,410", "A,fit,1,1,0,400,400", "A,fit,2,2,20,400,390",
+                            "B,holdout,0,0,-18,400,409", "B,holdout,1,1,18,400,391"])
+    correlation = run_correlation(request)
+    model = correlation["source_model"]
+    assert correlation["status"] == "PASS" and model["R_eq_ohm"] == pytest.approx(.5)
+    assert model["valid_current_A"] == [-18, 18]
+    req = {"id": "launch", "text": "synthetic launch", "torque_Nm": 150, "speed_rpm": 6000,
+           "Vdc_V": 400, "Vdc_port": "battery_ocv"}
+    out = api.evaluate({"requirement": req, "source_model": model})
+    p = out["source_coupling"]["points"][0]
+    assert out["verdict"]["verdict"] == "UNKNOWN" and p["status"] == "OUTSIDE_SOURCE_MODEL"
+    assert p["max_transfer_W"] == pytest.approx(18 * (400 - .5 * 18))
+    assert "OUTSIDE_MODEL_DOMAIN" in out["verdict"]["reasons"]
+
+    # A continuous passive source agrees at every observation. Above 20 A its incremental
+    # resistance is 20 mΩ and its terminal law is 390.4 - .02 I. Check that this branch is reached.
+    alternate = api.evaluate({"requirement": {**req, "Vdc_V": 390.4},
+                              "source_model": {"R_eq_ohm": .02, "valid_current_A": [20, 1000],
+                                               "basis": "exact high-current affine branch of the 400 V counterexample"}})
+    witness = alternate["source_coupling"]["points"][0]
+    assert alternate["verdict"]["verdict"] == "PASS" and witness["I_dc_A"] > 20
+    assert witness["V_terminal_V"] == pytest.approx(400 - .5 * 20 - .02 * (witness["I_dc_A"] - 20), abs=1e-6)
+
+
 def test_bias_on_an_independent_acquisition_refutes_holdout_without_retraining_and_beats_other_gaps():
     req = example_correlation()
     req["csv_text"] = req["csv_text"].replace("-60,400,402.21", "-60,400,403.21") + "C,holdout,0,0,90,400,397\n"

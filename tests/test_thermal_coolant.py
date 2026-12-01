@@ -124,3 +124,67 @@ def test_spec_parser_accepts_old_and_new_formats():
     d = api.thermal_details(api.EXAMPLE_THERMAL, 65.0)
     assert d["coolant"]["capacity_rate_W_per_K"] == pytest.approx(1045.0 * 10 / 60000 * 3507.5, rel=1e-9)
     assert math.isclose(d["nodes"][0]["Rth_total_K_per_W"], 0.2)
+
+
+def test_foster_input_capacitance_is_preserved_when_flow_rescales_resistance():
+    from traction_workbench.parsers import thermal_network_from_dict
+    loop = CoolantLoop(5., 4000., 1000., (CoolantStation("motor", (("copper", 1.),)),))
+    data = {"network": "foster", "R_K_per_W": [.1], "C_J_per_K": [100.],
+            "flow_dependent": [True], "flow_ref_L_per_min": 10., "flow_exponent": 1.}
+    network = thermal_network_from_dict(data, loop)
+    assert network.R_K_per_W == pytest.approx((.2,))
+    assert network.tau_s == pytest.approx((20.,))
+    with pytest.raises(InputValidationError, match="one capacitance"):
+        thermal_network_from_dict(dict(data, C_J_per_K=[100., 100.]), loop)
+
+
+def test_a_coolant_step_enters_the_physical_layer_energy_balance():
+    """Independent Cauer ODE with a 0.1 s upstream coolant step and differing layer temperatures."""
+    from dataclasses import replace
+    from traction_workbench.extensions.thermal import temperature, time_to_limit
+    from traction_workbench.extensions.thermal_cycle import Feedback, LoadPhase, repeated_load
+    from traction_workbench.solvers.policy import PolicyEvaluator
+
+    cauer = CauerNetwork((.04, .04), (20., 230.))
+    nd = ThermalNode("winding", cauer.to_foster(), 75., (("copper", 1.),), cauer=cauer, represents="winding")
+    def rhs(_t, y):
+        q0, q1 = (y[0] - y[1]) / .04, (y[1] - 83.) / .04
+        return ((820.1583102376753 - q0) / 20., (q0 - q1) / 230.)
+    ref = solve_ivp(rhs, (0., .1), (65., 65.), rtol=1e-12, atol=1e-12).y[0, -1]
+    assert temperature(nd, 820.1583102376753, .1, 83., 65.) == pytest.approx(ref, abs=1e-8)
+    assert time_to_limit(nd, 820.1583102376753, 83., 65.) > .1
+    single = replace(nd, cauer=None, network=FosterNetwork((.08,), (20.,)))
+    assert temperature(single, 820.1583102376753, .1, 83., 65.) == pytest.approx(65.41701990554)
+    assert 250. * (temperature(single, 820.1583102376753, .1, 83., 65.) - 65.) < (1800.+820.1583102376753)*.1
+    # Rebuild the same real public drive with a known upward coolant step from the upstream inverter.
+    d = sf.synthetic_drive()
+    phases = [LoadPhase(40., 3000., .1), LoadPhase(0., 3000., .2)]
+    sc = scenario(3000, 600, coolant_temp_C=65., initial_state="equilibrium_at_coolant")
+    loop = CoolantLoop(1.5, 4000., 1000., (CoolantStation("upstream", (("inverter",1.),)),
+                                          CoolantStation("downstream", (("copper",1.),("rotational",1.)))), "inlet")
+    nd = replace(single, station="downstream", loss_share=(("copper",1.),("rotational",1.)))
+    model = replace(_model(None), nodes=(nd,), coolant=loop)
+    r = repeated_load(d, sc, model, phases, cycles=2, feedback=Feedback(False), allowed=False,
+                      resolution_check=False, finite_horizon=True, steps_per_phase=1)
+    direct = 65.
+    for cycle in range(2):
+        for k, ph in enumerate(phases):
+            point = PolicyEvaluator(d, sc).solve(ph.torque_Nm).point
+            target = 65. + point.Pinv_W/100. + .08*(point.Pcu_W + point.Prot_W)
+            direct += (target-direct) * -math.expm1(-ph.duration_s/20.)
+            assert r["trace"]["nodes"]["winding"][2*cycle+k+1] == pytest.approx(direct)
+    assert r["initial"]["temperatures_C"]["winding"] == 65.
+
+
+def test_an_unidentified_multimode_foster_boundary_only_supplies_a_transient_estimate():
+    from dataclasses import replace
+    drive = sf.synthetic_drive()
+    sc = scenario(3000, 600, coolant_temp_C=65., initial_state="equilibrium_at_coolant")
+    loop = CoolantLoop(10., 3500., 1050., (CoolantStation("inverter", (("inverter",1.),)),), "outlet")
+    m = _model(loop)
+    raw = replace(m.nodes[0], loss_share=(("copper",1.),("rotational",1.),("inverter",1/6)), limit_C=400.)
+    m = replace(m, nodes=(raw,), validated=True, validity=(("coolant_temp_C",(60,70)),), validation_evidence="synthetic")
+    r = thermal_duration(drive, sc, m, 200., .1)
+    assert r["claim"]["status"] == "UNKNOWN" and any("coolant" in x for x in r["qualification_problems"])
+    m = replace(m,nodes=(replace(raw,coolant_step_weights=(.25,.75),coolant_step_basis="synthetic branches"),))
+    assert thermal_duration(drive, sc, m, 200., .1)["claim"]["status"] == "FEASIBLE"

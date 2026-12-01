@@ -1,4 +1,4 @@
-"""Replay bounded, one-change repairs against every direct customer duty on the original physical model."""
+"""Replay authorized component and controller changes against the registered duties and source obligations."""
 
 from __future__ import annotations
 
@@ -41,6 +41,8 @@ WITNESS = (
     "total_time_s",
 )
 SCOPE = "명시된 고객 질의 전부에 대한 원본 물리 모델의 유한 계산. 각 탐색은 한 항목만 바꿉니다."
+COMBINED_SCOPE = ("명시한 단일 변경과 허용한 냉각 부품별 이산 전류 설정을 같은 고객 요구에서 검산합니다. "
+                  "시간 협의안은 원래 설계에서 별도로 계산합니다.")
 
 
 def example(project=None):
@@ -225,6 +227,9 @@ def _changes(designs, base, queries, policy):
 
 
 def _variant(original, designs, change):
+    if change["kind"] == "cooling_current":
+        cooled = _variant(original, designs, change["cooling"])
+        return _variant(cooled, designs, change["current"])
     d = copy.deepcopy(original)
     if change["kind"] == "current":
         d.setdefault("control", {})["current_limit_A_peak"] = change["to"]
@@ -391,9 +396,13 @@ def evaluate(body, project, policy, *, source_check=None):
     """Find the smallest verified current setting, nearest schedule amendment, or a named replacement cooler.
 
     The search is discrete. Every retained option replays every specified customer query, including hot starts,
-    powered rests, electrical service and declared thermal uncertainty. No interpolation or combinations.
+    powered rests, electrical service and declared thermal uncertainty. Paired hardware/control edits require
+    explicit authorization. A timing concession always keeps the original hardware and controller.
     """
-    _object(policy, ("design_id", "current_A_peak", "cooling_from", "requirement"), "repair")
+    _object(policy, ("design_id", "current_A_peak", "cooling_from", "requirement", "combine_cooling_current"), "repair")
+    combined = policy.get("combine_cooling_current", False)
+    _require(type(combined) is bool and (not combined or policy.get("current_A_peak") and policy.get("cooling_from")),
+             "combine_cooling_current", "냉각과 전류를 함께 변경하려면 전류 범위와 허용한 냉각 부품을 지정하세요.")
     _require(
         isinstance(body, dict) and body.get("schema") == "twb-duty-envelope/1",
         "body",
@@ -427,7 +436,7 @@ def evaluate(body, project, policy, *, source_check=None):
         "cooling_donors": used_donors,
     }
     hashes = {
-        "algorithm": ALGORITHM,
+        "algorithm": "twb-duty-repair/2" if combined else ALGORITHM,
         "protected_input_sha256": content_sha256(protected),
         "policy_sha256": content_sha256(policy),
         "base_design_key": kernel.design_key,
@@ -438,7 +447,7 @@ def evaluate(body, project, policy, *, source_check=None):
         "next_action": "",
         "design_id": name,
         "policy": copy.deepcopy(policy),
-        "scope": SCOPE,
+        "scope": COMBINED_SCOPE if combined else SCOPE,
         **hashes,
         "body_sha256": content_sha256(body),
         "coverage": _coverage(body, queries),
@@ -448,6 +457,8 @@ def evaluate(body, project, policy, *, source_check=None):
         "attempts": [],
     }
     result["coverage"]["source_check_available"] = source_check is not None
+    if combined:
+        result["coverage"]["scope"] = COMBINED_SCOPE
     hardware = kernel.drive.inverter.current_limit_A_peak if kernel.drive else None
     inv = base["catalog"]["inverters"][0]
     result["current_rating"] = {
@@ -463,6 +474,12 @@ def evaluate(body, project, policy, *, source_check=None):
         )
         return result
     changes = _changes(ds, base, queries, policy)
+    if combined:
+        current_edits = [e for e in changes if e["kind"] == "current"]
+        coolers = [e for e in changes if e["kind"] == "cooling"]
+        changes.extend({"kind": "cooling_current", "current": current, "cooling": cooler,
+                        "title": f"{cooler['title']} · {current['title']}"}
+                       for cooler in coolers for current in current_edits)
     if baseline["joint_status"] == "PASS" or baseline["status"] == "PASS" and source_check is None:
         result.update(
             status="NO_CHANGE",
@@ -478,7 +495,7 @@ def evaluate(body, project, policy, *, source_check=None):
             next_action="제어 상한 범위·간격, 출처가 있는 냉각카드 또는 고객과 협의할 시간 범위를 지정하세요.",
         )
         return result
-    work = len(changes) * len(queries)
+    work = len(changes) * max(1, len(queries))
     _require(
         work <= MAX_EVALUATIONS
         and len(changes) * sum(c.get("cycles") or 1 for c in queries.values()) <= MAX_CYCLE_STEPS,
@@ -486,13 +503,24 @@ def evaluate(body, project, policy, *, source_check=None):
         "설정·고객 요구·반복 횟수가 탐색 예산을 초과합니다. 허용 범위나 간격을 조정하세요.",
     )
     accepted, unresolved, provisional = set(), set(), {}
+    verified_cooling = set()
+    base_cap = base.get("control", {}).get("current_limit_A_peak")
+    if base_cap is None:
+        base_cap = hardware
     with progress.span(len(changes), "설계 변경과 고객 요구 재검산") as job:
         for change in changes:
             kind = change["kind"]
-            if kind != "cooling" and kind in accepted:
+            paired = kind == "cooling_current"
+            group = (kind, change["cooling"]["donor_id"]) if paired else kind
+            current = change["current"] if paired else change if kind == "current" else None
+            if kind != "cooling" and group in accepted:
+                continue
+            # This exact cooler already restores service without increasing the current cap.
+            # Different coolers can trade cost or thermal margin; compare each separately.
+            if paired and group[1] in verified_cooling and base_cap is not None and current["to"] >= base_cap:
                 continue
             job.step(change["title"])
-            if kind == "current" and (hardware is None or change["to"] > hardware):
+            if current and (hardware is None or current["to"] > hardware):
                 state = "UNKNOWN" if hardware is None else "OUTSIDE_RATING"
                 result["attempts"].append(
                     {
@@ -505,7 +533,7 @@ def evaluate(body, project, policy, *, source_check=None):
                     }
                 )
                 if hardware is None:
-                    unresolved.add(kind)
+                    unresolved.add(group)
                 continue
             variant = _variant(base, ds, change)
             target = _target_id(body, change, variant)
@@ -527,6 +555,8 @@ def evaluate(body, project, policy, *, source_check=None):
             after = _with_source(after, variant, source_check, source_cache)
             source_state = after["protected_source_status"]
             state = source_state if source_only or source_state == "FAIL" else after["status"]
+            if paired and (body.get("source_rfq") or source_check is not None):
+                state = after["joint_status"]
             result["attempts"].append(
                 {
                     "change": change,
@@ -542,7 +572,7 @@ def evaluate(body, project, policy, *, source_check=None):
             )
             if state != "PASS":
                 if state == "UNKNOWN":
-                    unresolved.add(kind)
+                    unresolved.add(group)
                 continue
             trace = {
                 **hashes,
@@ -582,19 +612,21 @@ def evaluate(body, project, policy, *, source_check=None):
                     else "engineering_model_comparison",
                 },
                 "requires_customer_agreement": kind == "requirement",
-                "smallest_on_declared_grid": (kind == "current" and kind not in unresolved and not skipped_unknown),
+                "smallest_on_declared_grid": (kind == "current" and group not in unresolved and not skipped_unknown),
                 "nearest_requirement_on_declared_grid": (kind == "requirement" and kind not in unresolved),
                 "target_id": target,
             }
             dest = "requirement_options" if kind == "requirement" else "design_options"
-            if kind == "current":
-                option["current_witness"] = _current_witness(after, change, hardware)
+            if current:
+                option["current_witness"] = _current_witness(after, current, hardware)
             if source_check is not None and source_state == "UNKNOWN" and kind != "cooling":
-                provisional.setdefault(kind, (dest, option))
-                unresolved.add(kind)
+                provisional.setdefault(group, (dest, option))
+                unresolved.add(group)
                 continue
             result[dest].append(option)
-            accepted.add(kind)
+            accepted.add(group)
+            if kind == "cooling" and (source_check is None or source_state == "PASS"):
+                verified_cooling.add(change["donor_id"])
     for kind, (dest, option) in provisional.items():
         if kind not in accepted:
             result[dest].append(option)
@@ -620,7 +652,8 @@ def evaluate(body, project, policy, *, source_check=None):
     else:
         result.update(
             status="NO_VERIFIED_REPAIR",
-            summary="허용한 단일 변경 중 모든 등록 질의를 충족하는 설정이 없습니다.",
+            summary=("허용한 단일 변경과 냉각·전류 조합 중 모든 등록 질의를 충족하는 설정이 없습니다." if combined else
+                     "허용한 단일 변경 중 모든 등록 질의를 충족하는 설정이 없습니다."),
             next_action="실패한 각 고객점의 지배 제약을 확인하고 실제 지원 가능한 다른 부품이나 설정을 검토하세요.",
         )
     if result["coverage"]["unverified_source_lines"] and not all(

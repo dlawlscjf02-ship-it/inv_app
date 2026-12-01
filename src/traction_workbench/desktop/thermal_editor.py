@@ -196,6 +196,7 @@ class NodeEditor(QWidget):
 
     def __init__(self, spec: dict | None = None, parent=None):
         super().__init__(parent)
+        self.foster_capacitances = False
         self.name = QLineEdit()
         self.limit = number(150, -50, 400, "°C", 1, 5)
         self.source = QComboBox()
@@ -220,6 +221,10 @@ class NodeEditor(QWidget):
         grp.addButton(self.r_cauer)
         self.r_foster.setChecked(True)
         self.table = StageTable()
+        self.coolant_weights = QLineEdit()
+        self.coolant_weights.setPlaceholderText(tr("각 τ 순서의 계수, 합계 1", "weights in τ order, sum 1"))
+        self.coolant_basis = QLineEdit()
+        self.coolant_basis.setPlaceholderText(tr("냉각수 온도 단차 시험 또는 모델 출처", "coolant step test or model reference"))
         self.flow_ref = number(10.0, 0.1, 1000.0, "L/min", 2, 1.0, tr("유량 의존 단의 R_i가 측정된 기준 유량", "flow at which the flow-dependent R_i were measured"))
         self.flow_exp = number(0.8, 0.0, 2.0, "", 2, 0.05, tr("R ∝ (Q_ref/Q)^n, 난류 대류(Dittus–Boelter)에서 n ≈ 0.8",
                                                                 "R ∝ (Q_ref/Q)^n; turbulent convection (Dittus–Boelter) n ≈ 0.8"))
@@ -241,6 +246,8 @@ class NodeEditor(QWidget):
         kind_row.addWidget(self.r_cauer)
         kind_row.addStretch(1)
         form.addRow(tr("회로 형식", "network type"), kind_row)
+        form.addRow(tr("Foster 냉각수 단차 응답", "Foster coolant step weights"), self.coolant_weights)
+        form.addRow(tr("냉각수 응답 근거", "coolant response basis"), self.coolant_basis)
         buttons = QHBoxLayout()
         for text, fn in ((tr("+ 단 추가", "+ stage"), self.table.add_stage), (tr("− 단 삭제", "− stage"), self.table.remove_stage),
                          (tr("4단 템플릿", "4-stage template"), self._template), (tr("클립보드 붙여넣기", "paste from clipboard"), self._paste)):
@@ -266,7 +273,7 @@ class NodeEditor(QWidget):
                               "junction to the coolant, converted exactly to Foster. Checked stages (usually plate-to-coolant "
                               "convection) are scaled by (Q_ref/Q)^n.")))
         self.r_foster.toggled.connect(self._kind_changed)
-        for w in (self.name,):
+        for w in (self.name, self.coolant_weights, self.coolant_basis):
             w.textChanged.connect(self.changed)
         for w in (self.limit, self.share, self.flow_ref, self.flow_exp):
             w.valueChanged.connect(self.changed)
@@ -277,6 +284,8 @@ class NodeEditor(QWidget):
         self.load(spec or api.EXAMPLE_THERMAL["nodes"][0])
 
     def _kind_changed(self, *_):
+        self.coolant_weights.setEnabled(self.r_foster.isChecked())
+        self.coolant_basis.setEnabled(self.r_foster.isChecked())
         self.table.set_kind("foster" if self.r_foster.isChecked() else "cauer")
         self._update_summary()
         self.changed.emit()
@@ -301,6 +310,8 @@ class NodeEditor(QWidget):
 
     def load(self, spec: dict):
         self.name.setText(str(spec.get("id", "node")))
+        self.coolant_weights.setText(", ".join(map(str, spec.get("coolant_step_weights", []))))
+        self.coolant_basis.setText(str(spec.get("coolant_step_basis", "")))
         self.limit.setValue(float(spec.get("limit_C", 150)))
         shares = spec.get("loss_share", {"inverter": 1.0})
         keys = tuple(k for k in ("inverter", "copper", "rotational") if k in shares)
@@ -312,10 +323,14 @@ class NodeEditor(QWidget):
         ro = spec.get("temperature_of") or None
         self.role.setCurrentIndex(next((i for i, (k, _l) in enumerate(ROLES) if k == ro), 0))
         kind = str(spec.get("network", "foster")).lower()
+        self.foster_capacitances = kind == "foster" and spec.get("tau_s") is None and spec.get("C_J_per_K") is not None
+        self.table.setToolTip(tr("가져온 열용량 모델입니다. 기준 유량에서의 τ=RC를 표시하며 저장 시 C를 보존합니다.",
+                                 "Imported capacitance model. The table shows τ=RC at reference flow and saves C.")
+                              if self.foster_capacitances else "")
         (self.r_cauer if kind == "cauer" else self.r_foster).setChecked(True)
         self.table.set_kind(kind)
         second = spec.get("C_J_per_K") if kind == "cauer" else spec.get("tau_s")
-        if second is None and kind == "foster" and spec.get("C_J_per_K") is not None:
+        if self.foster_capacitances:
             second = [r * c for r, c in zip(spec["R_K_per_W"], spec["C_J_per_K"])]
         self.table.load(spec["R_K_per_W"], second, spec.get("flow_dependent"))
         self.flow_ref.setValue(float(spec.get("flow_ref_L_per_min") or 10.0))
@@ -329,6 +344,17 @@ class NodeEditor(QWidget):
         out = {"id": self.name.text().strip() or "node", "network": kind, "R_K_per_W": R,
                ("tau_s" if kind == "foster" else "C_J_per_K"): X, "limit_C": self.limit.value(),
                "loss_share": {k: self.share.value() for k in keys}, "station": self.station.currentData()}
+        if kind == "foster" and self.foster_capacitances:
+            if any(r <= 0 for r in R):
+                raise ValueError(tr("열용량 모델의 열저항은 양수여야 합니다.", "Resistance must be positive for a capacitance model."))
+            out.pop("tau_s")
+            out["C_J_per_K"] = [t / r for r, t in zip(R, X)]
+        if kind == "foster" and self.coolant_weights.text().strip():
+            try:
+                out["coolant_step_weights"] = [float(v) for v in re.split(r"[,\s]+", self.coolant_weights.text().strip())]
+            except ValueError:
+                raise ValueError(tr("냉각수 응답 계수에는 각 τ의 숫자를 입력하세요.", "Enter a numeric coolant step weight for each τ.")) from None
+            out["coolant_step_basis"] = self.coolant_basis.text().strip()
         if any(F):
             out.update(flow_dependent=F, flow_ref_L_per_min=self.flow_ref.value(), flow_exponent=self.flow_exp.value())
         if self.role.currentData():

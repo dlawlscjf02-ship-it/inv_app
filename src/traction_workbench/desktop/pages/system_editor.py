@@ -26,7 +26,8 @@ from PySide6.QtWidgets import (
 
 from ...errors import InputValidationError
 from ...i18n import tr
-from ...project import load_project
+from ...io import drive_from_dict, inverter_from_dict
+from ...project import Project, load_project
 from ...studies.supplier_offer import offer_sections
 from ...studies.system_design import fault_line_ids, validate_fault_condition
 
@@ -98,6 +99,10 @@ class SystemEditor(QDialog):
             btn = QPushButton(label)
             btn.clicked.connect(lambda _=False, op=action: op())
             row.addWidget(btn)
+        if bounds == "inverter":
+            inv_button = QPushButton(tr("선택 후보의 인버터 사양·근거", "Selected inverter ratings and evidence"))
+            inv_button.clicked.connect(self.edit_inverter)
+            row.addWidget(inv_button)
         layout.addLayout(row)
         self.enable_fault = QCheckBox(
             tr(
@@ -206,8 +211,74 @@ class SystemEditor(QDialog):
             try:
                 project = load_project(path)
                 self.add_row({"name": project.label, "project": project.to_dict()})
+                self.table.selectRow(self.table.rowCount() - 1)
             except (OSError, ValueError) as exc:
                 self.note.setText(str(exc))
+
+    def edit_inverter(self):
+        from .offer_editor import _field, _json_field, _json_value, _number
+        row = self.table.currentRow()
+        if row < 0:
+            self.note.setText(tr("사양을 연결할 후보를 선택하세요.", "Select the product whose ratings you are entering."))
+            return
+        candidate = self.originals[row]
+        stored = candidate.get("inverter", {})
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("후보 인버터 사양", "Candidate inverter ratings"))
+        dialog.resize(590, 330)
+        layout = QVBoxLayout(dialog)
+        heading = QLabel(self.table.item(row, 0).text())
+        heading.setTextFormat(Qt.PlainText)
+        layout.addWidget(heading)
+        form = QFormLayout()
+        layout.addLayout(form)
+        project = Project.from_dict(candidate["project"]) if "project" in candidate else None
+        electrical = None
+        if project is not None and project.has("drive"):
+            unit = drive_from_dict(project.data("drive")).inverter
+            model = QLabel(f"{project.label} · {unit.inverter_id} · {unit.current_limit_A_peak:g} A peak")
+            model.setWordWrap(True)
+            model.setTextFormat(Qt.PlainText)
+            form.addRow(tr("제품 개정의 인버터", "Inverter from product revision"), model)
+        else:
+            electrical = _json_field(form, "candidate_electrical", "이 후보의 단품 인버터 전기 사양 (JSON)",
+                                     "Standalone electrical specification for this candidate (JSON)", stored.get("electrical"))
+        lo, hi = stored.get("frequency_range_Hz") or (None, None)
+        minimum = _field(form, "candidate_frequency_min", "검증한 기본파 주파수 하한 (Hz)", "Applicable frequency minimum (Hz)", lo)
+        maximum = _field(form, "candidate_frequency_max", "검증한 기본파 주파수 상한 (Hz)", "Applicable frequency maximum (Hz)", hi)
+        source = _field(form, "candidate_frequency_source", "이 후보에 적용되는 사양서·개정", "Applicable source document and revision", stored.get("basis"))
+        message = QLabel(tr("다른 제품 개정을 가져오면 그 제품의 정격과 기본파 모델 적용 범위를 사용합니다.",
+                            "For an imported revision, use that product's current rating and evidence for the frequency range."))
+        message.setWordWrap(True)
+        layout.addWidget(message)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        layout.addWidget(buttons)
+
+        def save():
+            try:
+                low, high = _number(minimum), _number(maximum)
+                spec = {}
+                if low is not None or high is not None or source.text().strip():
+                    if low is None or high is None or not 0 <= low <= high or not source.text().strip():
+                        raise InputValidationError(tr("기본파 주파수 범위와 해당 근거 문서를 함께 입력하세요.",
+                                                      "Enter an ordered, nonnegative frequency range and its source."))
+                    spec = {"frequency_range_Hz": [low, high], "basis": source.text().strip()}
+                if electrical is not None:
+                    body = _json_value(electrical, dict)
+                    if body is not None:
+                        inverter_from_dict(body)
+                        spec["electrical"] = body
+                if spec:
+                    candidate["inverter"] = spec
+                else:
+                    candidate.pop("inverter", None)
+                dialog.accept()
+            except (ValueError, TypeError) as exc:
+                message.setText(str(exc))
+
+        buttons.accepted.connect(save)
+        buttons.rejected.connect(dialog.reject)
+        dialog.exec()
 
     def remove(self):
         i = self.table.currentRow()

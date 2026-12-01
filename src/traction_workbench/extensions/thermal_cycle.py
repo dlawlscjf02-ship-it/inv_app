@@ -40,7 +40,7 @@ from ..settings import DEFAULT_SETTINGS, NumericalSettings
 from ..solvers.policy import PolicyEvaluator
 from ..status import Claim, Reason, Status
 from ..validation import finite as _finite
-from .thermal import ThermalModel, _losses, _no_band_note, band_status
+from .thermal import ThermalModel, _losses, _no_band_note, band_status, electrical_temperature_problems
 
 INITIAL_KINDS = ("equilibrium_at_coolant", "steady_state_at", "node_temperatures")
 
@@ -349,7 +349,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
     iw = ids.index(w_id) if w_id in ids else None
     ij = ids.index(j_id) if j_id in ids else None
     im = ids.index(m_id) if m_id in ids else None
-    R, tau = _node_arrays(model)
+    _, tau = _node_arrays(model)
     inlet = float(scenario.coolant_temp_C)
 
     def fbT(temps) -> tuple:
@@ -360,6 +360,13 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
     def refs_for(losses):
         fluid = model.coolant.fluid_temperatures(inlet, losses) if model.coolant is not None else None
         return [model.reference_C(nd, inlet, losses, fluid) for nd in model.nodes]
+
+    estimated_baths = set()
+
+    def targets_for(losses):
+        refs = refs_for(losses)
+        estimated_baths.update(nd.node_id for nd, ref in zip(model.nodes, refs) if nd.estimated_bath_response(ref, inlet))
+        return [nd.modal_target(nd.power(losses), ref, inlet) for nd, ref in zip(model.nodes, refs)]
 
     # initial state
     pre = None
@@ -385,15 +392,19 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
         else:
             if finite_horizon:
                 raise InputValidationError("preload loss-temperature fixed point did not converge", field="initial_state")
-    first = L.at(phases[0], *t_start)
-    refs = refs_for(pre if pre is not None else (first["losses"] or {}))
-    x = _initial_states(model, init, pre, refs)
-    temps0 = [ref + float(np.sum(xx)) for ref, xx in zip(refs, x)]
+    # A fixed inlet datum makes solid temperatures continuous when the local station fluid changes.
+    datum = [inlet] * len(ids)
+    x = targets_for(pre) if pre is not None else _initial_states(model, init, pre, datum)
+    if any(not np.all(np.isfinite(xx)) for xx in x):
+        raise InputValidationError("the local coolant changes at preload. Supply Cauer layers, one thermal RC or a coolant step response.",
+                                   field="initial_state")
+    temps0 = [inlet + float(np.sum(xx)) for xx in x]
 
     # time stepping: one cycle from given Foster states, losses re-evaluated per step
     bounds, losses_seen, losses_max = [], [], {}
     tr_t, tr_T = [0.0], [list(temps0)]
     peak_events = {n: {"temperature_C": T, "minimum_C": T, "t_s": 0., "cycle": 1, "phase": None} for n, T in zip(ids, temps0)}
+    fixed_temperature_parameters = bool(electrical_temperature_problems(L.drive, model, {}))
     node_crossings = {}
     port_ranges = [{} for _ in phases]
 
@@ -406,7 +417,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
 
     def run_cycle(xs, temps, c, t, record):
         xs = [xx.copy() for xx in xs]
-        peak, fl, refs = list(temps), None, None
+        peak, fl, refs = list(temps), None, datum
         for k, ph in enumerate(phases):
             dt = ph.duration_s / steps_per_phase
             if record:
@@ -424,10 +435,10 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                     # predictor-corrector (Heun): the losses at the start of the step lag the heating, so the first
                     # limit came late (engineering review 2 of 63a2b61, F-11) - predict the end-of-step temperatures
                     # with the start losses, evaluate the losses there and advance with the mean of both
-                    Pp = [nd.power(los) for nd in model.nodes]
-                    if not any(math.isnan(P) for P in Pp):
-                        rp = refs_for(los)
-                        tp = [ref + float(np.sum(_advance(xs[i], R[i], tau[i], Pp[i], dt))) for i, ref in enumerate(rp)]
+                    Pp = targets_for(los)
+                    if all(np.all(np.isfinite(target)) for target in Pp):
+                        tp = [inlet + float(np.sum(_advance(xs[i], 1., tau[i], target, dt)))
+                              for i, target in enumerate(Pp)]
                         ev2 = L.at(ph, *fbT(tp))
                         if ev2["ok"]:
                             los = {kk: 0.5 * (vv + ev2["losses"].get(kk, vv)) for kk, vv in los.items()}
@@ -437,17 +448,16 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                             losses_max[kk] = max(losses_max.get(kk, 0.0), float(vv))
                 if record and c == 0 and s_ == 0:
                     losses_seen.append({"phase": k, **los})
-                refs = refs_for(los)
-                Ps = [nd.power(los) for nd in model.nodes]
-                bad = [nd.node_id for nd, P, rf in zip(model.nodes, Ps, refs) if math.isnan(P) or math.isnan(rf)]
+                Ps = targets_for(los)
+                bad = [nd.node_id for nd, target in zip(model.nodes, Ps) if not np.all(np.isfinite(target))]
                 if bad:
                     return xs, temps, peak, fl, {"t_s": t, "cycle": c + 1, "phase": k, "status": "UNKNOWN",
-                                                 "reason": f"heat source of node {bad[0]!r} not available"}, t, refs
+                                                 "reason": f"heat source or transient coolant response of node {bad[0]!r} is unavailable"}, t, refs
                 if fl is None or (finite_horizon and record and len(node_crossings) != len(ids)):
                     # every node's first crossing inside this step, then the earliest: the node order of the model
                     # never decides which limit is reached first (review of 63a2b61, 2.2)
                     hits = [(tc, nd.node_id) for i, nd in enumerate(model.nodes) if fl is None or nd.node_id not in node_crossings
-                            if (tc := _crossing(xs[i], R[i], tau[i], Ps[i], refs[i], nd.limit_C, dt)) is not None]
+                            if (tc := _crossing(xs[i], 1., tau[i], Ps[i], inlet, nd.limit_C, dt)) is not None]
                     if hits:
                         if finite_horizon and record:
                             for tc, node in hits:
@@ -457,25 +467,28 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                             fl = {"t_s": t + t0, "cycle": c + 1, "phase": k, "node": node,
                                   "nodes_at_limit": sorted(n for tc, n in hits if tc <= t0 + 1e-12 * dt)}
                 for i, nd in enumerate(model.nodes):
-                    if finite_horizon and record:
-                        rise, offset, lowest = _phase_max(xs[i], R[i], tau[i], Ps[i], dt, include_minimum=True)
+                    if record and (finite_horizon or fixed_temperature_parameters):
+                        rise, offset, lowest = _phase_max(xs[i], 1., tau[i], Ps[i], dt, include_minimum=True)
                         total = refs[i] + rise
                         event = peak_events[nd.node_id]
                         event["minimum_C"] = min(event["minimum_C"], refs[i] + lowest)
                         if total > event["temperature_C"]:
                             event.update(temperature_C=total, t_s=t+offset, cycle=c+1, phase=k)
                     else:
-                        total = refs[i] + _phase_max(xs[i], R[i], tau[i], Ps[i], dt)
+                        total = refs[i] + _phase_max(xs[i], 1., tau[i], Ps[i], dt)
                     peak[i] = max(peak[i], total)
-                    xs[i] = _advance(xs[i], R[i], tau[i], Ps[i], dt)
+                    xs[i] = _advance(xs[i], 1., tau[i], Ps[i], dt)
                 t += dt
                 temps = [ref + float(np.sum(xx)) for ref, xx in zip(refs, xs)]
-                if finite_horizon and L.active and record:
+                if L.active and record:
                     endpoint = L.at(ph, *fbT(temps))
                     if not endpoint["ok"]:
                         return xs, temps, peak, fl, {"t_s": t, "cycle": c+1, "phase": k,
-                                                     "status": endpoint["status"], "reason": endpoint["reason"]}, t, refs
-                    observe_port(endpoint, k)
+                                                     "status": endpoint["status"], "reason": endpoint["reason"],
+                                                     "T_w": endpoint["T_w"], "T_j": endpoint["T_j"],
+                                                     "T_m": endpoint["T_m"]}, t, refs
+                    if finite_horizon:
+                        observe_port(endpoint, k)
                 if record:
                     tr_t.append(t)
                     tr_T.append(list(temps))
@@ -510,6 +523,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
             periodic = {"reached": False, "iterations": 40, "peak_C": dict(zip(ids, peak)),
                         "note": "the periodic fixed point did not settle in 40 iterations (strong feedback)"}
 
+    x_initial = x
     per_cycle, first_limit, stop, repeats = [], None, None, 0
     t, temps = 0.0, list(temps0)
     for c in range(cycles):
@@ -535,7 +549,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
     # referred to that pulse's own fluid reference (a start from node temperatures means those temperatures at
     # t = 0+, whatever the trial torque)
     allowed_out = _allowed(L, model, phases, init, pre, (iw, ij, im), refs_for,
-                           x_init_for=lambda refs: _initial_states(model, init, pre, refs), inlet=inlet) \
+                           x_init_for=lambda refs: x_initial, inlet=inlet) \
         if (allowed and stop is None) else None
 
     # the same run at twice the steps and half the loss-cache grid: the losses are held per step (explicit in the
@@ -559,6 +573,13 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                                       "equilibrium_at_coolant", union):
             if "initial" not in p_ and p_ not in problems:     # the start is modelled here (INITIAL_KINDS)
                 problems.append(p_)
+    observed = {n: (e["minimum_C"], e["temperature_C"]) for n, e in peak_events.items()}
+    if repeats and periodic and periodic.get("peak_C"):
+        observed = {n: (lo, max(hi, periodic["peak_C"][n])) for n, (lo, hi) in observed.items()}
+    problems += list(electrical_temperature_problems(L.drive, model, observed).values())
+    if estimated_baths:
+        problems.append("changing coolant uses a resistance-weighted boundary response estimate at " +
+                        ", ".join(sorted(estimated_baths)) + ". Supply Cauer layers, one identified RC or a supported coolant step response.")
     q = f"{len(phases)}-phase duty cycle x {cycles} (pulse {phases[0].torque_Nm:g} N*m for " \
         f"{phases[0].duration_s:g} s at {phases[0].speed_rpm:g} rpm), start {init.kind}"
     horizon = f"{cycles} x {T_cyc:g} s duty cycle"
@@ -640,8 +661,7 @@ def repeated_load(drive, scenario: Scenario, model: ThermalModel, phases: list, 
                             f"(predictor-corrector) - cached on a {cache_K:g} K grid); the peak and the first limit crossing "
                             "inside every step and phase are exact at every stationary point (exponential-sum root "
                             "isolation, no sampling grid)",
-                            "coolant rise follows each step's losses instantly (loop thermal mass not modelled; "
-                            "conservative for pulse peaks)",
+                            "station fluid follows each step's losses instantly. The solid stores heat through its physical RC network",
                             "allowed duration / torque: closed form with every loss at its largest value over the "
                             "corners of the node-temperature box [coolant inlet, node limit] - a bound when each loss "
                             "is monotone in each fed-back temperature (either direction), checked at interior samples "
@@ -772,7 +792,10 @@ def _allowed(L: _Losses, model: ThermalModel, phases: list, init: InitialState, 
         los = bound(ph)
         if los is None:
             return None, None
-        return [nd.power(los) for nd in model.nodes], refs_for(los)
+        targets = [nd.modal_target(nd.power(los), ref, inlet) for nd, ref in zip(model.nodes, refs_for(los))]
+        if any(not np.all(np.isfinite(target)) for target in targets):
+            return None, None
+        return targets, [inlet] * len(targets)
 
     base = [powers(ph) for ph in phases]
     if any(p is None for p, _r in base):
@@ -817,14 +840,14 @@ def _allowed(L: _Losses, model: ThermalModel, phases: list, init: InitialState, 
         for i, nd in enumerate(model.nodes):
             Ps = [p0[0][i]] + [b[0][i] for b in base[1:]]
             refs = [p0[1][i]] + [b[1][i] for b in base[1:]]
-            _ends, mx = _periodic_ends(np.asarray(nd.network.R_K_per_W), np.asarray(nd.network.tau_s), Ps, durs, True)
+            _ends, mx = _periodic_ends(np.ones(len(nd.network.tau_s)), np.asarray(nd.network.tau_s), Ps, durs, True)
             worst = min(worst, min(lim[i] - (r + m) for r, m in zip(refs, mx)))
         return worst
 
     def first_margin(p0, d0):
         worst, x_init = math.inf, x_init_for(p0[1])
         for i, nd in enumerate(model.nodes):
-            rise = _phase_max(x_init[i], np.asarray(nd.network.R_K_per_W), np.asarray(nd.network.tau_s), p0[0][i], d0)
+            rise = _phase_max(x_init[i], 1., np.asarray(nd.network.tau_s), p0[0][i], d0)
             worst = min(worst, lim[i] - (p0[1][i] + rise))
         return worst
 
@@ -890,7 +913,7 @@ def _allowed(L: _Losses, model: ThermalModel, phases: list, init: InitialState, 
         out["pulse_torque_Nm"], out["pulse_torque_note"] = torque_limit(periodic_margin, ph0.duration_s)
     out["first_pulse_torque_Nm"], out["first_pulse_torque_note"] = torque_limit(first_margin, ph0.duration_s)
     if len(phases) > 1:
-        out.update(_rest_needed(model, phases, base, x_init_for(base[0][1]), lim, periodic_margin))
+        out.update(_rest_needed(model, phases, base, x_init_for(base[0][1]), lim, periodic_margin, modal_targets=True))
     out["nodes"] = ids
     return out
 
@@ -929,17 +952,19 @@ def _window_end(ok, t_ok: float, t_bad: float) -> float:
     return lo
 
 
-def _rest_needed(model, phases, base, x_init, lim, periodic_margin) -> dict:
+def _rest_needed(model, phases, base, x_init, lim, periodic_margin, *, modal_targets=False) -> dict:
     """Cooling recovery: the rest (phase 2 load) needed after the first pulse before the same pulse can be repeated
     without reaching a limit, and the shortest rest that keeps the periodic cycle within the limits."""
     ph0, ph1 = phases[0], phases[1]
     P0, ref0 = base[0]
     P1, ref1 = base[1]
+    # Legacy callers pass heat power per node. A flow-dependent phase supplies each modal target directly.
+    gains = [1. if modal_targets else np.asarray(nd.network.R_K_per_W) for nd in model.nodes]
 
     def repeat_ok(t_rest):
         """The rest (its own peak included) and the repeated pulse stay within every limit."""
         for i, nd in enumerate(model.nodes):
-            r, tau = np.asarray(nd.network.R_K_per_W), np.asarray(nd.network.tau_s)
+            r, tau = gains[i], np.asarray(nd.network.tau_s)
             x = _advance(x_init[i], r, tau, P0[i], ph0.duration_s)
             if t_rest > 0:
                 if ref1[i] + _phase_max(x, r, tau, P1[i], t_rest) > lim[i]:
@@ -953,7 +978,7 @@ def _rest_needed(model, phases, base, x_init, lim, periodic_margin) -> dict:
         return periodic_margin(base[0], ph0.duration_s, [d1] + [ph.duration_s for ph in phases[2:]]) >= 0
     first_ok = True
     for i, nd in enumerate(model.nodes):
-        r, tau = np.asarray(nd.network.R_K_per_W), np.asarray(nd.network.tau_s)
+        r, tau = gains[i], np.asarray(nd.network.tau_s)
         if ref0[i] + _phase_max(x_init[i], r, tau, P0[i], ph0.duration_s) > lim[i]:
             first_ok = False
     # a rest this long settles every Foster term (the rest load's steady state): a condition that holds for some

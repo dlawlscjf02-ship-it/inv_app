@@ -175,7 +175,7 @@ def _unsupported(row, body, duration):
     if extra:
         row.check("extra_components", "추가 부품의 전력과 모드", "UNKNOWN",
                   detail="추가 부품의 동시 부하와 연결 상태를 명시하세요. " + ", ".join(extra))
-    text = str(row.raw.get("text", ""))
+    text = row.in_scope_text if row.in_scope_text is not None else str(row.raw.get("text", ""))
     # A statement disabling traction documents the parked state. Positive simultaneous requests require another mode.
     drive_text = re.sub(r"(?:동시\s*)?(?:견인|구동|주행)(?:은|는|이|을)?\s*(?:금지|불가|없음|제외|비활성|하지\s*않)"
                         r"|(?:no|without)\s+(?:simultaneous\s+)?(?:traction|driving)", "", text, flags=re.I)
@@ -206,7 +206,7 @@ _QUANTITY = re.compile(_NUMBER + r"\s*(kHz|Hz|kV|V|kW|W|A|%)(?![a-zA-Z])", re.I)
 
 
 def _wording(row, charge):
-    text = row.raw.get("text", "")
+    text = row.in_scope_text if row.in_scope_text is not None else row.raw.get("text", "")
     values = {**charge, **{k: row.raw.get(k) for k in ("lv_output_V", "lv_output_W", "max_loss_W", "min_efficiency")}}
     def compare(key, value, unit):
         typed = values.get(key)

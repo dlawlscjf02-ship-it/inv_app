@@ -6,12 +6,11 @@ from dataclasses import replace
 from functools import lru_cache
 
 from ..errors import InputValidationError
-from ..extensions.thermal import feedback_relevant
+from ..extensions.thermal import electrical_temperature_problems, feedback_relevant
 from ..extensions.thermal_cycle import Feedback, InitialState, LoadPhase, magnet_temperature_dependent, repeated_load
 from ..identity import content_sha256
 from ..io import drive_from_dict
 from ..parsers import reducer_from_dict, thermal_model_from_dict
-from ..physics import TEMP_MATCH_TOL_C
 from ..scenario import Scenario
 from ..settings import DEFAULT_SETTINGS
 from ..validation import finite, integer
@@ -315,17 +314,10 @@ class DutyEvaluator:
         metrics.update(cycles_completed=run['cycles_run'], temperature_uncertainty_K=model.uncertainty_K,
                        resolution_change_K=movement, temperature_feedback=bool(active), initial_temperatures_C=run['initial']['temperatures_C'])
         uncertain = bool(run['qualification_problems']) or resolution.get('stable') is False
-        motor = self.drive.motor
-        role_nodes = {n.represents: n.node_id for n in model.nodes if n.represents}
-        for role, reference, varying in (('winding', motor.reference_winding_temp_C, motor.rs_temperature is not None),
-                                         ('magnet', motor.reference_magnet_temp_C, magnet_temperature_dependent(motor))):
-            if reference is not None and not varying:
-                temperatures = run['peak_events'].get(role_nodes.get(role))
-                if (not temperatures or temperatures['minimum_C'] < reference-TEMP_MATCH_TOL_C or
-                        temperatures['temperature_C'] > reference+TEMP_MATCH_TOL_C):
-                    uncertain = True
-                    checks.append(_check('temperature.domain.' + role, '온도별 전기 모델 적용 범위', 'UNKNOWN',
-                                         '참조 온도에서만 정의된 저항·자속을 전체 운전온도에 적용할 수 없습니다.'))
+        thermal_ranges = {n: (e['minimum_C'], e['temperature_C']) for n, e in run['peak_events'].items()}
+        for role, detail in electrical_temperature_problems(self.drive, model, thermal_ranges).items():
+            uncertain = True
+            checks.append(_check('temperature.domain.' + role, '온도별 전기 모델 적용 범위', 'UNKNOWN', detail))
         stop = run['stopped']
         first = None
         timing = []

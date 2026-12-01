@@ -140,7 +140,10 @@ class ModelPage(QWidget):
                     val.setValue(bound * scale)
             self._shown_limits = dict(s.limits_dict)
         if s.drive is None:
-            self.title.setText(tr("이 프로젝트에는 구동 모터 모델이 없습니다.", "This project has no drive motor model."))
+            self.title.setText(tr("저장한 드라이브의 원본 참조 파일을 연결하거나 새 모델을 선택하세요.",
+                                  "Connect the archived drive's reference files or select a new model.")
+                               if s.project.drive_reference_error else
+                               tr("이 프로젝트에는 구동 모터 모델이 없습니다.", "This project has no drive motor model."))
             self.tree.clear()
             _fill(self.tree, tr("DC 소스 한계", "DC source limits"), s.limits.describe())
             self.tree.expandToDepth(0)

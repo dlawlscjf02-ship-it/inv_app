@@ -34,6 +34,8 @@ def add(command):
     p.add_argument("out")
     p = command("duty-repair", "search authorized design changes across the customer requirements")
     p.add_argument("--policy", required=True, help="JSON with the target design and authorized engineering changes")
+    p.add_argument("--combine-cooling-current", action="store_true",
+                   help="also test the allowed cooling cards with the current grid on the original RFQ")
     p.add_argument("--out", help="save as a new study")
     p = command("duty-plan", "calculate physical acquisitions and test time under the supplied bench budget")
     p.add_argument("--settings", required=True, help="JSON specifying the budget, setup and overhead, specimens and basis")
@@ -100,6 +102,10 @@ def handle(study, path, args):
     if op in ("duty-repair", "duty-plan"):
         key, file = ("repair_policy", args.policy) if op == "duty-repair" else ("test_planning", args.settings)
         body = {**body, key: load_json_file(file)}
+        if op == "duty-repair" and args.combine_cooling_current:
+            if not isinstance(body[key], dict):
+                raise InputValidationError("변경할 설계와 허용 범위가 있는 정책 객체가 필요합니다.", field=key)
+            body[key] = {**body[key], "combine_cooling_current": True}
     elif op == "duty-library":
         library = Path(args.library).resolve()
         if library == path.resolve() or (args.out and library == Path(args.out).resolve()):

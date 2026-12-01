@@ -24,6 +24,10 @@ class InputValidationError(TractionWorkbenchError, ValueError):
         super().__init__(f"{field}: {message}" if field else message)
 
 
+class DriveReferenceUnavailable(InputValidationError):
+    """A valid historical selector refers to original data unavailable on this machine."""
+
+
 class OutsideModelDomain(TractionWorkbenchError):
     """A model was queried outside the domain where it is defined."""
 

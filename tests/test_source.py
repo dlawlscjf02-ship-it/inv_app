@@ -9,7 +9,7 @@ from traction_workbench import api
 from traction_workbench import spec_fixtures as sf
 from traction_workbench.analysis.source import TheveninSource, resolve_terminal_voltage, source_from_dict
 from traction_workbench.errors import InputValidationError
-from traction_workbench.scenario import Scenario
+from traction_workbench.scenario import DcSourceLimits, Scenario
 from traction_workbench.solvers.policy import PolicyEvaluator
 
 BASE = {"id": "R-OCV", "text": "150 N*m at 12000 rpm", "torque_Nm": 150.0, "speed_rpm": 12000.0, "Vdc_V": 600.0}
@@ -67,6 +67,54 @@ def test_outside_the_source_model_or_no_fixed_point_is_unknown():
     col = _ocv(400.0)
     assert col["verdict"]["verdict"] == "FAIL" and col["source_coupling"]["status"] == "NO_SOLUTION"
     assert any("no operating point can see more than" in q for q in col["verdict"]["qualifiers"])
+
+
+def test_signed_characterised_range_is_distinct_from_an_independent_source_rating():
+    drive = sf.synthetic_drive()
+    remote = TheveninSource(.5, "local 400 V source data", valid_current_A=(-18, 18))
+    sc = Scenario("launch", 6000, 400, DcSourceLimits(discharge_current_max_A=18))
+    r = resolve_terminal_voltage(drive, sc, remote, 150)
+    assert r["status"] == "NO_SOLUTION" and r["shaft_power_ceiling_W"] == 7038
+    sc = sc.with_(source_limits=DcSourceLimits(discharge_power_max_W=16000, discharge_current_max_A=400))
+    rated = resolve_terminal_voltage(drive, sc, remote, 150)
+    assert rated["status"] == "NO_SOLUTION" and rated["shaft_power_ceiling_W"] == 16000
+    assert rated["max_transfer_W"] == 7038 and "rating" in rated["reason"]
+    assert TheveninSource(0, "zero drop", (-18, 18)).max_transfer_W(400) == 7200
+    assert TheveninSource(.5, "charge-only", (-18, -2)).max_transfer_W(400) == 0
+    assert TheveninSource(.5, "after parabola vertex", (410, 550)).max_transfer_W(400) == 79950
+
+
+def test_torque_band_is_refuted_only_by_the_power_ceiling_that_applies_to_the_whole_source():
+    req = {"id": "band", "text": "synthetic torque tolerance", "torque_Nm": 125,
+           "speed_rpm": 2500, "Vdc_V": 400, "Vdc_port": "battery_ocv", "operator": "band"}
+    case = {"source_model": {"R_eq_ohm": .5, "basis": "±18 A local calibration", "valid_current_A": [-18, 18]},
+            "limits": {"discharge_power_max_W": 30000, "charge_power_max_W": 100000,
+                       "discharge_current_max_A": 400, "charge_current_max_A": 200}}
+    # Lowest allowed torque requires 26.18 kW or 31.42 kW. Both exceed the local
+    # 7.038 kW maximum, but only the latter exceeds the independently rated 30 kW.
+    for tolerance, expected in [(25, "UNKNOWN"), (5, "FAIL")]:
+        decision = api.evaluate({**case, "requirement": {**req, "band_Nm": tolerance}})
+        assert decision["verdict"]["verdict"] == expected
+
+
+@pytest.mark.parametrize(("r", "torque", "domain"), [
+    (.35, 150, (-30, 1300)),  # no drive solution at the quadratic upper voltage
+    (.30, 150, (-30, 1300)),  # a drive point exists at the first iterate only
+    (.01, -260, (-180, 400)),  # a different high-current charge law may raise the terminal voltage
+])
+def test_absence_on_a_partial_source_law_needs_the_separate_signed_current_limits(r, torque, domain):
+    src = TheveninSource(r, "partial constant law", domain)
+    d = sf.synthetic_drive()
+    sc = Scenario("edge", 12000, 600, DcSourceLimits())
+    partial = resolve_terminal_voltage(d, sc, src, torque)
+    assert partial["status"] == "OUTSIDE_SOURCE_MODEL"
+    limits = DcSourceLimits(discharge_current_max_A=domain[1], charge_current_max_A=-domain[0])
+    full = resolve_terminal_voltage(d, sc.with_(source_limits=limits), src, torque)
+    assert full["status"] == "NO_SOLUTION"
+    if torque < 0:
+        # Shaft power into the motor can be dissipated so motoring DC current must also be covered.
+        unknown_discharge = DcSourceLimits(charge_current_max_A=-domain[0])
+        assert resolve_terminal_voltage(d, sc.with_(source_limits=unknown_discharge), src, torque)["status"] == "OUTSIDE_SOURCE_MODEL"
 
 
 def test_a_fixed_point_where_the_policy_point_is_lost_is_not_resolved(monkeypatch):

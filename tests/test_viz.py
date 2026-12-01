@@ -188,4 +188,11 @@ def test_thermal_curves_hit_the_limit_at_the_time_to_limit():
     c = SF.thermal_curves(model, nodes, 65.0, 3 * ttl, samples=4000)["curves"][j]
     assert np.interp(ttl, SF.thermal_curves(model, nodes, 65.0, 3 * ttl, samples=4000)["t_s"], c["T_C"]) == \
         pytest.approx(c["limit_C"], abs=0.05)
-    assert ttl == pytest.approx(4.246, abs=0.01)           # coolant heats up along the loop (50/50 EG, 10 L/min)
+    # Independent transient balance on the example's declared Foster boundary branches.
+    loss = nodes[j]["power_W"]
+    local_rise = nodes[j]["fluid_reference_C"] - 65.
+    nd = model.nodes[j]
+    modal = loss * np.array(nd.network.R_K_per_W) + local_rise * np.array(nd.coolant_step_weights)
+    from scipy.optimize import brentq
+    root = brentq(lambda t: 65. + modal @ (-np.expm1(-t / np.array(nd.network.tau_s))) - nd.limit_C, 0., 20.)
+    assert ttl == pytest.approx(root, abs=1e-7)

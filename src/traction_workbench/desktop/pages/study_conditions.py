@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QGroupBox,
     QLineEdit,
     QPlainTextEdit,
     QHBoxLayout,
@@ -20,10 +21,12 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QVBoxLayout,
 )
+from PySide6.QtCore import Qt
 
 from ...errors import InputValidationError
 from ...i18n import tr
 from ...io import parse_json
+from ...validation import finite
 from ...studies.review import display
 from ...studies.design_experiment import METRICS
 from ...studies.review import METRICS as METRIC_NAMES
@@ -80,6 +83,23 @@ class ExperimentConditions(QDialog):
             self.add_objective(key, direc)
         layout.addWidget(self.objectives, 1)
         self._controls(layout, self.objectives, self.add_objective)
+        self.cost_panel = QGroupBox(tr("후보별 비용", "Candidate costs"))
+        cost_form = QFormLayout(self.cost_panel)
+        self.cost_basis = QLineEdit(body.get("cost_basis", ""))
+        cost_form.addRow(tr("공통 통화·수량·원가 출처", "Currency, quantity and source"), self.cost_basis)
+        self.costs = QTableWidget(len(body.get("candidates", ())), 2)
+        self.costs.setHorizontalHeaderLabels([tr("후보", "Candidate"), tr("비용 · 미확인은 공란", "Cost · blank if unknown")])
+        self.costs.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.costs.setMaximumHeight(110)
+        for i, candidate in enumerate(body.get("candidates", ())):
+            name = QTableWidgetItem(candidate["id"])
+            name.setFlags(name.flags() & ~Qt.ItemIsEditable)
+            self.costs.setItem(i, 0, name)
+            self.costs.setItem(i, 1, QTableWidgetItem(str(candidate.get("cost", ""))))
+        cost_form.addRow(self.costs)
+        layout.addWidget(self.cost_panel)
+        self.objectives.model().rowsRemoved.connect(self.show_costs)
+        self.show_costs()
         self.error = QLabel()
         self.error.setWordWrap(True)
         layout.addWidget(self.error)
@@ -125,6 +145,13 @@ class ExperimentConditions(QDialog):
         self.objectives.setCellWidget(
             row, 1, combo([(tr("최소화", "Minimise"), "min"), (tr("최대화", "Maximise"), "max")], direction)
         )
+        self.objectives.cellWidget(row, 0).currentIndexChanged.connect(self.show_costs)
+        self.show_costs()
+
+    def show_costs(self):
+        if hasattr(self, "cost_panel"):
+            active = any(self.objectives.cellWidget(i, 0).currentData() == "cost" for i in range(self.objectives.rowCount()))
+            self.cost_panel.setVisible(active or "cost" in self.original.get("constraints", {}))
 
     def values(self):
         body = copy.deepcopy(self.original)
@@ -168,6 +195,16 @@ class ExperimentConditions(QDialog):
                 )
             )
         body.update(points=points, objectives=objectives)
+        if "cost" in objectives or "cost" in body.get("constraints", {}):
+            body["cost_basis"] = self.cost_basis.text().strip()
+            if not body["cost_basis"]:
+                raise InputValidationError(tr("같은 통화·수량의 비용 비교 근거를 입력하세요.", "Enter a common currency, quantity and cost source."))
+            for i, candidate in enumerate(body["candidates"]):
+                value = self.costs.item(i, 1).text().strip()
+                if value:
+                    candidate["cost"] = finite("cost", float(value))
+                else:
+                    candidate.pop("cost", None)
         return body
 
     def validate(self):
@@ -473,6 +510,7 @@ def clone_candidate(page):
     reason = QLineEdit()
     var = combo([(METRIC_NAMES.get(k, k), k) for k in sorted(DESIGN_VARIABLES)], "I_peak_max_A")
     value = QLineEdit()
+    cost = QLineEdit()
     for title, field in (
         (tr("복제할 후보", "Copy from"), base),
         (tr("새 후보 이름", "Candidate name"), name),
@@ -481,6 +519,9 @@ def clone_candidate(page):
         (tr("새 값 (표시 단위)", "New value (indicated unit)"), value),
     ):
         form.addRow(title, field)
+    if "cost" in body.get("objectives", {}) or "cost" in body.get("constraints", {}) or any("cost" in r for r in body["candidates"]):
+        cost.setPlaceholderText(tr("미확인은 공란", "Blank if unknown"))
+        form.addRow(tr("신규 후보 비용", "New candidate cost"), cost)
     if dlg.exec() != QDialog.Accepted:
         return
     if (
@@ -491,6 +532,9 @@ def clone_candidate(page):
         raise InputValidationError("서로 다른 후보 이름과 변경 이유를 입력하세요.")
     c = copy.deepcopy(body["candidates"][base.currentData()])
     c.update(id=name.text().strip(), reason=reason.text().strip())
+    c.pop("cost", None)
+    if cost.text().strip():
+        c["cost"] = finite("cost", float(cost.text()))
     c["changes"][var.currentData()] = float(value.text())
     body["candidates"].append(c)
     task = page.study.tasks["experiment"]

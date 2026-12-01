@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...errors import InputValidationError
-from ...i18n import tr
+from ...i18n import language, tr
 from ...io import write_file
 from ...studies.system_design import add_untested_regen_points, fault_cases, untested_regen_lines
 from ...studies.review import (
@@ -189,6 +189,8 @@ class StudyPage(QWidget):
         self.refine_design = _button(form, tr("다음 경계 후보 추가", "Add next boundary case"), self._add_boundary)
         self.cover_regen = _button(form, tr("미시험 회생점 추가", "Add untested regen points"), self._cover_regen)
         self.secondary = _button(form, "", self.secondary_action)
+        self.candidate_response_button = _button(form, tr("선택 후보 고객 회신 저장", "Export selected candidate response"),
+                                                 lambda: self._perform(self.export_selected_customer))
         self.transfer = _button(form, "", self._related_action)
         self.duty_measurements = QPushButton(tr("시험 기록 인계·가져오기", "Transfer test evidence"))
         form.addWidget(self.duty_measurements)
@@ -598,20 +600,55 @@ class StudyPage(QWidget):
         if body is not None:
             self.set_input("offer", body, task.get("question"), basis=task.get("basis"))
 
-    def export_customer(self, path=None):
+    def _customer_destination(self, path, lang, candidate=False):
+        lang = lang or language()
+        if path is None:
+            filters = {"en": "English (*.html)", "ko": "한국어 (*.html)"}
+            caption = (tr("선택 후보 고객 회신 저장", "Export selected candidate response") if candidate
+                       else tr("고객용 RFQ 기술 회신 저장", "Save customer RFQ response"))
+            path, choice = QFileDialog.getSaveFileName(self, caption,
+                    "candidate-rfq-response.html" if candidate else "rfq-response.html", ";;".join(filters.values()), filters[lang])
+            lang = next((code for code, title in filters.items() if title == choice), lang)
+        return (path if path and self._export_path(path, {".html"}) else None), lang
+
+    def export_customer(self, path=None, lang=None):
         from ...studies.offer_review import standalone_customer_html
         run = self.study.latest("offer")
         if run is None or self.study.impact(run):
             self.show_error(tr("현재 조건의 RFQ를 먼저 평가하세요.", "Evaluate the current RFQ first."))
             return False
-        if path is None:
-            path, _ = QFileDialog.getSaveFileName(self, tr("고객용 RFQ 기술 회신 저장", "Save customer RFQ response"),
-                                                 "rfq-response.html", "HTML (*.html)")
+        path, lang = self._customer_destination(path, lang)
         if path:
-            if not self._export_path(path, {".html"}):
-                return False
-            return self._perform(lambda: write_file(path, standalone_customer_html(self.study, run)))
+            return self._perform(lambda: write_file(path, standalone_customer_html(self.study, run, lang)))
         return False
+
+    def export_selected_customer(self, path=None, lang=None):
+        from ...studies.customer_response import prepare_candidate_response, replay_customer_response
+        study, run, name = self.study, self._shown, self.target.currentData()
+        prepared = prepare_candidate_response(study, run, name)
+        path, lang = self._customer_destination(path, lang, candidate=True)
+        if not path:
+            return False
+
+        def compute(progress):
+            progress(0, tr("선택한 제품과 고객 조건으로 재계산", "Re-evaluating the selected product and customer conditions"))
+            return replay_customer_response(prepared, lang)
+
+        def publish(report):
+            if (self.study is not study or self.kind != "system" or self._shown is not run or
+                    self.target.currentData() != name):
+                self.show_error(tr("선택한 후보가 변경되었습니다. 현재 후보에서 다시 내보내세요.",
+                                   "Selection changed. Export the current candidate again."))
+                return
+            def save():
+                prepare_candidate_response(study, run, name)
+                write_file(path, report)
+                self.next_action.setText(tr("고객 회신 저장", "Customer response saved") + f" · {name} · {path}")
+            self._perform(save)
+
+        self.win.runner.run("system_customer_response", tr("선택 후보 고객 회신", "Selected candidate response"),
+                            compute, publish, on_error=lambda msg, tb: self.show_error(msg))
+        return True
 
     def _export_path(self, path, suffixes):
         dest = Path(path).resolve()
@@ -800,6 +837,8 @@ class StudyPage(QWidget):
             self._campaign_disposition_for = None
         self._shown = run
         current_run = bool(run and not self._changes[run["id"]])
+        self.candidate_response_button.setVisible(self.kind == "system")
+        self.candidate_response_button.setEnabled(current_run and self.kind == "system")
         self.secondary.setEnabled(current_run if self.kind in ("inverse_design", "bus_energy", "decision_campaign", "offer") else True)
         self.tabs.setTabVisible(1, self.kind not in ("offer", "system", "inverse_design", "decision_campaign", "peak_evidence"))
         self.transfer.setMenu(self.related_menu if self.kind == "system" else None)
@@ -1197,7 +1236,9 @@ class StudyPage(QWidget):
         candidates = run["result"]["candidates"] if run else []
         if index < 0 or index >= len(candidates):
             self.secondary.setEnabled(False)
+            self.candidate_response_button.setEnabled(False)
             return
+        self.candidate_response_button.setEnabled(not self._changes[run["id"]])
         candidate = candidates[index]
         with QSignalBlocker(self.system_table):
             self.system_table.selectRow(index)

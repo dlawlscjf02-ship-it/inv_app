@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -221,6 +222,14 @@ def verify_system_selection(cli: Path, out: Path, env: dict) -> None:
         if not (replay["equal_observations"] and replay["identical_record"]):
             raise RuntimeError(f"Frozen study did not reproduce its saved record: {replay}")
         selected = rows[1]
+        response = out / "selected-customer-response.html"
+        run("offer", str(study), str(response), "--candidate", selected["name"], "--language", "en")
+        report = response.read_text(encoding="utf-8")
+        if any(value not in report for value in (
+                '<html lang="en">', "Selected candidate system result", escape(selected["name"]),
+                selected["project"]["project_digest"], record["result"]["customer_requirements_sha256"],
+                record["id"], "RFQ requirements result")):
+            raise RuntimeError("The customer response could not be traced to the selected product and original RFQ")
         run("trajectory", str(study), selected["name"], str(wave))
         trajectory = json.loads(wave.read_text(encoding="utf-8"))["runs"][-1]["result"]
         peak = trajectory["metrics"]["v_dc_max_V"]
@@ -237,6 +246,9 @@ def verify_system_selection(cli: Path, out: Path, env: dict) -> None:
             raise RuntimeError("Adding a design did not retain the four original physical cases")
         operating_points = verify_fault_coverage(cli, run, work)
         evidence = {"system_run": record["id"], "replay": replay, "selected": selected["name"],
+                    "customer_response": {"file": response.name, "language": "en", "status": selected["status"],
+                                          "project_sha256": selected["project"]["project_digest"],
+                                          "requirements_sha256": record["result"]["customer_requirements_sha256"]},
                     "refinement": receipt, "operating_points": operating_points,
                     "selected_trajectory_peak_V": peak,
                     "candidates": [{"name": row["name"], "nominal": row["nominal"], "joint": row["status"],

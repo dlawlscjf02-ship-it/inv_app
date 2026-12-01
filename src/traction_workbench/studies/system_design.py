@@ -16,6 +16,7 @@ from ..extensions.faultsim.protection import debounce_activations
 from ..identity import content_sha256
 from ..io import drive_from_dict, inverter_from_dict
 from ..project import Project
+from .rfq_scope import exclusion_record, unmodelled_clauses
 from .supplier_offer import GEAR_CHANGES, example_offer, offer_sections, run_offer
 
 DYNAMIC = ("drive", "dc_source", "dc_link", "controller", "driveline", "fault_sim")
@@ -185,11 +186,13 @@ def validate_fault_condition(fault, offer):
 def _candidate(candidate, project, offer):
     _object(
         candidate,
-        {"name", "project", "offer_changes", "inverter", "debounce_ms", "capacitance_uF", "regen_limit_Nm"},
+        {"name", "project", "offer_changes", "inverter", "debounce_ms", "capacitance_uF", "regen_limit_Nm", "scope_exclusions", "supplier"},
         "candidate",
     )
     if not isinstance(candidate.get("name"), str) or not candidate["name"].strip():
         raise InputValidationError("Name each design", field="candidate.name")
+    if "supplier" in candidate and (not isinstance(candidate["supplier"], str) or not candidate["supplier"].strip()):
+        raise InputValidationError("Enter the public supplier name.", field="candidate.supplier")
     if "project" in candidate:
         project = Project.from_dict(candidate["project"], capture_references=False)
     if "inverter" in candidate and offer["boundary"] != "inverter":
@@ -263,6 +266,64 @@ def _candidate_inverter(offer, candidate, project):
         # when its electrical ratings came from the active project's drive section.
         return {}
     return copy.deepcopy(reference)
+
+
+def candidate_scope_approval(base, candidate, project, line_id, clause, reference):
+    product = _candidate(candidate, project, base)
+    return _candidate_exclusion(base, candidate, product, line_id, clause, reference)
+
+
+def _candidate_exclusion(base, candidate, project, line_id, clause, reference):
+    """Identify approval for this customer clause on this particular offered product."""
+    line = next((line for line in base["lines"] if line["id"] == line_id), None)
+    if line is None:
+        raise InputValidationError("Select a customer RFQ line.", field="line_id")
+    approved = exclusion_record(clause, reference, base, line)
+    physical = {k: v for k, v in candidate.items() if k not in ("project", "scope_exclusions", "offer_changes")}
+    physical["offer_changes"] = candidate.get("offer_changes", {})
+    physical["product"] = project.digest()
+    # Capture the common product data used by variants that inherit an RFQ electrical card.
+    common = {k: v for k, v in base.items() if k not in ("lines", "commercial")}
+    return {"line_id": line_id, **approved,
+            "candidate_sha256": content_sha256([physical, common, approved])}
+
+
+def _candidate_offer(base, cand, product):
+    offer = copy.deepcopy(base)
+    offer["design"]["name"] = cand["name"]
+    if "project" in cand or "electrical" in cand.get("inverter", {}):
+        offer.pop("supplier", None)
+    if "supplier" in cand:
+        offer["supplier"] = cand["supplier"]
+    if offer["boundary"] == "inverter":
+        offer["inverter"] = _candidate_inverter(offer, cand, product)
+        if "project" in cand:
+            # Reference design changes belong to its product, not to the fixed customer request.
+            offer["design"]["changes"] = {}
+        elif "electrical" in cand.get("inverter", {}):
+            offer["design"].get("changes", {}).pop("inverter_current_peak_A", None)
+    offer["design"]["changes"] = {**offer["design"].get("changes", {}), **cand.get("offer_changes", {})}
+    records = cand.get("scope_exclusions", [])
+    if not isinstance(records, list):
+        raise InputValidationError("Specify customer-approved exclusions by line.", field="candidate.scope_exclusions")
+    by_id = {line["id"]: line for line in offer["lines"]}
+    for record in records:
+        fields = {"line_id", "clause", "reference", "sha256", "candidate_sha256"}
+        if not isinstance(record, dict) or set(record) != fields or any(not isinstance(v, str) for v in record.values()):
+            raise InputValidationError("Invalid candidate scope approval.", field="candidate.scope_exclusions")
+        line = by_id.get(record["line_id"])
+        if not line:
+            continue
+        if record["clause"] not in unmodelled_clauses(line.get("text", ""), line.get("mode")):
+            continue
+        current = _candidate_exclusion(base, cand, product, line["id"], record["clause"], record["reference"])
+        if record == current:
+            line.setdefault("scope_exclusions", []).append({k: record[k] for k in ("clause", "reference", "sha256")})
+    return offer
+
+
+def customer_requirements_digest(offer):
+    return content_sha256({k: offer.get(k) for k in ("customer", "rfq_id", "revision", "boundary", "components", "lines")})
 
 
 def _combine(states):
@@ -693,6 +754,63 @@ def _evaluate_fault_points(fault, candidate, product, offer, lines, prior_cases,
             "limiting_line_id": _limiting_point(cases), "cases": cases}
 
 
+def evaluate_system_candidate(base, cand, product, fault, prior_cases, calculated, reused):
+    """Evaluate one physical candidate, retaining its complete RFQ response for customer handoff."""
+    offer = _candidate_offer(base, cand, product)
+    result = run_offer(offer, product)
+    lines = []
+    for line in result["lines"]:
+        service = _service(line, cand.get("regen_limit_Nm"))
+        status = _combine([line["verdict"]] + ([] if service == "NOT_APPLICABLE" else [service]))
+        lines.append(
+            {
+                "id": line["id"],
+                "status": status,
+                "rfq_status": line["verdict"],
+                "regen_cap_status": service,
+                "required_motor_torque_Nm": line["metrics"].get("motor_torque_Nm"),
+                "metrics": line["metrics"],
+                "checks": line["checks"],
+            }
+        )
+    statuses = [result["verdict"]] + [line["status"] for line in lines]
+    dynamic, monitor_period = None, None
+    if fault is not None:
+        dynamic = _evaluate_fault_points(fault, cand, product, offer, result["lines"], prior_cases,
+                                         calculated, reused)
+        statuses.append(dynamic["status"])
+        if "debounce_ms" in cand and product.has("fault_sim"):
+            mechanisms = product.data("fault_sim")["mechanisms"]
+            monitor_period = next((m.get("period_ms") for m in mechanisms if m["id"] == fault["backup"]
+                                          and m["kind"] == "overvoltage_sw"), None)
+    row = {
+        "name": cand["name"],
+        "status": _combine(statuses),
+        "nominal": _combine(statuses[:-1] if dynamic else statuses),
+        "lines": lines,
+        "fault": dynamic,
+        "project": product.identity(sorted(set(result["source"]["sections"]) | (set(DYNAMIC) if fault else set()))),
+        "limiting_check": limiting_check(lines, cand.get("regen_limit_Nm")),
+        "configuration_sha256": result["configuration_sha256"],
+        "rfq_input_sha256": result["input_sha256"],
+    }
+    if offer["boundary"] == "inverter":
+        for line in result["lines"]:
+            witness = line["evidence"]
+            if "inverter_id" in witness:
+                row["inverter_rating"] = {
+                    "inverter_id": witness["inverter_id"],
+                    "source": ("candidate.inverter.electrical" if "inverter" in cand
+                               and witness["rating_source"] == "inverter.electrical" else witness["rating_source"]),
+                    "electrical_sha256": witness["inverter_electrical_sha256"],
+                    "frequency_basis": offer["inverter"].get("basis", ""),
+                }
+                if "inverter_current_peak_A" in offer["design"]["changes"]:
+                    row["inverter_rating"]["proposed_current_peak_A"] = offer["design"]["changes"]["inverter_current_peak_A"]
+                break
+    return row, result, offer, monitor_period
+
+
 def compare(body, project, *, previous=None, execution=None):
     from .workbook import fingerprint, runtime
 
@@ -716,7 +834,6 @@ def compare(body, project, *, previous=None, execution=None):
         current_project = project.to_dict()
         prior_cases = _prior_cases(previous, body, fingerprint(current_project), runtime(), current_project=current_project)
     calculated, reused = [], []
-    customer = {k: base.get(k) for k in ("customer", "rfq_id", "revision", "boundary", "components", "lines")}
     rows, names, monitor_periods = [], set(), {}
     with progress.span(len(candidates), "System design candidates") as span:
         for cand in candidates:
@@ -730,68 +847,10 @@ def compare(body, project, *, previous=None, execution=None):
                 raise InputValidationError(
                     "Select the software monitor and fault case for the debounce change", field="fault"
                 )
-            offer = copy.deepcopy(base)
-            if offer["boundary"] == "inverter":
-                offer["inverter"] = _candidate_inverter(offer, cand, product)
-                if "project" in cand:
-                    # Reference design changes belong to its product, not to the fixed customer request.
-                    offer["design"]["changes"] = {}
-                elif "electrical" in cand.get("inverter", {}):
-                    offer["design"].get("changes", {}).pop("inverter_current_peak_A", None)
-            offer["design"]["changes"] = {**offer["design"].get("changes", {}), **cand.get("offer_changes", {})}
-            result = run_offer(offer, product)
-            lines = []
-            for line in result["lines"]:
-                service = _service(line, cand.get("regen_limit_Nm"))
-                status = _combine([line["verdict"]] + ([] if service == "NOT_APPLICABLE" else [service]))
-                lines.append(
-                    {
-                        "id": line["id"],
-                        "status": status,
-                        "rfq_status": line["verdict"],
-                        "regen_cap_status": service,
-                        "required_motor_torque_Nm": line["metrics"].get("motor_torque_Nm"),
-                        "metrics": line["metrics"],
-                        "checks": line["checks"],
-                    }
-                )
-            statuses = [result["verdict"]] + [line["status"] for line in lines]
-            dynamic = None
-            if fault is not None:
-                dynamic = _evaluate_fault_points(fault, cand, product, offer, result["lines"], prior_cases,
-                                                 calculated, reused)
-                statuses.append(dynamic["status"])
-                if "debounce_ms" in cand and product.has("fault_sim"):
-                    mechanisms = product.data("fault_sim")["mechanisms"]
-                    monitor_periods[name] = next((m.get("period_ms") for m in mechanisms if m["id"] == fault["backup"]
-                                                  and m["kind"] == "overvoltage_sw"), None)
-            rows.append(
-                {
-                    "name": name,
-                    "status": _combine(statuses),
-                    "nominal": _combine(statuses[:-1] if dynamic else statuses),
-                    "lines": lines,
-                    "fault": dynamic,
-                    "project": product.identity(sorted(set(result["source"]["sections"]) | (set(DYNAMIC) if fault else set()))),
-                    "limiting_check": limiting_check(lines, cand.get("regen_limit_Nm")),
-                    "configuration_sha256": result["configuration_sha256"],
-                    "rfq_input_sha256": result["input_sha256"],
-                }
-            )
-            if offer["boundary"] == "inverter":
-                for line in result["lines"]:
-                    witness = line["evidence"]
-                    if "inverter_id" in witness:
-                        rows[-1]["inverter_rating"] = {
-                            "inverter_id": witness["inverter_id"],
-                            "source": ("candidate.inverter.electrical" if "inverter" in cand
-                                       and witness["rating_source"] == "inverter.electrical" else witness["rating_source"]),
-                            "electrical_sha256": witness["inverter_electrical_sha256"],
-                            "frequency_basis": offer["inverter"].get("basis", ""),
-                        }
-                        if "inverter_current_peak_A" in offer["design"]["changes"]:
-                            rows[-1]["inverter_rating"]["proposed_current_peak_A"] = offer["design"]["changes"]["inverter_current_peak_A"]
-                        break
+            row, _, _, period = evaluate_system_candidate(base, cand, product, fault, prior_cases, calculated, reused)
+            rows.append(row)
+            if period is not None:
+                monitor_periods[name] = period
     if execution is not None and points:
         execution.update(computed_fault_cases=calculated, reused_fault_cases=reused,
                          reused_from_run=previous["id"] if reused else None)
@@ -809,7 +868,7 @@ def compare(body, project, *, previous=None, execution=None):
     next_tests, resolved = _next_tests(candidates, rows, monitor_periods)
     result = {
         "boundary": base["boundary"],
-        "customer_requirements_sha256": content_sha256(customer),
+        "customer_requirements_sha256": customer_requirements_digest(base),
         "next_tests": next_tests,
         "fault_condition": copy.deepcopy(fault),
         "scope": scope,

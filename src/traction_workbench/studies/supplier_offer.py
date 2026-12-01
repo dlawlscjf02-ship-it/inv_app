@@ -352,7 +352,7 @@ def _inverter(row, body, inv, project, limits, duration):
     row.assumptions += [f"{module.modulation}, 스위칭 {module.fsw_Hz:g} Hz, 고정 Tj {tj:g} °C, 기본파 {hz:g} Hz",
                         f"부호 있는 역률 {pf:g}에서 진상과 지상을 모두 계산. DC 양수는 방전. 곡선 종류 {module.device.value_kind}."]
     row.evidence.update(module_source=module.device.source, current_basis=inv.current_limit_basis,
-                        frequency_basis=basis, modulation=module.modulation)
+                        frequency_basis=basis, modulation=module.modulation, curve_value_kind=module.device.value_kind)
     losses = []
     problems = []
     for iq in dict.fromkeys((vperp, -vperp)):
@@ -818,8 +818,8 @@ def run_offer(body: dict, project: Project) -> dict:
         extra_keys.update(("components", "lv_converter", "obc", "pdu"))
         if "drive" not in sections:
             extra_keys.discard("ratings")
-    _object(body, {"customer", "rfq_id", "revision", "boundary", "design", "lines"} | extra_keys, "offer")
-    for key in ("customer", "rfq_id", "revision"):
+    _object(body, {"customer", "supplier", "rfq_id", "revision", "boundary", "design", "lines"} | extra_keys, "offer")
+    for key in ["customer", "rfq_id", "revision"] + (["supplier"] if "supplier" in body else []):
         if not isinstance(body.get(key), str) or not body[key].strip():
             raise InputValidationError("고객·RFQ·개정을 식별할 수 있어야 합니다.", field=key)
     lines = body.get("lines")
@@ -883,7 +883,7 @@ def run_offer(body: dict, project: Project) -> dict:
     conf = {k: body.get(k) for k in ("boundary", "design", "inverter", "ratings", "lv_converter", "components", "obc", "pdu")}
     conf.update(section_data=source["sections"], section_sources=source["section_sources"], origin=project.origin)
     counts = {k: sum(r["verdict"] == k for r in results) for k in ("PASS", "FAIL", "UNKNOWN", "INPUT_REQUIRED")}
-    return {"customer": body["customer"], "rfq_id": body["rfq_id"], "revision": body["revision"],
+    return {"customer": body["customer"], **({"supplier": body["supplier"]} if "supplier" in body else {}), "rfq_id": body["rfq_id"], "revision": body["revision"],
             "boundary": boundary, "components": list(body.get("components", [])), "offered_design": name, "design_changes": copy.deepcopy(changed), "verdict": verdict,
             "summary": f"{product} · {len(results)}개 요구 · " + ", ".join(f"{k} {n}" for k, n in counts.items() if n),
             "evidence_level": "model_calculation", "qualification": QUALIFICATION, "source": source,

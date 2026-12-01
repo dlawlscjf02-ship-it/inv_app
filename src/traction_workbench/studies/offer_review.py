@@ -347,17 +347,32 @@ h1,h2,h3,thead{break-after:avoid}tr,li{break-inside:avoid}thead{display:table-he
 """
 
 
-def standalone_customer_html(study, run):
-    """Return a self-contained technical response for the current, recorded RFQ revision."""
-    r = _result(run)
-    latest = study.latest("offer")
-    if latest is None or latest != run:
-        raise InputValidationError("고객용 기술 검토서는 현재 RFQ 실행을 선택해 다시 계산하세요.", field="run.id")
+def verify_current(study, run, kind):
+    """Validate the recorded result and editable dependencies before a public handoff."""
+    if not run or run.get("kind") != kind or study.latest(kind) != run:
+        raise InputValidationError("Select the current recorded evaluation. 현재 RFQ 또는 후보 비교 실행을 선택하세요.", field="run.id")
     if fingerprint({k: v for k, v in run.items() if k != "id"}) != run["id"]:
-        raise InputValidationError("실행과 근거 식별값이 다릅니다. RFQ를 다시 계산하세요.", field="run.id")
+        raise InputValidationError("The evaluation digest differs. 실행 근거가 달라 다시 계산하세요.", field="run.id")
     changes = study.impact(run)
     if changes:
-        raise InputValidationError("RFQ 입력이 변경되었습니다. 재계산할 항목은 " + ", ".join(changes), field="run")
+        raise InputValidationError("Inputs changed. 변경된 입력으로 재계산하세요. " + ", ".join(changes), field="run")
+
+
+def standalone_customer_html(study, run, language="ko"):
+    """Return a self-contained technical response for the current, recorded RFQ revision."""
+    verify_current(study, run, "offer")
+    _result(run)
+    return render_customer(run["result"], run["task"]["input"], run["id"], run["task"].get("basis", ""), language)
+
+
+def render_customer(r, offer, run_id, basis, language, selection=None):
+    from .customer_response import english_html, selection_html, structured_lines
+    if language not in ("en", "ko"):
+        raise InputValidationError("Select ko or en.", field="language")
+    if language == "en":
+        return english_html(r, offer, run_id, selection)
+    selection_note = selection_html(selection, "ko") if selection else ""
+    supplier = f"<p><b>공급사</b> {_text(r['supplier'])}</p>" if r.get("supplier") else ""
     ordered = sorted(enumerate(r["lines"]), key=lambda item: PRIORITY[item[1]["verdict"]])
     rows = [(f'<a href="#line-{i}">{_text(line["id"])}</a>', _text(line["text"]),
              "<br>".join(_port_values(r["boundary"], line)), _status(line["verdict"])) for i, line in ordered]
@@ -365,21 +380,21 @@ def standalone_customer_html(study, run):
     if r.get("components"):
         names = [_text(COMPONENTS.get(k, k)) for k in r["components"]]
         parts = "<p><b>명시한 공급 구성</b> " + " · ".join(names) + "</p>"
-    declared = str(run["task"].get("basis", "")).lstrip()
+    declared = str(basis).lstrip()
     example = declared.startswith("합성") or any(r[k].startswith("합성 ") for k in ("customer", "offered_design"))
     input_class = "합성 예제" if example else "입력된 RFQ"
     return f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{_text(r['rfq_id'])} · 고객 RFQ 기술 검토서</title><style>{_STYLE}</style></head><body>
 <header><p class="meta">{_text(r['customer'])} · {_text(r['rfq_id'])} · RFQ 개정 {_text(r['revision'])} · RFQ 조건 · {input_class}</p>
-<h1>고객 RFQ 기술 검토서</h1><p><b>{BOUNDARIES[r['boundary']]}</b> · 제안 설계 {_text(r['offered_design'])}</p>{parts}</header>
-<div class="summary"><p><b>기술 판정</b> {_status(r['verdict'])}</p>
+<h1>고객 RFQ 기술 검토서</h1><p><b>{BOUNDARIES[r['boundary']]}</b> · 제안 설계 {_text(r['offered_design'])}</p>{supplier}{parts}</header>{selection_note}
+<div class="summary"><p><b>{'RFQ 요구 판정' if selection else '기술 판정'}</b> {_status(r['verdict'])}</p>
 <p><b>보증 승인 상태</b> {_text(r['qualification'])}</p>
 <p>계산 판정은 아래에 적은 포트·운전 조건에서의 모델 결과입니다. 정격 보증에는 해당 조건의 실측 성적서와 고객 합의가 필요합니다.</p></div>
 <h2>요구별 응답</h2><div class="responses">{_table(['요구 번호','고객 요구','운전점·단자 계산','모델 판정'], rows) if rows else '<p>평가할 고객 요구와 운전점이 필요합니다.</p>'}</div>
-{''.join(_line(line, i, r['qualification']) for i, line in enumerate(r['lines']))}
+{''.join(_line(line, i, r['qualification']) for i, line in enumerate(r['lines']))}{structured_lines(offer, 'ko')}
 <section><h2>계산 자료와 개정 추적</h2><p>프로젝트 자료 구분 · {ORIGINS.get(r['source'].get('origin'), '자료 분류 미지정')}</p>
 {_sources(r['source'])}<p>RFQ 개정 {_text(r['revision'])} · 기술 요구 SHA-256 <code>{_text(r['input_sha256'])}</code></p>
 <p>제안 구성 SHA-256 <code>{_text(r['configuration_sha256'])}</code></p>
-<p>실행 기록 SHA-256 <code>{_text(run['id'])}</code></p></section>
+<p>실행 기록 SHA-256 <code>{_text(run_id)}</code></p></section>
 </body></html>"""

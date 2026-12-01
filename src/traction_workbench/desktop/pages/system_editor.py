@@ -29,7 +29,8 @@ from ...i18n import tr
 from ...io import drive_from_dict, inverter_from_dict
 from ...project import Project, load_project
 from ...studies.supplier_offer import offer_sections
-from ...studies.system_design import fault_line_ids, validate_fault_condition
+from ...studies.rfq_scope import unmodelled_clauses
+from ...studies.system_design import candidate_scope_approval, fault_line_ids, validate_fault_condition
 
 
 class SystemEditor(QDialog):
@@ -46,7 +47,7 @@ class SystemEditor(QDialog):
         layout.addWidget(
             QLabel(f"{offer['rfq_id']} · {offer['boundary']} · " + ", ".join(r["id"] for r in offer["lines"]))
         )
-        self.keys = [("name", tr("설계", "Design"))]
+        self.keys = [("name", tr("설계", "Design")), ("supplier", tr("공급사 (선택)", "Supplier (optional)"))]
         bounds = offer["boundary"]
         sections = offer_sections(offer)
         if "driveline" in sections:
@@ -71,7 +72,7 @@ class SystemEditor(QDialog):
                     ("pdu_max_current_A", tr("PDU 전류 정격 (A)", "PDU rating (A)")),
                     ("pdu_resistance_ohm", tr("PDU 가지 저항 (Ω)", "PDU branch resistance (Ω)")),
                 ])
-        self.offer_keys = {key for key, _ in self.keys if key != "name"}
+        self.offer_keys = {key for key, _ in self.keys if key not in ("name", "supplier")}
         drives_fault_plant = bounds in ("drive_unit", "e_axle")
         if drives_fault_plant or body.get("fault"):
             self.keys.extend([
@@ -104,6 +105,10 @@ class SystemEditor(QDialog):
             inv_button.clicked.connect(self.edit_inverter)
             row.addWidget(inv_button)
         layout.addLayout(row)
+        if any(unmodelled_clauses(line.get("text", ""), line.get("mode")) for line in offer["lines"]):
+            approval = QPushButton(tr("선택 후보에 대한 고객의 범위 합의", "Customer scope agreement for selected candidate"))
+            approval.clicked.connect(self.edit_approval)
+            layout.addWidget(approval)
         self.enable_fault = QCheckBox(
             tr(
                 "선택한 회생 운전점에서 배터리 접촉기 개방 시험",
@@ -286,28 +291,90 @@ class SystemEditor(QDialog):
             self.originals.pop(i)
             self.table.removeRow(i)
 
+    def candidate_at(self, index):
+        candidate = copy.deepcopy(self.originals[index])
+        changes = candidate.setdefault("offer_changes", {})
+        for j, (key, _) in enumerate(self.keys):
+            text = self.table.item(index, j).text().strip()
+            dest = changes if key in self.offer_keys else candidate
+            if text:
+                dest[key] = text if key in ("name", "supplier") else float(text)
+            else:
+                dest.pop(key, None)
+        if not candidate.get("name"):
+            raise InputValidationError(tr("후보 이름을 입력하세요.", "Enter the candidate name."))
+        return candidate
+
+    def edit_approval(self):
+        index = self.table.currentRow()
+        if index < 0:
+            self.note.setText(tr("후보를 선택하세요.", "Select the candidate."))
+            return
+        try:
+            candidate = self.candidate_at(index)
+        except ValueError as exc:
+            self.note.setText(str(exc))
+            return
+        offer = self.body["offer"]
+        records = self.originals[index].get("scope_exclusions", [])
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("후보별 고객 범위 합의", "Customer scope for this candidate"))
+        form = QFormLayout(dialog)
+        form.addRow(tr("설계", "Design"), QLabel(candidate["name"]))
+        clause = QComboBox()
+        clause.setObjectName("candidate_scope_clause")
+        for line in offer["lines"]:
+            for raw in unmodelled_clauses(line.get("text", ""), line.get("mode")):
+                clause.addItem(f"{line['id']} · {raw}", (line["id"], raw))
+        form.addRow(tr("고객 원문 조항", "Customer clause"), clause)
+        reference = QLineEdit()
+        reference.setObjectName("candidate_scope_reference")
+        form.addRow(tr("고객 합의 문서·개정·조항", "Customer agreement, revision and clause"), reference)
+        note = QLabel()
+        note.setWordWrap(True)
+        form.addRow(note)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        withdraw = buttons.addButton(tr("제외 철회", "Withdraw exclusion"), QDialogButtonBox.ActionRole)
+        form.addRow(buttons)
+
+        def selected():
+            line_id, raw = clause.currentData()
+            return next((r for r in records if r["line_id"] == line_id and r["clause"] == raw), None)
+        def record(ref):
+            line_id, raw = clause.currentData()
+            return candidate_scope_approval(offer, candidate, self.page.study.project, line_id, raw, ref)
+        def inspect():
+            stored = selected()
+            reference.setText(stored["reference"] if stored else "")
+            valid = bool(stored and stored == record(stored["reference"]))
+            note.setText(tr("현재 구성에 적용되는 제외", "Exclusion applies to this revision") if valid
+                         else tr("미확정 · 이 제품과 조항에 해당하는 고객 합의가 필요합니다.",
+                                 "Open. Supply an agreement that applies to this product and clause."))
+            withdraw.setEnabled(bool(stored))
+        def apply(remove=False):
+            try:
+                updated = [r for r in records if r != selected()]
+                if not remove:
+                    updated.append(record(reference.text()))
+                if updated:
+                    self.originals[index]["scope_exclusions"] = updated
+                else:
+                    self.originals[index].pop("scope_exclusions", None)
+                dialog.accept()
+            except (ValueError, TypeError) as exc:
+                note.setText(str(exc))
+        clause.currentIndexChanged.connect(inspect)
+        buttons.accepted.connect(apply)
+        withdraw.clicked.connect(lambda: apply(remove=True))
+        buttons.rejected.connect(dialog.reject)
+        inspect()
+        dialog.exec()
+
     def apply(self):
         try:
-            candidates = []
-            for i, c in enumerate(copy.deepcopy(self.originals)):
-                changes = c.setdefault("offer_changes", {})
-                for j, (key, _) in enumerate(self.keys):
-                    dest = changes if key in self.offer_keys else c
-                    text = self.table.item(i, j).text().strip()
-                    if key == "name":
-                        if not text or any(old["name"] == text for old in candidates):
-                            raise InputValidationError(
-                                tr(
-                                    "후보마다 서로 다른 이름을 입력하세요.",
-                                    "Enter a distinct name for each candidate.",
-                                )
-                            )
-                        c["name"] = text
-                    elif text:
-                        dest[key] = float(text)
-                    else:
-                        dest.pop(key, None)
-                candidates.append(c)
+            candidates = [self.candidate_at(i) for i in range(self.table.rowCount())]
+            if len({c["name"] for c in candidates}) != len(candidates):
+                raise InputValidationError(tr("후보마다 서로 다른 이름을 입력하세요.", "Enter a distinct name for each candidate."))
             if not candidates:
                 raise InputValidationError(tr("후보를 하나 이상 추가하세요.", "Add at least one candidate."))
             fault = None

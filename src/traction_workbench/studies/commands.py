@@ -116,6 +116,8 @@ def add_commands(sub):
     p.add_argument("out", help="output .html or .csv")
     p = command("offer", "export the current customer technical RFQ response as standalone HTML")
     p.add_argument("out", help="output .html")
+    p.add_argument("--candidate", help="exact name in the current system comparison (default: original RFQ offer)")
+    p.add_argument("--language", "--lang", choices=("ko", "en"), default="ko", help="language of the customer response")
     from . import duty_commands
     duty_commands.add(command)
 
@@ -425,12 +427,14 @@ def _handle(args):
         _show(answer_requirement(run["result"] if run else None, args.question))
     elif op == "offer":
         from .offer_review import standalone_customer_html
-        run = study.latest("offer")
-        if run is None or study.impact(run):
-            raise InputValidationError("현재 조건의 RFQ를 먼저 평가하세요.")
+        from .customer_response import candidate_customer_html
         if Path(args.out).suffix.lower() != ".html":
             raise InputValidationError("고객 회신을 .html 파일로 저장하세요.")
-        write_file(args.out, standalone_customer_html(study, run))
+        if args.candidate is None:
+            report = standalone_customer_html(study, study.latest("offer"), args.language)
+        else:
+            report = candidate_customer_html(study, study.latest("system"), args.candidate, args.language)
+        write_file(args.out, report)
         print(args.out)
     elif op == "report":
         ext = Path(args.out).suffix.lower()

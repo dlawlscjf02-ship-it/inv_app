@@ -29,6 +29,16 @@ twb study duty-apply supplier.twb-study.json "출력한 변경안 ID" --out comb
 twb study duty-brief combined.twb-study.json decision.html
 ```
 
+## 선택한 후보를 고객에게 설명하기
+
+시스템 비교에서 후보를 선택한 뒤 고객 기술 회신을 저장한다. 연구를 다시 열어도 선택한 하드웨어·제어, 원 RFQ 개정과 문구, 해당 후보의 정격·미확정 항목, 적용한 고장 조건이 회신에 들어간다. RFQ 자체의 모델 판정과 고장을 포함한 후보의 시스템 판정을 각각 표시한다. 평가 후 제품이나 원 RFQ를 바꾼 경우에는 변경된 조건으로 먼저 재계산한다.
+
+아래는 별도 합성 RFQ에서 210 A peak를 검토한 예다. 비교 결과에 있는 후보의 이름을 그대로 사용한다. 영문 회신에서도 해당 제품이 만족하는 전류 조건과 증거가 필요한 97 MΩ 절연 조건을 각각 확인할 수 있다.
+
+```console
+twb study offer peer.twb-study.json selected.html --candidate "Meridian proposal B25" --language en
+```
+
 ## 검산과 적용 범위
 
 감사 전후에 같은 합성 원문·부품·운전점으로 다시 계산했다. 열 경계의 기존 수치를 바꾼 항목은 예전 임계에서의 결과와 독립 열용량 모델로 구한 새 최초 위반을 함께 시험한다. 기존 golden 문서와 원본 파형은 그대로 검산에 사용한다. GUI는 실제 비동기 Qt 작업을 수행하며 GitHub Actions의 `pe-design-audit`에 저장 연구, 독립 검산, 화면과 보고서를 남긴다. 개별 시험 결과는 `linux-test-results`, 동결한 Windows 실행 파일의 검증은 `selftest-windows`에서 확인한다.

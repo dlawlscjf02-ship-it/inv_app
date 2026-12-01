@@ -932,6 +932,7 @@ class OfferEditor(QDialog):
             ("rfq_id", "RFQ 번호", "RFQ ID"),
             ("revision", "개정", "Revision"),
             ("customer", "고객", "Customer"),
+            ("supplier", "공급사 (선택)", "Supplier (optional)"),
         ):
             form = QFormLayout()
             self.metadata[name] = _field(form, name, ko, en, current.get(name))

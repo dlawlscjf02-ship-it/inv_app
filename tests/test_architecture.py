@@ -24,7 +24,7 @@ ROOT = SRC / PKG
 LAYERS = {
     **{m: (0, "base") for m in ("", "errors", "status", "settings", "units", "validation", "modulation", "i18n",
                                 "identity", "progress", "resources", "files")},
-    **{m: (1, "models") for m in ("models", "scenario", "requirement", "spec_fixtures")},
+    **{m: (1, "models") for m in ("models", "scenario", "requirement", "spec_fixtures", "catalogue")},
     **{m: (2, "kernel") for m in ("physics", "solvers")},
     **{m: (3, "engines") for m in ("analysis", "extensions")},
     **{m: (4, "services") for m in ("io", "parsers", "examples", "project", "exchange", "service", "decision", "report",

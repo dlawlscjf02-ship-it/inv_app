@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from ...errors import InputValidationError
 from ...i18n import language, tr
 from ...io import write_file
+from ...studies.system_terms import check_title
 from ...studies.system_design import add_untested_regen_points, fault_cases, untested_regen_lines
 from ...studies.review import (
     ACTIONS,
@@ -93,6 +94,12 @@ def _action_label(key):
     return tr(ACTIONS[key], english[key])
 
 
+def _default_question(kind):
+    if kind == "system":
+        return tr(QUESTIONS[kind], "Which designs meet the customer's operating points and fault requirements?")
+    return QUESTIONS[kind]
+
+
 def _button(layout, title, callback):
     btn = QPushButton(title)
     btn.clicked.connect(lambda _checked=False: callback())
@@ -120,21 +127,21 @@ def _table(headers):
     return t
 
 
-def _rows(table, rows):
+def _rows(table, rows, *, lang="ko"):
     table.setRowCount(len(rows))
     for i, values in enumerate(rows):
         for j, value in enumerate(values):
-            line = display(value)
+            line = display(value, lang)
             item = QTableWidgetItem(line if len(line) <= 140 else line[:137] + "…")
             item.setToolTip(line)
             table.setItem(i, j, item)
 
 
 def _work(progress, kind, task, project, previous=None):
-    progress(0.01, LABELS[kind], until=0.98)
+    progress(0.01, tr(LABELS[kind], ENGLISH[kind]) if kind == "system" else LABELS[kind], until=0.98)
     receipt = {}
     run = execute(kind, task, project, previous, execution=receipt)
-    progress(1, tr("계산 완료", "Computed"))
+    progress(1, tr("계산 완료", "Computed") if kind == "system" else "계산 완료")
     return run, receipt
 
 
@@ -428,7 +435,7 @@ class StudyPage(QWidget):
         self._dirty()
 
     def set_input(self, kind, body, question=None, sources=None, basis=None):
-        title = question or self.study.tasks.get(kind, {}).get("question") or QUESTIONS[kind]
+        title = question or self.study.tasks.get(kind, {}).get("question") or _default_question(kind)
         self.study.set_task(kind, body, title, sources, basis)
         self.select_kind(kind)
         self.input_changed()
@@ -534,7 +541,7 @@ class StudyPage(QWidget):
 
     def _compare_from_current(self):
         if self.kind == "offer":
-            system_from_offer(self.study)
+            system_from_offer(self.study, default_question=_default_question("system"))
             self.select_kind("system")
             self.input_changed()
         else:
@@ -545,7 +552,7 @@ class StudyPage(QWidget):
         task = self.study.tasks.get("system", {})
         body = task.get("input", {})
         if not body.get("offer"):
-            system_from_offer(self.study)
+            system_from_offer(self.study, default_question=_default_question("system"))
             task = self.study.tasks["system"]
             body = task["input"]
         dlg = SystemEditor(self, body)
@@ -736,7 +743,7 @@ class StudyPage(QWidget):
 
         self.win.runner.run(
             "study",
-            LABELS[kind],
+            tr(LABELS[kind], ENGLISH[kind]),
             _work,
             accept,
             kind,
@@ -764,7 +771,7 @@ class StudyPage(QWidget):
         self._changes = self.study.impacts_by_run()
         self._restoring = True
         task = self.study.tasks.get(self.kind, {})
-        title = task.get("question", QUESTIONS[self.kind])
+        title = task.get("question", _default_question(self.kind))
         if self.question.toPlainText() != title:
             with QSignalBlocker(self.question):
                 self.question.setPlainText(title)
@@ -778,9 +785,17 @@ class StudyPage(QWidget):
         missing = sorted(n for n in needed if not p.has(n))
         if "drive" in needed and p.drive_reference_error:
             missing.append(tr("저장한 드라이브의 원본 참조 파일", "archived drive reference files"))
-        context = f"{PROJECT_ORIGIN.get(p.origin, p.origin)}  ·  {p.label}"
+        origin_en = {"synthetic": "Synthetic example", "mixed": "Mixed data", "measured": "Measured data",
+                     "supplier": "Supplier data", "estimated": "Estimated data"}
+        origin = PROJECT_ORIGIN.get(p.origin, p.origin)
+        if self.kind == "system":
+            origin = tr(origin, origin_en.get(p.origin, p.origin))
+        context = f"{origin}  ·  {p.label}"
         if task.get("basis"):
-            context += "   |   " + task["basis"]
+            basis = task["basis"]
+            if self.kind == "system" and basis == "합성 예제 조건" and "sources" not in task:
+                basis = tr(basis, "Synthetic example conditions")
+            context += "   |   " + basis
         if missing:
             context += tr("   |   필요 자료 ", "   |   Required data ") + ", ".join(missing)
         if self.study.runs:
@@ -915,7 +930,7 @@ class StudyPage(QWidget):
         self.record_btn.setEnabled(False)
         if run:
             changes = self._changes[run["id"]]
-            v = view(run)
+            v = view(run, system_language=language())
             if self.kind == "system":
                 for row in v["rows"]:
                     if row["path"][0] == "candidates":
@@ -1021,12 +1036,26 @@ class StudyPage(QWidget):
                     values = []
                     for c in candidates:
                         ch = c["limiting_check"] or {}
-                        values.append((c["name"], c["nominal"], ch.get("line_id","") + " · " + ch.get("label",""),
-                                       ch.get("actual"), ch.get("limit"), ch.get("unit")))
+                        constraint = " · ".join(part for part in (ch.get("line_id"), check_title(ch, language())) if part) or "—"
+                        values.append((c["name"], c["nominal"], constraint,
+                                       ch.get("actual"), tr("명시적 무제한", "Declared unbounded") if ch.get("limit") == "명시적 무제한"
+                                       else ch.get("limit"), ch.get("unit") or "—"))
                 with QSignalBlocker(self.system_table):
                     self.system_table.setColumnCount(len(headers))
                     self.system_table.setHorizontalHeaderLabels(headers)
-                    _rows(self.system_table, values)
+                    _rows(self.system_table, values, lang=language())
+                    head = self.system_table.horizontalHeader()
+                    head.setSectionResizeMode(QHeaderView.ResizeToContents)
+                    if not result["fault_condition"]:
+                        for col, chars in ((0, 21), (3, 15), (4, 12)):
+                            head.setSectionResizeMode(col, QHeaderView.Interactive)
+                            self.system_table.setColumnWidth(col, self.fontMetrics().horizontalAdvance("0" * chars) + 16)
+                        head.setSectionResizeMode(2, QHeaderView.Stretch)
+                    else:
+                        head.setSectionResizeMode(0, QHeaderView.Stretch)
+                    vertical = self.system_table.verticalHeader()
+                    vertical.setMaximumSectionSize(2 * self.fontMetrics().lineSpacing() + 14)
+                    vertical.setSectionResizeMode(QHeaderView.ResizeToContents)
                 self._show_system_candidate()
                 obs = tr("검토 조건을 충족한 후보", "Candidates meeting the selected conditions") + " · " + (", ".join(result["passing"]) or "—")
             elif self.kind == "offer":
@@ -1160,17 +1189,17 @@ class StudyPage(QWidget):
     def _show_filtered_history(self):
         allowed = self._affected.get(self.change_filter.currentData())
         self._history = [r for r in reversed(self.study.runs) if allowed is None or r["id"] in allowed]
-        _rows(
-            self.history,
-            [
-                (
-                    LABELS[r["kind"]],
-                    STATUS.get(view(r)["status"], view(r)["status"]),
-                    tr("이전 조건", "Historical") if self._changes[r["id"]] else tr("일치", "Current"),
-                )
-                for r in self._history
-            ],
-        )
+        rows = []
+        for r in self._history:
+            status = view(r)["status"]
+            name = LABELS[r["kind"]]
+            status_label = STATUS.get(status, status)
+            if self.kind == "system":
+                name = tr(name, ENGLISH[r["kind"]])
+                status_label = tr(status_label, status)
+            current = tr("이전 조건", "Historical") if self._changes[r["id"]] else tr("일치", "Current")
+            rows.append((name, status_label, current))
+        _rows(self.history, rows)
         if self._history:
             idx = next((i for i, r in enumerate(self._history) if r is self._shown), 0)
             self.history.selectRow(idx)
@@ -1190,8 +1219,9 @@ class StudyPage(QWidget):
         def e(x):
             return escape(display(x))
 
+        current_view = view(r, system_language=language())
         parts = [
-            f"<b>{e(r['task']['question'])}</b><p>{e(view(r)['summary'])}</p>",
+            f"<b>{e(r['task']['question'])}</b><p>{e(current_view['summary'])}</p>",
             "<p>" + e(", ".join(changes) if changes else tr("현재 입력과 일치", "Current inputs match")) + "</p>",
         ]
         if previous:
@@ -1205,11 +1235,11 @@ class StudyPage(QWidget):
                     + (" …" if len(paths) > 20 else "")
                     + "</p>"
                 )
-            prev = {x["label"]: x["value"] for x in view(previous)["rows"]}
+            prev = {x["label"]: x["value"] for x in view(previous, system_language=language())["rows"]}
             parts.append("<b>" + tr("직전 실행과 달라진 근거", "Evidence changed since prior run") + "</b>")
             delta = [
                 f"{e(x['label'])} · {e(prev[x['label']])} → {e(x['value'])}"
-                for x in view(r)["rows"]
+                for x in current_view["rows"]
                 if x["label"] in prev and prev[x["label"]] != x["value"]
             ]
             parts.append("<p>" + ("<br>".join(delta) or tr("같음", "same")) + "</p>")
@@ -1268,7 +1298,7 @@ class StudyPage(QWidget):
         self._evidence_rows = [r for r in self._system_evidence.get(index, [])
                                if r["path"][2:4] != ["fault", "cases"] or r["path"][4] == point]
         with QSignalBlocker(self.evidence):
-            _rows(self.evidence, [(r["label"], evidence_text(r)) for r in self._evidence_rows])
+            _rows(self.evidence, [(r["label"], evidence_text(r, language())) for r in self._evidence_rows])
             self.evidence.selectRow(0)
         self._inspect_evidence(0)
 

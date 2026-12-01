@@ -59,9 +59,9 @@ DETAIL_FIELDS = {
 }
 
 
-def display(value):
+def display(value, language="ko"):
     if value is None:
-        return "미확정"
+        return "Undetermined" if language == "en" else "미확정"
     if isinstance(value, (list, tuple)) and value and all(type(x) in (float, int) for x in value):
         return "[" + ", ".join(display(x) for x in value) + "]"
     if isinstance(value, (list, dict)):
@@ -71,11 +71,13 @@ def display(value):
     return str(value)
 
 
-def evidence_text(row):
+def evidence_text(row, language="ko"):
     """User-facing rendering; CSV and the evidence locator retain the exact raw value."""
     if "display" in row:
         return row["display"]
     value, path = row["value"], row["path"]
+    if language == "en":
+        return "Declared unbounded" if value == "명시적 무제한" and path and path[-1] == "limit" else display(value, "en")
     if isinstance(value, str) and path and (path[-1] in ("status", "verdict", "overall", "origin", "electrical",
                                                         "any_control_dc", "policy", "duration")
                                              or "effects" in path):
@@ -107,14 +109,14 @@ def choices_for(run):
     return [kind]
 
 
-def view(run) -> dict:
+def view(run, *, system_language="ko") -> dict:
     try:
-        return _view(run)
+        return _view(run, system_language)
     except (TypeError, KeyError, IndexError, AttributeError) as exc:
         raise InputValidationError(f"결과에 필요한 근거 필드의 형식 또는 경로를 확인하세요 ({exc}).", field="run.result") from exc
 
 
-def _view(run) -> dict:
+def _view(run, system_language) -> dict:
     from . import pe_review
     if run["kind"] in pe_review.KINDS:
         return pe_review.build(run)
@@ -133,83 +135,99 @@ def _view(run) -> dict:
     kind = run["kind"]
     if kind == "system":
         from .system_design import fault_cases, fault_line_ids, untested_regen_lines
+        from . import system_terms
+        en = system_language == "en"
+        def term(ko):
+            return system_terms.term(ko, system_language)
         candidates = r["candidates"]
         status = "COMPARED"
-        summary = f"같은 고객 요구 · 설계 {len(candidates)}개 중 검토 조건 충족 {len(r['passing'])}개"
-        next_action = "충족 후보의 제약 여유와 다른 안전 요구를 확인한 뒤 설계 또는 다음 시험을 선택하세요."
+        summary = (f"Designs meeting the common RFQ conditions · {len(r['passing'])} of {len(candidates)}" if en else
+                   f"같은 고객 요구 · 설계 {len(candidates)}개 중 검토 조건 충족 {len(r['passing'])}개")
+        next_action = ("Review the margins and outstanding safety requirements before selecting a design or its next test." if en else
+                       "충족 후보의 제약 여유와 다른 안전 요구를 확인한 뒤 설계 또는 다음 시험을 선택하세요.")
         condition = r["fault_condition"]
         offer = run.get("task", {}).get("input", {}).get("offer", {})
         untested = r.get("untested_regen_points") or untested_regen_lines(offer, condition)
         if condition:
-            summary += " · 고장 시험 지정 " + ", ".join(fault_line_ids(condition))
+            summary += (" · Fault tests at " if en else " · 고장 시험 지정 ") + ", ".join(fault_line_ids(condition))
         if not r["passing"] and candidates:
             candidate = candidates[0]
             check = candidate.get("limiting_check") or {}
             cases = fault_cases(candidate, condition)
             if candidate["nominal"] != "PASS" and check:
-                next_action = f"{candidate['name']} · {check['line_id']} · {check['label']} ({check['status']}). "
-                next_action += check.get("detail") or "이 운전점의 실제 제약값을 확인하고 변경할 후보를 지정하세요."
+                next_action = f"{candidate['name']} · {check['line_id']} · {system_terms.check_title(check, system_language)} ({check['status']}). "
+                next_action += system_terms.next_for_check(check, system_language)
             elif cases:
                 line_id = candidate["fault"].get("limiting_line_id", next(iter(cases)))
                 next_action = f"{candidate['name']} · {line_id} · {cases[line_id]['reason']}"
         if r["next_tests"]:
             t = r["next_tests"][0]
-            next_action = f"{t['field']} · {t['low'][0]:g}와 {t['high'][0]:g} 사이의 {t['test_value']:g}에서 같은 요구를 다시 시험하세요."
+            field, unit = system_terms.FIELDS.get(t["field"], (t["field"], ""))
+            suffix = " " + unit if unit else ""
+            next_action = (f"Retest {field.lower()} at {t['test_value']:g}{suffix} between {t['low'][0]:g} and {t['high'][0]:g}{suffix}."
+                           if en else f"{t['field']} · {t['low'][0]:g}와 {t['high'][0]:g} 사이의 {t['test_value']:g}에서 같은 요구를 다시 시험하세요.")
         intervals = r.get("resolved_debounce_intervals", [])
         if intervals:
             for i, interval in enumerate(intervals):
                 for key, title in (("low", "낮은 설정"), ("high", "높은 설정"), ("period_ms", "감시 주기 (ms)"),
                                    ("low_consecutive_samples", "낮은 설정의 연속 표본 수"),
                                    ("high_consecutive_samples", "높은 설정의 연속 표본 수")):
-                    add(f"디바운스 경계 {i+1} · {title}", "resolved_debounce_intervals", i, key)
+                    add(f"{term('디바운스 경계')} {i+1} · {term(title)}", "resolved_debounce_intervals", i, key)
             if not r["next_tests"]:
                 it = intervals[0]
                 next_action = (f"{condition['backup']} · {it['period_ms']:g} ms 주기에서 연속 "
                                f"{it['low_consecutive_samples']}회 {it['low'][1]}, {it['high_consecutive_samples']}회 {it['high'][1]}. "
                                "ADC 변환 전후로 고장 시각을 바꿔 검출과 브리지 전환을 확인하세요. 센서 펄스 시험으로 단시간 신호 편차에 대한 반응도 비교할 수 있습니다.")
+                if en:
+                    next_action = (f"{condition['backup']} samples every {it['period_ms']:g} ms. At {it['low_consecutive_samples']} "
+                                   f"consecutive samples the result is {it['low'][1]}, at {it['high_consecutive_samples']} it is {it['high'][1]}. "
+                                   "Vary the fault timing around the ADC conversion and check detection and bridge transition. "
+                                   "Use a sensor pulse to compare responses to brief excursions.")
                 if it["low_consecutive_samples"] == it["high_consecutive_samples"]:
-                    next_action = "같은 연속 표본 수에서 서로 다른 판정이 나왔습니다. 두 후보의 실제 파형과 초기조건을 대조하세요."
+                    next_action = ("The same sample count produced different verdicts. Compare both waveforms and initial conditions." if en else
+                                   "같은 연속 표본 수에서 서로 다른 판정이 나왔습니다. 두 후보의 실제 파형과 초기조건을 대조하세요.")
         if untested:
-            summary += " · 미시험 회생점 " + ", ".join(untested)
+            summary += (" · Untested regenerative points: " if en else " · 미시험 회생점 ") + ", ".join(untested)
             if r["passing"]:
-                next_action = "고장 반응이 필요한 추가 회생점을 시험 조건에서 선택하세요. 미시험 운전점 " + ", ".join(untested)
+                next_action = ("Select additional regenerative points for fault testing. Untested: " if en else
+                               "고장 반응이 필요한 추가 회생점을 시험 조건에서 선택하세요. 미시험 운전점 ") + ", ".join(untested)
             if "untested_regen_points" in r:
-                add("고장 미시험 회생 운전점", "untested_regen_points")
+                add(term("고장 미시험 회생 운전점"), "untested_regen_points")
         for i, candidate in enumerate(candidates):
             key = ("candidates", i)
             title = candidate["name"] + " · "
-            add(title + "검토 범위 종합", *key, "status")
-            add(title + "고객 운전점 전체", *key, "nominal")
+            add(title + term("검토 범위 종합"), *key, "status")
+            add(title + term("고객 운전점 전체"), *key, "nominal")
             if candidate.get("inverter_rating"):
                 for name, label in (("inverter_id", "적용 인버터"), ("source", "정격을 읽은 위치"),
                                     ("electrical_sha256", "인버터 전기사양 지문"), ("frequency_basis", "주파수 적용 근거")):
-                    add(title + label, *key, "inverter_rating", name)
+                    add(title + term(label), *key, "inverter_rating", name)
                 if "proposed_current_peak_A" in candidate["inverter_rating"]:
-                    add(title + "제안 설계 변경 전류 상한 (A peak)", *key, "inverter_rating", "proposed_current_peak_A")
+                    add(title + term("제안 설계 변경 전류 상한 (A peak)"), *key, "inverter_rating", "proposed_current_peak_A")
             if candidate["limiting_check"]:
                 check = candidate["limiting_check"]
                 for field, label in (("actual","계산값"), ("limit","제약값"), ("relative_margin","상대 여유")):
-                    add(title + check["line_id"] + " · " + check["label"] + " · " + label, *key, "limiting_check", field)
+                    add(title + check["line_id"] + " · " + system_terms.check_title(check, system_language) + " · " + term(label), *key, "limiting_check", field)
             for j, line in enumerate(candidate["lines"]):
-                add(title + line["id"] + " 요구", *key, "lines", j, "status")
+                add(title + line["id"] + " " + term("요구"), *key, "lines", j, "status")
                 for k,ch in enumerate(line["checks"]):
                     if candidate.get("inverter_rating") and ch["id"] == "current":
-                        add(title + line["id"] + " · 요구 상 피크 전류 (A)", *key, "lines", j, "checks", k, "actual")
-                        add(title + line["id"] + " · 적용 설계 한계 (A peak)", *key, "lines", j, "checks", k, "limit")
+                        add(title + line["id"] + " · " + term("요구 상 피크 전류 (A)"), *key, "lines", j, "checks", k, "actual")
+                        add(title + line["id"] + " · " + term("적용 설계 한계 (A peak)"), *key, "lines", j, "checks", k, "limit")
                     if ch["status"] in ("FAIL", "UNKNOWN", "INPUT_REQUIRED"):
-                        add(title + line["id"] + " · " + ch["label"], *key, "lines", j, "checks", k, "status")
+                        add(title + line["id"] + " · " + system_terms.check_title(ch, system_language), *key, "lines", j, "checks", k, "status")
                 if line["regen_cap_status"] != "NOT_APPLICABLE":
-                    add(title + line["id"] + " 회생 토크 보존", *key, "lines", j, "regen_cap_status")
+                    add(title + line["id"] + " " + term("회생 토크 보존"), *key, "lines", j, "regen_cap_status")
             fault = candidate["fault"]
             if fault and "cases" in fault:
-                add(title + "전체 지정 고장 운전점", *key, "fault", "status")
-                add(title + "종합 판정을 제한한 고장 운전점", *key, "fault", "limiting_line_id")
+                add(title + term("전체 지정 고장 운전점"), *key, "fault", "status")
+                add(title + term("종합 판정을 제한한 고장 운전점"), *key, "fault", "limiting_line_id")
             for point, case in fault_cases(candidate, condition).items():
                 prefix = (*key, "fault", "cases", point) if "cases" in fault else (*key, "fault")
                 label_prefix = title + point + " · "
-                add(label_prefix + "선택한 고장 요구 종합", *prefix, "status")
+                add(label_prefix + term("선택한 고장 요구 종합"), *prefix, "status")
                 if "voltage_status" in case:
-                    add(label_prefix + "DC 링크 전압 판정", *prefix, "voltage_status")
+                    add(label_prefix + term("DC 링크 전압 판정"), *prefix, "voltage_status")
                 for req in case.get("required_fault_verdicts", {}):
                     add(label_prefix + req, *prefix, "required_fault_verdicts", req)
                 if "peak_V" in case.get("fine", {}):
@@ -218,8 +236,8 @@ def _view(run) -> dict:
                                           ("integrated_net_input_J", "독립 순전력 적분 (J)"),
                                           ("actual_bridge_change_ms", "실제 브리지 변경 (ms)"),
                                           ("other_failed", "모델에서 관측한 전체 요구 위반")):
-                        add(label_prefix + label, *prefix, "fine", metric)
-                add(label_prefix + "판정 근거", *prefix, "reason")
+                        add(label_prefix + term(label), *prefix, "fine", metric)
+                add(label_prefix + term("판정 근거"), *prefix, "reason")
     elif kind == "requirement":
         status, summary = r["verdict"], r["summary"]
         add("요구 판정", "verdict")

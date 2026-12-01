@@ -30,6 +30,9 @@ def test_both_physical_points_replay_and_identify_their_own_waveform(tmp_path):
         assert first["result"]["passing"] == ["A"]
         assert first["result"]["untested_regen_points"] == ["HIGH"]
         assert "미시험 회생점 HIGH" in view(first)["summary"]
+        en = view(first, system_language="en")
+        assert "Fault tests at LOW" in en["summary"] and "Untested regenerative points: HIGH" in en["summary"]
+        assert "additional regenerative points" in en["next"]
         path = tmp_path / "regeneration.twb-study.json"
         study.save(path)
         study = Study.load(path)
@@ -50,6 +53,9 @@ def test_both_physical_points_replay_and_identify_their_own_waveform(tmp_path):
     assert not result["passing"] and "untested_regen_points" not in result
     assert row["fault"]["limiting_line_id"] == "HIGH" and "HIGH" in view(run)["next"]
     assert all(at_path(result, r["path"]) == r["value"] for r in view(run)["rows"])
+    en = view(run, system_language="en")
+    assert "HIGH" in en["next"] and any("Peak DC-link voltage (V)" in row["label"] for row in en["rows"])
+    assert [(row["value"],row["path"]) for row in en["rows"]] == [(row["value"],row["path"]) for row in view(run)["rows"]]
     cases = sd.fault_cases(row, result["fault_condition"])
     assert list(cases) == ["LOW", "HIGH"] and cases["LOW"] == first["result"]["candidates"][0]["fault"]
     assert cases["LOW"]["voltage_status"] == "PASS" and cases["HIGH"]["voltage_status"] == "FAIL"
@@ -95,6 +101,8 @@ def test_refinement_stops_between_adjacent_real_monitor_counts_and_names_the_pha
     assert edge["low"] == [.3125, "PASS", middle] and edge["high"] == [.425, "FAIL", "A"]
     assert (edge["low_consecutive_samples"], edge["high_consecutive_samples"]) == (4, 5)
     assert "ADC" in view(updated)["next"] and "4회 PASS, 5회 FAIL" in view(updated)["next"]
+    assert "4 consecutive samples" in view(updated, system_language="en")["next"]
+    assert "5 it is FAIL" in view(updated, system_language="en")["next"]
     path = tmp_path / "resolved.twb-study.json"
     study.save(path)
     opened = Study.load(path)

@@ -99,3 +99,14 @@ def test_incomplete_or_corrupted_result_is_an_explicit_data_error(study):
     changed["runs"][-1]["result"]["parameter"]["R_eq_ohm"] = 99.
     with pytest.raises(InputValidationError, match="근거"):
         Study.from_dict(changed)
+
+
+
+def test_english_system_terms_preserve_unknown_evidence_and_empty_paths():
+    from traction_workbench.studies.review import evidence_text
+    from traction_workbench.studies.system_terms import check_title, term
+    assert evidence_text({"value": "명시적 무제한", "path": []}, "en") == "명시적 무제한"
+    assert check_title(None, "en") == check_title({}, "en") == ""
+    assert check_title({"label": "Customer-defined acceptance"}, "en") == "Customer-defined acceptance"
+    assert check_title({"id": "independent_sensor_band", "label": "추가 판정"}, "en") == "Independent sensor band"
+    assert term("Future field", "en") == "Future field"

@@ -180,15 +180,16 @@ def _name(key):
     return " ".join(NAMES.get(token, token) for token in key.split("_"))
 
 
-def _check_name(key):
+def check_name(key):
     if key in CHECKS:
         return CHECKS[key]
     if key.startswith("wording_"):
         return "Original wording and structured " + _name(key.removeprefix("wording_"))
-    return _name(key)[0].upper() + _name(key)[1:]
+    words = _name(key)
+    return words[:1].upper() + words[1:]
 
 
-def _next(check):
+def check_action(check):
     if check["status"] == "PASS" or check["status"] == "NOT_APPLICABLE":
         return ""
     if check["status"] == "FAIL":
@@ -259,12 +260,12 @@ def english_html(r, offer, run_id, selection):
                          ' · Agreement ' + _v(entry["reference"]) + '</p>')
         open_items, checks = [], []
         for j, c in enumerate(line["checks"]):
-            title, prefix = _check_name(c["id"]), f"result.lines[{i}].checks[{j}]"
+            title, prefix = check_name(c["id"]), f"result.lines[{i}].checks[{j}]"
             cells = (f'{_v(title)}<small>{_v(c["id"])}</small>', f'<span data-path="{prefix}.actual">{_v(c["actual"])}</span>',
                      _v(SENSE.get(c.get("sense"), "Criterion")) + f' <span data-path="{prefix}.limit">{_v(c["limit"])}</span>',
                      _v(c["unit"]) if c["unit"] else "—", _state(c["status"]))
             checks.append(cells)
-            action = _next(c)
+            action = check_action(c)
             if action:
                 open_items.append('<li>' + _state(c["status"]) + ' · ' + _v(title) +
                                   (' · ' + _v(c["actual"]) if c["actual"] is not None else '') + ' · ' + action + '</li>')

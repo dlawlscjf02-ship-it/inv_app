@@ -741,12 +741,13 @@ def apply_correlated_source(study):
     body = {**task["input"], "source_model": copy.deepcopy(run["result"]["source_model"])}
     study.set_task("experiment", body, task["question"], {**task.get("sources", {}), "correlation": run["id"]})
 
-def system_from_offer(study):
+def system_from_offer(study, *, default_question=None):
     """Carry the entire evaluated RFQ forward. Any later customer edit invalidates the linked comparison."""
     run = study.latest("offer")
     if not run or study.impact(run):
         raise InputValidationError("현재 고객 RFQ를 먼저 계산하세요.")
-    body = copy.deepcopy(study.tasks.get("system", {}).get("input", {}))
+    previous = study.tasks.get("system", {})
+    body = copy.deepcopy(previous.get("input", {}))
     body["offer"] = {k: copy.deepcopy(v) for k,v in run["task"]["input"].items() if k != "commercial"}
     body.setdefault("candidates", [{"name": body["offer"]["design"]["name"]}])
-    study.set_task("system", body, sources={"offer":run["id"]}, basis=run["result"]["rfq_id"])
+    study.set_task("system", body, previous.get("question", default_question), sources={"offer":run["id"]}, basis=run["result"]["rfq_id"])

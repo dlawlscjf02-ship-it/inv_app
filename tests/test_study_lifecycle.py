@@ -538,3 +538,73 @@ def test_extend_fault_coverage_from_native_worker_and_reopen_selected_waveform(w
     result = Study.load(pulse_file).latest("protection")["result"]
     assert result["sensor_pulse"]["detected"] and result["sensor_pulse"]["bridge_changed"]
     assert "실제 브리지 전환" in page.next_action.text()
+
+
+def test_system_english_display_preserves_physical_evidence_and_stored_questions(win, tmp_path):
+    import json
+    from traction_workbench.studies.review import csv_report, html_report, view
+    from traction_workbench.studies.supplier_offer import example_offer
+    from traction_workbench.studies.workbook import fingerprint
+
+    page = win.pages["study"]
+    offer = example_offer("inverter")
+    offer["lines"][0]["text"] = "Phase current shall be 200 A peak. 공급 조립체의 질량은 64 kg 이하여야 한다."
+    page.set_input("offer", offer)
+    page.start()
+    drain(lambda: page.study.latest("offer") is not None and not win.runner.busy())
+    set_language("en")
+    page.compare_req.click()
+    assert page.question.toPlainText().startswith("Which designs meet")
+    custom = "서명 원문 64 kg · Supplier engineering review"
+    page.question.setPlainText(custom)
+    page.select_kind("offer")
+    page.compare_req.click()
+    assert page.question.toPlainText() == custom
+    task = page.study.tasks["system"]
+    spec = copy.deepcopy(task["input"])
+    spec["candidates"] = [{"name": "LIMIT-120", "offer_changes": {"inverter_current_peak_A": 120}},
+                          {"name": "Current 250", "offer_changes": {"inverter_current_peak_A": 250}}]
+    page.set_input("system", spec, sources=task["sources"], basis=task["basis"])
+    page.start()
+    drain(lambda: page.study.latest("system") is not None and not win.runner.busy())
+    run = page.study.latest("system")
+    canonical = fingerprint(run)
+    assert "RFQ conditions · 0 of 2" in page.headline.text() and "phase current" in page.next_action.text().lower()
+    assert "Fundamental phase current, peak" in page.system_table.item(0, 2).text()
+    assert "Unassessed original customer clause" in page.system_table.item(1, 2).text()
+    assert "64 kg" in page.system_table.item(1, 3).text() and "Undetermined" == page.system_table.item(1, 4).text()
+    assert page.evidence.item(0, 1).text() == "FAIL"
+    assert page.evidence.item(0, 0).text().endswith("Overall verdict in the evaluated scope")
+    english = view(run, system_language="en")
+    ko_report, ko_csv = html_report(page.study), csv_report(page.study)
+    assert "검토 범위 종합" in ko_report and "검토 범위 종합" in ko_csv
+    original = tmp_path / "bilingual.twb-study.json"
+    page.save_study(original)
+    before = original.read_bytes()
+    set_language("ko")
+    page.open_study(original)
+    assert page.question.toPlainText() == custom and "설계 2개" in page.headline.text()
+    page.start()
+    drain(lambda: not win.runner.busy())
+    korean = view(page.study.latest("system"))
+    assert [(x["path"], x["value"]) for x in english["rows"]] == [(x["path"], x["value"]) for x in korean["rows"]]
+    assert ko_report == html_report(page.study) and ko_csv == csv_report(page.study)
+    assert page.study.latest("system")["id"] == run["id"] and fingerprint(page.study.latest("system")) == canonical
+    assert original.read_bytes() == before
+
+    # A saved extension keeps its exact evidence and identity, even if this build has no term for it.
+    historical = json.loads(before)
+    archived = next(r for r in historical["runs"] if r["id"] == run["id"])
+    candidate = archived["result"]["candidates"][0]
+    candidate["lines"][0]["checks"].append({"id": "independent_sensor_band", "label": "옛 센서 허용대",
+                                             "status": "UNKNOWN", "supplier_extension": {"limit": "Δ=3"}})
+    archived["environment"]["source_sha256"] = archived["binding"]["environment"]["source_sha256"] = "1" * 64
+    archived["id"] = fingerprint({k: v for k, v in archived.items() if k != "id"})
+    legacy_path = tmp_path / "historical-extension.twb-study.json"
+    legacy_path.write_text(json.dumps(historical, ensure_ascii=False), encoding="utf-8")
+    set_language("en")
+    assert page.open_study(legacy_path)
+    page.target.setCurrentIndex(0)
+    assert page.question.toPlainText() == custom and page.headline.text().startswith("Historical")
+    assert "Independent sensor band" in [row["label"].split(" · ")[-1] for row in page._evidence_rows]
+    assert page.study.latest("system") == archived
